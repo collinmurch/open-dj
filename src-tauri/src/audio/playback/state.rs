@@ -47,7 +47,36 @@ impl AtomicF64 {
 
 use crate::audio::types::EqParams; // EqParams is in audio::types
 use super::commands::AudioThreadCommand; // AudioThreadCommand will be in playback/commands.rs
-use biquad::DirectForm1; // Import DirectForm1
+
+pub(crate) struct EqParamsAtomic {
+    low_gain_db: AtomicF32,
+    mid_gain_db: AtomicF32,
+    high_gain_db: AtomicF32,
+}
+
+impl EqParamsAtomic {
+    pub fn new(params: EqParams) -> Self {
+        Self {
+            low_gain_db: AtomicF32::new(params.low_gain_db),
+            mid_gain_db: AtomicF32::new(params.mid_gain_db),
+            high_gain_db: AtomicF32::new(params.high_gain_db),
+        }
+    }
+
+    pub fn load(&self, ordering: Ordering) -> EqParams {
+        EqParams {
+            low_gain_db: self.low_gain_db.load(ordering),
+            mid_gain_db: self.mid_gain_db.load(ordering),
+            high_gain_db: self.high_gain_db.load(ordering),
+        }
+    }
+
+    pub fn store(&self, params: EqParams, ordering: Ordering) {
+        self.low_gain_db.store(params.low_gain_db, ordering);
+        self.mid_gain_db.store(params.mid_gain_db, ordering);
+        self.high_gain_db.store(params.high_gain_db, ordering);
+    }
+}
 
 // --- State Management ---
 
@@ -87,10 +116,8 @@ pub(crate) struct AudioThreadDeckState {
     pub(crate) duration: Duration,
     /// Whether the deck is currently playing.
     pub(crate) is_playing: Arc<AtomicBool>,
-    /// Current EQ parameters (smoothed).
-    pub(crate) current_eq_params: Arc<Mutex<EqParams>>,
     /// Target EQ parameters (for smoothing).
-    pub(crate) target_eq_params: Arc<Mutex<EqParams>>,
+    pub(crate) target_eq_params: Arc<EqParamsAtomic>,
     /// Current trim gain (smoothed).
     pub(crate) current_trim_gain: Arc<AtomicF32>,
     /// Target trim gain (for smoothing).
@@ -103,19 +130,6 @@ pub(crate) struct AudioThreadDeckState {
     pub(crate) target_pitch_rate: Arc<AtomicF32>,
     /// Last pitch rate sent to the UI.
     pub(crate) last_ui_pitch_rate: Option<f32>,
-    // --- EQ Filter Instances (Phase 3) ---
-    /// Low shelf filter instance for EQ.
-    pub(crate) low_shelf_filter: Arc<Mutex<DirectForm1<f32>>>,
-    /// Mid peak filter instance for EQ.
-    pub(crate) mid_peak_filter: Arc<Mutex<DirectForm1<f32>>>,
-    /// High shelf filter instance for EQ.
-    pub(crate) high_shelf_filter: Arc<Mutex<DirectForm1<f32>>>,
-    /// Last EQ parameters used for filter coefficient calculation.
-    pub(crate) last_eq_params: Arc<Mutex<EqParams>>,
-    /// Cached EQ coefficients to avoid recalculation
-    pub(crate) cached_low_coeffs: Arc<Mutex<Option<biquad::Coefficients<f32>>>>,
-    pub(crate) cached_mid_coeffs: Arc<Mutex<Option<biquad::Coefficients<f32>>>>,
-    pub(crate) cached_high_coeffs: Arc<Mutex<Option<biquad::Coefficients<f32>>>>,
     // --- Sync Feature Fields ---
     /// Original BPM of the loaded track, if known.
     pub(crate) original_bpm: Option<f32>,
@@ -135,16 +149,13 @@ pub(crate) struct AudioThreadDeckState {
     pub pll_integral_error: f32,
     /// Channel fader level (0.0 to 1.0), controlled by individual deck faders.
     pub(crate) channel_fader_level: Arc<AtomicF32>,
-    // --- Precise Timing Fields (Phase 5) ---
     /// Output sample rate of the audio device (set on stream creation).
     pub(crate) output_sample_rate: Option<u32>,
-    /// Last playback instant (for precise timing).
-    pub(crate) last_playback_instant: Arc<Mutex<Option<std::time::Instant>>>,
-    /// Read head at last playback instant (for precise timing).
-    pub(crate) read_head_at_last_playback_instant: Arc<Mutex<Option<f64>>>,
     // --- Seek Fading (Phase 6) ---
-    /// State for seek fade in/out. Value is progress from 0.0 (start, muted) to 1.0 (fully faded in).
-    pub(crate) seek_fade_state: Arc<Mutex<Option<f32>>>,
+    /// Whether seek fade is active.
+    pub(crate) seek_fade_active: Arc<AtomicBool>,
+    /// Seek fade progress from 0.0 (muted) to 1.0 (fully faded in).
+    pub(crate) seek_fade_progress: Arc<AtomicF32>,
     /// Last time a pitch event was emitted (for rate limiting)  
     pub(crate) last_pitch_event_time: Arc<Mutex<Option<std::time::Instant>>>,
     /// Last frame number when a timing event was emitted (for per-deck timing control)

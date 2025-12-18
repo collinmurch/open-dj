@@ -49,12 +49,7 @@ pub(crate) fn audio_thread_handle_set_eq(
         .ok_or_else(|| PlaybackError::DeckNotFound {
             deck_id: deck_id.to_string(),
         })?;
-    *state.target_eq_params.lock().map_err(|_| {
-        PlaybackError::LogicalStateLockError(format!(
-            "Failed to lock target_eq_params for deck '{}'.",
-            deck_id
-        ))
-    })? = new_params;
+    state.target_eq_params.store(new_params, Ordering::Relaxed);
     log::debug!(
         "Audio Thread: Updated target_eq_params for deck '{}'",
         deck_id
@@ -116,23 +111,8 @@ pub(crate) fn audio_thread_handle_set_pitch_rate<R: Runtime>(
     if !is_user_initiated_change {
         state.current_pitch_rate.store(clamped_new_target_rate, Ordering::Relaxed);
         if (clamped_new_target_rate - old_current_pitch_rate).abs() > 1e-5 {
-            *state.last_playback_instant.lock().map_err(|_| {
-                PlaybackError::LogicalStateLockError(format!(
-                    "Failed to lock last_playback_instant for deck '{}'.",
-                    deck_id
-                ))
-            })? = None;
-            *state
-                .read_head_at_last_playback_instant
-                .lock()
-                .map_err(|_| {
-                    PlaybackError::LogicalStateLockError(format!(
-                        "Failed to lock read_head_at_last_playback_instant for deck '{}'.",
-                        deck_id
-                    ))
-                })? = None;
             log::info!(
-                "Audio Thread: Invalidated precise timing for deck '{}' due to system pitch change from {:.4} to {:.4}.",
+                "Audio Thread: Pitch snapped for deck '{}' from {:.4} to {:.4}.",
                 deck_id,
                 old_current_pitch_rate,
                 clamped_new_target_rate

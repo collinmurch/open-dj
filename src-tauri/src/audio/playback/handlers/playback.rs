@@ -40,21 +40,6 @@ pub(crate) fn audio_thread_handle_play<R: Runtime>(
     }
 
     state.is_playing.store(true, Ordering::Relaxed);
-    *state.last_playback_instant.lock().map_err(|_| {
-        PlaybackError::LogicalStateLockError(format!(
-            "Failed to lock last_playback_instant for deck '{}'.",
-            deck_id
-        ))
-    })? = None;
-    *state
-        .read_head_at_last_playback_instant
-        .lock()
-        .map_err(|_| {
-            PlaybackError::LogicalStateLockError(format!(
-                "Failed to lock read_head_at_last_playback_instant for deck '{}'.",
-                deck_id
-            ))
-        })? = None;
     log::info!("Audio Thread: Playing deck '{}' via CPAL", deck_id);
     
     // If this is deck B, start cue output
@@ -162,31 +147,11 @@ pub(crate) fn audio_thread_handle_seek<R: Runtime>(
         target_sample_index = target_sample_index.max(0);
     }
     state.current_sample_read_head.store(target_sample_index as f64, Ordering::Relaxed);
-    *state.seek_fade_state.lock().map_err(|_| {
-        PlaybackError::LogicalStateLockError(format!(
-            "Failed to lock seek_fade_state for deck '{}'.",
-            deck_id
-        ))
-    })? = Some(0.0);
+    state.seek_fade_progress.store(0.0, Ordering::Relaxed);
+    state.seek_fade_active.store(true, Ordering::Relaxed);
     if !state.is_playing.load(Ordering::Relaxed) {
         state.paused_position_read_head.store(target_sample_index as f64, Ordering::Relaxed);
     }
-
-    *state.last_playback_instant.lock().map_err(|_| {
-        PlaybackError::LogicalStateLockError(format!(
-            "Failed to lock last_playback_instant for deck '{}'.",
-            deck_id
-        ))
-    })? = None;
-    *state
-        .read_head_at_last_playback_instant
-        .lock()
-        .map_err(|_| {
-            PlaybackError::LogicalStateLockError(format!(
-                "Failed to lock read_head_at_last_playback_instant for deck '{}'.",
-                deck_id
-            ))
-        })? = None;
 
     let inv_sample_rate = 1.0 / sample_rate_f64;
     let current_time_secs = target_sample_index as f64 * inv_sample_rate;

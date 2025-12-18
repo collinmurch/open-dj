@@ -237,21 +237,6 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
             let track_total_samples = samples_arc.len();
             let stream_output_channels = cpal_channels;
 
-            let last_eq_params_mut = deck_state.last_eq_params.clone();
-            let low_shelf_filter_mut = deck_state.low_shelf_filter.clone();
-            let mid_peak_filter_mut = deck_state.mid_peak_filter.clone();
-            let high_shelf_filter_mut = deck_state.high_shelf_filter.clone();
-            let track_sample_rate_for_eq = rate;
-            
-            let cached_low_coeffs_mut = deck_state.cached_low_coeffs.clone();
-            let cached_mid_coeffs_mut = deck_state.cached_mid_coeffs.clone();
-            let cached_high_coeffs_mut = deck_state.cached_high_coeffs.clone();
-
-            let last_playback_instant_arc = deck_state.last_playback_instant.clone();
-            let read_head_at_last_playback_instant_arc =
-                deck_state.read_head_at_last_playback_instant.clone();
-
-            let current_eq_params_arc = deck_state.current_eq_params.clone();
             let target_eq_params_arc = deck_state.target_eq_params.clone();
             let current_trim_gain_arc = deck_state.current_trim_gain.clone();
             let target_trim_gain_arc = deck_state.target_trim_gain.clone();
@@ -260,7 +245,8 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
             let current_pitch_rate_arc_cb = deck_state.current_pitch_rate.clone();
             let target_pitch_rate_arc_cb = deck_state.target_pitch_rate.clone();
 
-            let seek_fade_state_arc = deck_state.seek_fade_state.clone();
+            let seek_fade_active_arc = deck_state.seek_fade_active.clone();
+            let seek_fade_progress_arc = deck_state.seek_fade_progress.clone();
             const SEEK_FADE_INCREMENT_PER_BUFFER: f32 = 0.08;
             let channel_fader_level_arc = deck_state.channel_fader_level.clone();
             
@@ -274,6 +260,27 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
             let sample_rate_adjustment_f64 = sample_rate_adjustment as f64;
             
             let buffer_frame_counter = Arc::new(AtomicU64::new(0u64));
+            let flat_coeffs = || biquad::Coefficients {
+                a1: 0.0,
+                a2: 0.0,
+                b0: 1.0,
+                b1: 0.0,
+                b2: 0.0,
+            };
+            let mut current_eq_params = target_eq_params_arc.load(Ordering::Relaxed);
+            let mut last_eq_params = current_eq_params.clone();
+            let mut low_shelf_filter = DirectForm1::<f32>::new(
+                effects::calculate_low_shelf(rate, current_eq_params.low_gain_db)
+                    .unwrap_or_else(|_| flat_coeffs()),
+            );
+            let mut mid_peak_filter = DirectForm1::<f32>::new(
+                effects::calculate_mid_peak(rate, current_eq_params.mid_gain_db)
+                    .unwrap_or_else(|_| flat_coeffs()),
+            );
+            let mut high_shelf_filter = DirectForm1::<f32>::new(
+                effects::calculate_high_shelf(rate, current_eq_params.high_gain_db)
+                    .unwrap_or_else(|_| flat_coeffs()),
+            );
 
             let data_callback = move |output: &mut [f32], _info: &cpal::OutputCallbackInfo| {
                 let frames_in_buffer = output.len() / stream_output_channels as usize;
@@ -282,13 +289,6 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                     "[Callback {}] Entered data_callback.",
                     deck_id_clone_for_callback
                 );
-
-                let now_for_timing = std::time::Instant::now();
-                let read_head_before_advancing_for_this_buffer =
-                    current_sample_read_head_arc.load(Ordering::Relaxed);
-                *last_playback_instant_arc.lock().unwrap() = Some(now_for_timing);
-                *read_head_at_last_playback_instant_arc.lock().unwrap() =
-                    Some(read_head_before_advancing_for_this_buffer);
 
                 let is_playing = is_playing_arc.load(Ordering::Relaxed);
 
@@ -311,43 +311,28 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                     return;
                 }
 
-                let mut current_eq_params_guard = current_eq_params_arc.lock().unwrap();
-                let target_eq_params_guard = target_eq_params_arc.lock().unwrap();
-
-                current_eq_params_guard.low_gain_db = target_eq_params_guard.low_gain_db
+                let target_eq_params = target_eq_params_arc.load(Ordering::Relaxed);
+                current_eq_params.low_gain_db = target_eq_params.low_gain_db
                     * AUDIO_PARAM_SMOOTHING_FACTOR
-                    + current_eq_params_guard.low_gain_db * inv_smoothing_factor;
-                current_eq_params_guard.mid_gain_db = target_eq_params_guard.mid_gain_db
+                    + current_eq_params.low_gain_db * inv_smoothing_factor;
+                current_eq_params.mid_gain_db = target_eq_params.mid_gain_db
                     * AUDIO_PARAM_SMOOTHING_FACTOR
-                    + current_eq_params_guard.mid_gain_db * inv_smoothing_factor;
-                current_eq_params_guard.high_gain_db = target_eq_params_guard.high_gain_db
+                    + current_eq_params.mid_gain_db * inv_smoothing_factor;
+                current_eq_params.high_gain_db = target_eq_params.high_gain_db
                     * AUDIO_PARAM_SMOOTHING_FACTOR
-                    + current_eq_params_guard.high_gain_db * inv_smoothing_factor;
+                    + current_eq_params.high_gain_db * inv_smoothing_factor;
 
-                let mut last_eq_params_guard = last_eq_params_mut.lock().unwrap();
-                
-                let low_diff = (current_eq_params_guard.low_gain_db - last_eq_params_guard.low_gain_db).abs();
-                let mid_diff = (current_eq_params_guard.mid_gain_db - last_eq_params_guard.mid_gain_db).abs();
-                let high_diff = (current_eq_params_guard.high_gain_db - last_eq_params_guard.high_gain_db).abs();
-                
-                if low_diff > EQ_RECALC_THRESHOLD_DB || mid_diff > EQ_RECALC_THRESHOLD_DB || high_diff > EQ_RECALC_THRESHOLD_DB {
-                    let mut low_filter = low_shelf_filter_mut.lock().unwrap();
-                    let mut mid_filter = mid_peak_filter_mut.lock().unwrap();
-                    let mut high_filter = high_shelf_filter_mut.lock().unwrap();
-                    
-                    let mut low_cached = cached_low_coeffs_mut.lock().unwrap();
-                    let mut mid_cached = cached_mid_coeffs_mut.lock().unwrap();
-                    let mut high_cached = cached_high_coeffs_mut.lock().unwrap();
+                let low_diff = (current_eq_params.low_gain_db - last_eq_params.low_gain_db).abs();
+                let mid_diff = (current_eq_params.mid_gain_db - last_eq_params.mid_gain_db).abs();
+                let high_diff = (current_eq_params.high_gain_db - last_eq_params.high_gain_db).abs();
 
+                if low_diff > EQ_RECALC_THRESHOLD_DB
+                    || mid_diff > EQ_RECALC_THRESHOLD_DB
+                    || high_diff > EQ_RECALC_THRESHOLD_DB
+                {
                     if low_diff > EQ_RECALC_THRESHOLD_DB {
-                        match effects::calculate_low_shelf(
-                            track_sample_rate_for_eq,
-                            current_eq_params_guard.low_gain_db,
-                        ) {
-                            Ok(coeffs) => {
-                                low_filter.update_coefficients(coeffs);
-                                *low_cached = Some(coeffs);
-                            },
+                        match effects::calculate_low_shelf(rate, current_eq_params.low_gain_db) {
+                            Ok(coeffs) => low_shelf_filter.update_coefficients(coeffs),
                             Err(e) => log::error!(
                                 "Deck {}: Failed to update low_shelf_filter: {}",
                                 deck_id_clone_for_callback,
@@ -355,16 +340,9 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                             ),
                         }
                     }
-                    
                     if mid_diff > EQ_RECALC_THRESHOLD_DB {
-                        match effects::calculate_mid_peak(
-                            track_sample_rate_for_eq,
-                            current_eq_params_guard.mid_gain_db,
-                        ) {
-                            Ok(coeffs) => {
-                                mid_filter.update_coefficients(coeffs);
-                                *mid_cached = Some(coeffs);
-                            },
+                        match effects::calculate_mid_peak(rate, current_eq_params.mid_gain_db) {
+                            Ok(coeffs) => mid_peak_filter.update_coefficients(coeffs),
                             Err(e) => log::error!(
                                 "Deck {}: Failed to update mid_peak_filter: {}",
                                 deck_id_clone_for_callback,
@@ -372,16 +350,9 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                             ),
                         }
                     }
-                    
                     if high_diff > EQ_RECALC_THRESHOLD_DB {
-                        match effects::calculate_high_shelf(
-                            track_sample_rate_for_eq,
-                            current_eq_params_guard.high_gain_db,
-                        ) {
-                            Ok(coeffs) => {
-                                high_filter.update_coefficients(coeffs);
-                                *high_cached = Some(coeffs);
-                            },
+                        match effects::calculate_high_shelf(rate, current_eq_params.high_gain_db) {
+                            Ok(coeffs) => high_shelf_filter.update_coefficients(coeffs),
                             Err(e) => log::error!(
                                 "Deck {}: Failed to update high_shelf_filter: {}",
                                 deck_id_clone_for_callback,
@@ -389,16 +360,8 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                             ),
                         }
                     }
-                    
-                    *last_eq_params_guard = current_eq_params_guard.clone();
+                    last_eq_params = current_eq_params.clone();
                 }
-                drop(target_eq_params_guard);
-                drop(current_eq_params_guard);
-                drop(last_eq_params_guard);
-
-                let mut low_filter_processing_guard = low_shelf_filter_mut.lock().unwrap();
-                let mut mid_filter_processing_guard = mid_peak_filter_mut.lock().unwrap();
-                let mut high_filter_processing_guard = high_shelf_filter_mut.lock().unwrap();
 
                 let mut smoothed_pitch_val = current_pitch_rate_arc_cb.load(Ordering::Relaxed);
                 let target_pitch_val = target_pitch_rate_arc_cb.load(Ordering::Relaxed);
@@ -419,32 +382,14 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                 let channel_fader_level_val = channel_fader_level_arc.load(Ordering::Relaxed);
 
                 let mut seek_fade_gain = 1.0f32;
-                match seek_fade_state_arc.lock() {
-                    Ok(mut fade_state_guard) => {
-                        if let Some(progress_ref_mut) = fade_state_guard.as_mut() {
-                            log::trace!(
-                                "[Callback {}] Seek fade active. Progress: {:.2}",
-                                deck_id_clone_for_callback,
-                                *progress_ref_mut
-                            );
-                            seek_fade_gain = *progress_ref_mut;
-                            *progress_ref_mut += SEEK_FADE_INCREMENT_PER_BUFFER;
-                            if *progress_ref_mut >= 1.0 {
-                                *fade_state_guard = None;
-                                log::debug!(
-                                    "[Callback {}] Seek fade complete.",
-                                    deck_id_clone_for_callback
-                                );
-                            }
-                        }
-                    }
-                    Err(poisoned) => {
-                        log::error!(
-                            "[Callback {}] Seek fade state Mutex poisoned: {}. Setting fade gain to 1.0 to avoid silence.",
-                            deck_id_clone_for_callback,
-                            poisoned
-                        );
-                        seek_fade_gain = 1.0;
+                if seek_fade_active_arc.load(Ordering::Relaxed) {
+                    let progress = seek_fade_progress_arc.load(Ordering::Relaxed);
+                    seek_fade_gain = progress;
+                    let next_progress =
+                        (progress + SEEK_FADE_INCREMENT_PER_BUFFER).min(1.0);
+                    seek_fade_progress_arc.store(next_progress, Ordering::Relaxed);
+                    if next_progress >= 1.0 {
+                        seek_fade_active_arc.store(false, Ordering::Relaxed);
                     }
                 }
 
@@ -494,9 +439,9 @@ pub(crate) async fn audio_thread_handle_load<R: Runtime>(
                     interpolated_sample *= current_trim_gain_val;
                     interpolated_sample *= channel_fader_level_val;
 
-                    interpolated_sample = low_filter_processing_guard.run(interpolated_sample);
-                    interpolated_sample = mid_filter_processing_guard.run(interpolated_sample);
-                    interpolated_sample = high_filter_processing_guard.run(interpolated_sample);
+                    interpolated_sample = low_shelf_filter.run(interpolated_sample);
+                    interpolated_sample = mid_peak_filter.run(interpolated_sample);
+                    interpolated_sample = high_shelf_filter.run(interpolated_sample);
 
                     interpolated_sample *= seek_fade_gain;
 

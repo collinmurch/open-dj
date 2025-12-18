@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use super::state::{AtomicF32, AtomicF64, AudioThreadDeckState};
+use super::state::{AtomicF32, AtomicF64, AudioThreadDeckState, EqParamsAtomic};
 use crate::audio::config::{INITIAL_TRIM_GAIN, EQ_RECALC_THRESHOLD_DB, EQ_SMOOTHING_FACTOR};
 use crate::audio::decoding;
 use crate::audio::effects;
