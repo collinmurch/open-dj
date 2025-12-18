@@ -71,6 +71,24 @@ export const cueLineFragmentShaderSource = `#version 300 es
     }
 `.trim();
 
+export const beatLineVertexShaderSource = `#version 300 es
+    layout(location = 0) in vec2 a_line_pos; // a_line_pos.x is -half_width or +half_width
+    uniform float u_first_beat_sec;
+    uniform float u_beat_interval_sec;
+    uniform float u_audio_duration;
+    uniform float u_normalized_time_at_playhead;
+    uniform float u_zoom_factor;
+    uniform float u_base_beat_index;
+
+    void main() {
+        float beat_index = u_base_beat_index + float(gl_InstanceID);
+        float beat_time = u_first_beat_sec + beat_index * u_beat_interval_sec;
+        float normalized_beat = beat_time / u_audio_duration;
+        float x_ndc = (normalized_beat - u_normalized_time_at_playhead) * u_zoom_factor;
+        gl_Position = vec4(x_ndc + a_line_pos.x, a_line_pos.y, 0.0, 1.0);
+    }
+`.trim();
+
 export function createShader(
     ctx: WebGL2RenderingContext,
     type: number,

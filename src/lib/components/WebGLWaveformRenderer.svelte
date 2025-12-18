@@ -3,6 +3,7 @@
     import {
         createProgram,
         createShader,
+        beatLineVertexShaderSource,
         cueLineFragmentShaderSource,
         cueLineVertexShaderSource,
         playheadFragmentShaderSource,
@@ -62,6 +63,7 @@
     let waveformProgram = $state<WebGLProgram | null>(null);
     let playheadProgram = $state<WebGLProgram | null>(null);
     let cueLineProgram = $state<WebGLProgram | null>(null);
+    let beatLineProgram = $state<WebGLProgram | null>(null);
 
     // Cache uniform locations
     let waveformUniforms = $state<{
@@ -80,6 +82,24 @@
         colorLoc: WebGLUniformLocation | null;
     }>({ ndcXLoc: null, colorLoc: null });
 
+    let beatLineUniforms = $state<{
+        firstBeatSecLoc: WebGLUniformLocation | null;
+        beatIntervalSecLoc: WebGLUniformLocation | null;
+        audioDurationLoc: WebGLUniformLocation | null;
+        timeAtPlayheadLoc: WebGLUniformLocation | null;
+        zoomFactorLoc: WebGLUniformLocation | null;
+        baseBeatIndexLoc: WebGLUniformLocation | null;
+        colorLoc: WebGLUniformLocation | null;
+    }>({
+        firstBeatSecLoc: null,
+        beatIntervalSecLoc: null,
+        audioDurationLoc: null,
+        timeAtPlayheadLoc: null,
+        zoomFactorLoc: null,
+        baseBeatIndexLoc: null,
+        colorLoc: null,
+    });
+
     let lowBand = $state<BandResources>({ vao: null, vbo: null, vertexCount: 0 });
     let midBand = $state<BandResources>({ vao: null, vbo: null, vertexCount: 0 });
     let highBand = $state<BandResources>({ vao: null, vbo: null, vertexCount: 0 });
@@ -93,6 +113,7 @@
     // Constants
     const PLAYHEAD_COLOR = [1.0, 0.2, 0.2];
     const CUE_LINE_COLOR = [0.14, 0.55, 0.96];
+    const BEAT_LINE_COLOR = [1.0, 0.55, 0.0];
     const HEIGHT_GAIN_FACTOR = 2.0;
     const PLAYHEAD_NDC_HALF_WIDTH = 0.002;
     const CUE_LINE_NDC_HALF_WIDTH = 0.002;
@@ -115,6 +136,41 @@
             return _INITIAL_NORMALIZED_TIME_ZOOM_BASE;
         }
         return (PITCH_AGNOSTIC_ZOOM_SCALAR * audioDuration) / pitchRate;
+    });
+
+    let beatLineIntervalSec = $state(0);
+    let beatLineFirstBeatSec = $state(0);
+    let beatLineTotalBeats = $state(0);
+
+    $effect(() => {
+        if (!isTrackLoaded || firstBeatSec === null || bpm === null || audioDuration <= 0) {
+            beatLineIntervalSec = 0;
+            beatLineFirstBeatSec = 0;
+            beatLineTotalBeats = 0;
+            return;
+        }
+
+        const interval = 60.0 / bpm;
+        if (!Number.isFinite(interval) || interval <= 0) {
+            beatLineIntervalSec = 0;
+            beatLineFirstBeatSec = 0;
+            beatLineTotalBeats = 0;
+            return;
+        }
+
+        const beatsToZero = firstBeatSec < 0 ? Math.ceil(-firstBeatSec / interval) : 0;
+        const firstBeatInTrack = firstBeatSec + beatsToZero * interval;
+
+        if (firstBeatInTrack > audioDuration) {
+            beatLineIntervalSec = 0;
+            beatLineFirstBeatSec = 0;
+            beatLineTotalBeats = 0;
+            return;
+        }
+
+        beatLineIntervalSec = interval;
+        beatLineFirstBeatSec = firstBeatInTrack;
+        beatLineTotalBeats = Math.floor((audioDuration - firstBeatInTrack) / interval) + 1;
     });
 
 
@@ -195,6 +251,25 @@
             if (cueLineProgram) {
                 cueLineUniforms.ndcXLoc = gl.getUniformLocation(cueLineProgram, "u_cue_line_ndc_x");
                 cueLineUniforms.colorLoc = gl.getUniformLocation(cueLineProgram, "u_cue_line_color");
+            }
+        }
+
+        // Beat line program
+        const blVert = createShader(gl, gl.VERTEX_SHADER, beatLineVertexShaderSource);
+        const blFrag = createShader(gl, gl.FRAGMENT_SHADER, cueLineFragmentShaderSource);
+        if (blVert && blFrag) {
+            beatLineProgram = createProgram(gl, blVert, blFrag);
+            gl.deleteShader(blVert);
+            gl.deleteShader(blFrag);
+
+            if (beatLineProgram) {
+                beatLineUniforms.firstBeatSecLoc = gl.getUniformLocation(beatLineProgram, "u_first_beat_sec");
+                beatLineUniforms.beatIntervalSecLoc = gl.getUniformLocation(beatLineProgram, "u_beat_interval_sec");
+                beatLineUniforms.audioDurationLoc = gl.getUniformLocation(beatLineProgram, "u_audio_duration");
+                beatLineUniforms.timeAtPlayheadLoc = gl.getUniformLocation(beatLineProgram, "u_normalized_time_at_playhead");
+                beatLineUniforms.zoomFactorLoc = gl.getUniformLocation(beatLineProgram, "u_zoom_factor");
+                beatLineUniforms.baseBeatIndexLoc = gl.getUniformLocation(beatLineProgram, "u_base_beat_index");
+                beatLineUniforms.colorLoc = gl.getUniformLocation(beatLineProgram, "u_cue_line_color");
             }
         }
 
@@ -382,29 +457,45 @@
         }
 
         // Draw beat lines
-        if (firstBeatSec !== null && bpm !== null && cueLineProgram && cueLineVAO &&
+        if (beatLineProgram && cueLineVAO &&
+            beatLineTotalBeats > 0 && beatLineIntervalSec > 0 &&
             audioDuration > 0 && isTrackLoaded &&
-            cueLineUniforms.ndcXLoc && cueLineUniforms.colorLoc) {
+            beatLineUniforms.firstBeatSecLoc && beatLineUniforms.beatIntervalSecLoc &&
+            beatLineUniforms.audioDurationLoc && beatLineUniforms.timeAtPlayheadLoc &&
+            beatLineUniforms.zoomFactorLoc && beatLineUniforms.baseBeatIndexLoc &&
+            beatLineUniforms.colorLoc) {
 
-            gl.useProgram(cueLineProgram);
-            const originalBeatInterval = 60.0 / bpm;
             const normalizedPlayheadCenterTime = currentTime / audioDuration;
+            const normalizedHalfWindow = 1.1 / effectiveZoomFactor;
+            const windowStartSec = Math.max(0, (normalizedPlayheadCenterTime - normalizedHalfWindow) * audioDuration);
+            const windowEndSec = Math.min(audioDuration, (normalizedPlayheadCenterTime + normalizedHalfWindow) * audioDuration);
 
-            let beatCount = 0;
-            for (let baseBeatTimeSec = firstBeatSec; baseBeatTimeSec < audioDuration + originalBeatInterval; baseBeatTimeSec += originalBeatInterval) {
-                if (baseBeatTimeSec < 0) continue;
+            const firstVisibleIndex = Math.max(
+                0,
+                Math.ceil((windowStartSec - beatLineFirstBeatSec) / beatLineIntervalSec),
+            );
+            const lastVisibleIndex = Math.min(
+                beatLineTotalBeats - 1,
+                Math.floor((windowEndSec - beatLineFirstBeatSec) / beatLineIntervalSec),
+            );
 
-                const normalizedBeat = baseBeatTimeSec / audioDuration;
-                const beatNdcX = (normalizedBeat - normalizedPlayheadCenterTime) * effectiveZoomFactor;
-
-                if (beatNdcX >= -1.1 && beatNdcX <= 1.1) {
-                    gl.uniform1f(cueLineUniforms.ndcXLoc, beatNdcX);
-                    gl.uniform3fv(cueLineUniforms.colorLoc, [1.0, 0.55, 0.0]); // Orange
-                    gl.bindVertexArray(cueLineVAO);
-                    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-                    gl.bindVertexArray(null);
-                    beatCount++;
-                }
+            if (lastVisibleIndex >= firstVisibleIndex) {
+                gl.useProgram(beatLineProgram);
+                gl.uniform1f(beatLineUniforms.firstBeatSecLoc, beatLineFirstBeatSec);
+                gl.uniform1f(beatLineUniforms.beatIntervalSecLoc, beatLineIntervalSec);
+                gl.uniform1f(beatLineUniforms.audioDurationLoc, audioDuration);
+                gl.uniform1f(beatLineUniforms.timeAtPlayheadLoc, normalizedPlayheadCenterTime);
+                gl.uniform1f(beatLineUniforms.zoomFactorLoc, effectiveZoomFactor);
+                gl.uniform1f(beatLineUniforms.baseBeatIndexLoc, firstVisibleIndex);
+                gl.uniform3fv(beatLineUniforms.colorLoc, BEAT_LINE_COLOR);
+                gl.bindVertexArray(cueLineVAO);
+                gl.drawArraysInstanced(
+                    gl.TRIANGLE_STRIP,
+                    0,
+                    4,
+                    lastVisibleIndex - firstVisibleIndex + 1,
+                );
+                gl.bindVertexArray(null);
             }
         }
     }
@@ -516,6 +607,7 @@
             if (waveformProgram) gl.deleteProgram(waveformProgram);
             if (playheadProgram) gl.deleteProgram(playheadProgram);
             if (cueLineProgram) gl.deleteProgram(cueLineProgram);
+            if (beatLineProgram) gl.deleteProgram(beatLineProgram);
 
             if (lowBand.vao) gl.deleteVertexArray(lowBand.vao);
             if (lowBand.vbo) gl.deleteBuffer(lowBand.vbo);
