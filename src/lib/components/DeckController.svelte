@@ -11,13 +11,11 @@
     let {
         deckId,
         cueAudioDeck = $bindable(),
-        crossfaderValue = 0.5,
         playerStore,
         onLoadTrack,
     }: {
         deckId: 'A' | 'B';
         cueAudioDeck?: 'A' | 'B' | null;
-        crossfaderValue?: number;
         playerStore: PlayerStore;
         onLoadTrack: (deckId: 'A' | 'B') => Promise<void>;
     } = $props();
@@ -28,6 +26,7 @@
     // Reactive deck state
     const deckState = $derived($deckStore);
     const playerStoreState = $derived($playerStore);
+    const crossfaderValue = $derived($syncStore.crossfaderValue);
     
     // Track info lookup using runes (like in main page)
     const trackInfo = $derived.by(() => {

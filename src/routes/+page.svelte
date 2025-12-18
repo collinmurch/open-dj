@@ -7,7 +7,6 @@
     import { deckAStore, deckBStore } from "$lib/stores/deckStore";
     import { libraryStore } from "$lib/stores/libraryStore";
     import { createPlayerStore } from "$lib/stores/playerStore";
-    import { syncStore } from "$lib/stores/syncStore";
 
     // --- Library State ---
     const selectedTrack = $derived($libraryStore.selectedTrack);
@@ -25,9 +24,6 @@
 
     // --- Cue Audio Control ---
     let cueAudioDeck = $state<"A" | "B" | null>(null);
-
-    // --- Crossfader State ---
-    let crossfaderValue = $state($syncStore.crossfaderValue);
 
     // --- Waveform Colors ---
     const deckAColors = {
@@ -150,7 +146,7 @@
             </div>
 
             <!-- Crossfader -->
-            <Crossfader bind:value={crossfaderValue} />
+            <Crossfader />
         </section>
 
         <!-- Deck Controls Section -->
@@ -158,14 +154,12 @@
             <DeckController
                 deckId="A"
                 bind:cueAudioDeck
-                {crossfaderValue}
                 playerStore={playerStoreA}
                 onLoadTrack={loadTrackToDeck}
             />
             <DeckController
                 deckId="B"
                 bind:cueAudioDeck
-                {crossfaderValue}
                 playerStore={playerStoreB}
                 onLoadTrack={loadTrackToDeck}
             />

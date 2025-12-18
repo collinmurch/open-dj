@@ -2,25 +2,11 @@
     import Slider from "./Slider.svelte";
     import { syncStore } from "$lib/stores/syncStore";
 
-    let {
-        value = $bindable(0.5),
-    }: {
-        value?: number;
-    } = $props();
+    const crossfaderValue = $derived($syncStore.crossfaderValue);
 
-    const CROSSFADER_TOLERANCE = 1e-5;
-    
-    // Prevent circular updates by tracking last synced value
-    let lastSyncedValue = $state<number | null>(null);
-    $effect(() => {
-        const localValue = value;
-        
-        // Only sync if value actually changed from our side (not from store updates)
-        if (lastSyncedValue !== localValue && Math.abs(localValue - ($syncStore.crossfaderValue ?? 0.5)) > CROSSFADER_TOLERANCE) {
-            lastSyncedValue = localValue;
-            syncStore.setCrossfader(localValue);
-        }
-    });
+    function handleCrossfaderChange(newValue: number) {
+        syncStore.setCrossfader(newValue);
+    }
 </script>
 
 <div class="crossfader-container">
@@ -32,7 +18,8 @@
         outputMax={1}
         centerValue={0.5}
         step={0.01}
-        bind:value
+        value={crossfaderValue}
+        onchangeValue={handleCrossfaderChange}
     />
 </div>
 
