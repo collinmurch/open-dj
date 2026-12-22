@@ -1,0 +1,78 @@
+use std::{collections::BTreeSet, fs, path::Path};
+
+/// What each crate may depend on. Widening a line here is a design decision.
+const ALLOWED: [(&str, &[&str]); 6] = [
+    ("engine", &["libm"]),
+    ("analysis", &["anyhow", "engine", "symphonia"]),
+    ("library", &["analysis", "anyhow", "engine", "rusqlite"]),
+    (
+        "host",
+        &["anyhow", "cpal", "engine", "rtrb", "triple_buffer"],
+    ),
+    (
+        "app",
+        &[
+            "analysis",
+            "anyhow",
+            "engine",
+            "gpui",
+            "gpui_platform",
+            "host",
+            "library",
+        ],
+    ),
+    (
+        "cli",
+        &[
+            "anyhow",
+            "app",
+            "engine",
+            "gpui",
+            "gpui_platform",
+            "gpui_renderer_wgpu",
+            "host",
+            "hound",
+            "image",
+            "library",
+        ],
+    ),
+];
+
+#[test]
+fn crates_depend_only_on_what_the_design_allows() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let names = |entries: fs::ReadDir| {
+        entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| !name.starts_with('.'))
+            .collect::<BTreeSet<_>>()
+    };
+    let expected = ALLOWED.map(|(name, _)| name.to_owned());
+    assert_eq!(
+        names(fs::read_dir(crates).unwrap()),
+        BTreeSet::from(expected)
+    );
+
+    for (name, allowed) in ALLOWED {
+        let manifest = fs::read_to_string(crates.join(name).join("Cargo.toml")).unwrap();
+        let mut in_dependencies = false;
+        for line in manifest.lines() {
+            if let Some(section) = line.strip_prefix('[') {
+                in_dependencies = section == "dependencies]";
+                assert!(
+                    in_dependencies
+                        || section == "dev-dependencies]"
+                        || !section.contains("dependencies"),
+                    "{name}: [{section} would hide dependencies from this test"
+                );
+            } else if in_dependencies
+                && let Some((dependency, _)) = line.split_once(['.', ' ', '='])
+            {
+                assert!(
+                    allowed.contains(&dependency),
+                    "{name} may not depend on {dependency}"
+                );
+            }
+        }
+    }
+}

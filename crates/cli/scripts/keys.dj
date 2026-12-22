@@ -1,0 +1,43 @@
+# The keys that mix.dj does not reach.
+library house:120 techno:120
+key 1
+key down
+key 0
+key up
+expect library.selected == house
+
+# Deck B starts two screen frames late: 33 ms, or 0.067 of a beat.
+key w
+key o
+wait 2
+expect phase_error ~ -0.067 0.001
+hold s 1
+expect phase_error ~ -0.147 0.005
+hold a 1
+expect phase_error ~ -0.067 0.005
+hold ; 0.5
+expect phase_error ~ -0.027 0.005
+hold l 0.5
+expect phase_error ~ -0.067 0.005
+
+key x
+expect a.position > 7
+key z
+expect a.position < 6
+key /
+expect b.position > 7
+key .
+expect b.position < 6
+
+key e
+expect a.synced == true
+key e
+expect a.synced == false
+key d
+expect a.monitored == true
+
+key q
+key p
+wait 0.2
+expect a.playing == false
+expect b.playing == false

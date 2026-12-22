@@ -1,0 +1,31 @@
+//! The mixing engine: `render(commands, output)` and nothing else.
+//!
+//! `no_std` is the design constraint, not a portability goal: files, threads, locks and clocks
+//! do not exist here, so nothing that could stall an audio callback compiles.
+#![no_std]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+mod command;
+mod deck;
+mod dsp;
+mod mixer;
+mod snapshot;
+mod track;
+
+pub use command::{Band, Command, DeckCommand, DeckId};
+pub use mixer::{Engine, Output};
+pub use snapshot::{DeckSnapshot, Snapshot};
+pub use track::{BeatGrid, Track, TrackId};
+
+pub type Frame = [f32; 2];
+
+pub mod range {
+    use core::ops::RangeInclusive;
+
+    pub const EQ_DB: RangeInclusive<f32> = -26.0..=6.0;
+    pub const TRIM_DB: RangeInclusive<f32> = -12.0..=12.0;
+    pub const TEMPO: RangeInclusive<f64> = 0.5..=2.0;
+}

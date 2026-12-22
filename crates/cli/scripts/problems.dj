@@ -1,0 +1,30 @@
+# Nothing breaks when there is nothing to play.
+shot empty
+key w
+key e
+key 1
+drag a.overview 0.5
+wait 0.5
+expect a.track == none
+expect main.peak == 0
+
+library damaged house:128:8
+expect library.rows == 2
+expect status != none
+expect library.selected == damaged
+key 1
+expect a.track == none
+expect loading == false
+shot damaged
+
+# A good file still loads, clears the message, and stops at its end.
+key down
+key 1
+expect status == none
+expect a.track == house
+key w
+wait 9
+expect a.playing == false
+expect a.position ~ 8 0.001
+wait 1
+expect main.peak == 0

@@ -1,0 +1,69 @@
+use engine::{BeatGrid, Command, DeckCommand, DeckId, Engine, Frame, Output, Track, TrackId};
+use std::sync::Arc;
+
+pub fn track(rate: f64, seconds: f64, beats: Vec<f64>, wave: impl Fn(f64) -> Frame) -> Arc<Track> {
+    let frames = (0..(rate * seconds) as usize)
+        .map(|index| wave(index as f64 / rate))
+        .collect();
+    Arc::new(Track {
+        id: TrackId(1),
+        sample_rate: rate,
+        frames,
+        grid: BeatGrid::new(beats.iter().map(|beat| beat * rate).collect::<Vec<_>>()),
+    })
+}
+
+pub fn steady(bpm: f64, first: f64, seconds: f64) -> Vec<f64> {
+    (0..)
+        .map(|beat| first + f64::from(beat) * 60.0 / bpm)
+        .take_while(|&time| time < seconds)
+        .collect()
+}
+
+pub fn tone(time: f64) -> Frame {
+    [(time * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5; 2]
+}
+
+pub struct Rig {
+    pub engine: Engine,
+    pub rate: f64,
+}
+
+impl Rig {
+    pub fn new(rate: f64) -> Self {
+        Self {
+            engine: Engine::new(rate),
+            rate,
+        }
+    }
+
+    pub fn send(&mut self, deck: DeckId, commands: impl IntoIterator<Item = DeckCommand>) {
+        let commands = commands
+            .into_iter()
+            .map(|command| Command::Deck(deck, command));
+        let output = Output {
+            main: &mut [],
+            cue: &mut [],
+        };
+        self.engine.render(commands, output);
+    }
+
+    pub fn run(&mut self, seconds: f64) -> (Vec<Frame>, Vec<Frame>) {
+        let frames = (seconds * self.rate).round() as usize;
+        let (mut main, mut cue) = (
+            vec![Frame::default(); frames],
+            vec![Frame::default(); frames],
+        );
+        for (main, cue) in main.chunks_mut(512).zip(cue.chunks_mut(512)) {
+            self.engine.render([], Output { main, cue });
+        }
+        (main, cue)
+    }
+}
+
+pub fn peak(frames: &[Frame]) -> f32 {
+    frames
+        .iter()
+        .flatten()
+        .fold(0.0, |peak, sample| peak.max(sample.abs()))
+}

@@ -1,4 +1,28 @@
-# Open DJ - Project Overview
+# Open DJ
+
+A native DJ application in Rust and GPUI. Run `make help` for every command.
+
+```
+crates/engine     render(commands, output): no I/O, threads or UI (no_std, never allocates)
+crates/analysis   decoding, beat grids, waveforms
+crates/library    SQLite, scanning
+crates/host       audio devices, and the link between an interface and the engine
+crates/app        the GPUI interface
+crates/cli        `dj`: drives the real interface and engine without a window
+```
+
+- The engine owns all mixing state. The interface sends `Command`s and draws `Snapshot`s.
+- `crates/cli/tests/architecture.rs` lists what each crate may depend on.
+- `crates/app/src/control.rs` names every control and key; `make map` prints them.
+- Verify interface changes by driving them: `make repl`, or a script in `crates/cli/scripts`.
+  Shots, recordings and failure evidence go to `target/dj`. Look at a changed shot before
+  `make bless`.
+- Finish with `make check`.
+
+# The old web app
+
+Everything below describes `src/` and `src-tauri/`, kept only for reference until the port is done.
+Do not copy its patterns into `crates/`.
 
 ## Architecture
 

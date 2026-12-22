@@ -1,0 +1,20 @@
+# Titles too long for a deck are cut short, and push nothing off the screen.
+library An-Artist-And-Another-Artist-With-A-Remarkably-Long-Title-(Official-Extended-Visualiser):128 Second-Artist-The-Equally-Long-Goodbye-(feat.-Somebody-Else)-(Official-Visualiser):120
+key 1
+key down
+key 0
+click b.play
+click b.sync
+drag a.tempo 0.6
+drag b.tempo 0.4
+expect b.playing == true
+click b.play
+shot decks
+
+# The smallest window the app allows.
+resize 960 640
+click b.play
+drag b.tempo 0.6
+drag crossfader 0.8
+click row.1
+shot smallest

@@ -1,0 +1,136 @@
+use crate::rig::{Rig, peak, steady, tone, track};
+use engine::{Band, Command, DeckCommand::*, DeckId::*, Engine, Frame, Output};
+
+const RATE: f64 = 48_000.0;
+
+fn playing(wave: fn(f64) -> Frame) -> Rig {
+    let mut rig = Rig::new(RATE);
+    rig.send(
+        A,
+        [
+            Load(track(44_100.0, 10.0, steady(120.0, 0.0, 10.0), wave)),
+            TogglePlay,
+        ],
+    );
+    rig.send(B, [Fader(0.0)]);
+    rig
+}
+
+#[test]
+fn headphones_hear_a_deck_whose_fader_is_down() {
+    let mut rig = playing(tone);
+    rig.send(A, [Fader(0.0), ToggleMonitor]);
+    rig.run(0.2);
+    let (main, cue) = rig.run(0.5);
+    assert_eq!(peak(&main), 0.0);
+    assert!(peak(&cue) > 0.45);
+}
+
+#[test]
+fn stereo_survives() {
+    let mut rig = playing(|time| [tone(time)[0], 0.0]);
+    let (main, _) = rig.run(0.5);
+    assert!(main.iter().any(|frame| frame[0].abs() > 0.3));
+    assert!(main.iter().all(|frame| frame[1] == 0.0));
+}
+
+#[test]
+fn every_discontinuity_is_click_free() {
+    let mut rig = playing(tone);
+    let mut output = rig.run(0.1).0;
+    for command in [
+        SeekSeconds(3.0021),
+        Cue,
+        TogglePlay,
+        TogglePlay,
+        TogglePlay,
+        Fader(0.2),
+    ] {
+        rig.send(A, [command]);
+        output.extend(rig.run(0.1).0);
+    }
+    let steepest = output
+        .windows(2)
+        .map(|pair| (pair[1][0] - pair[0][0]).abs())
+        .fold(0.0, f32::max);
+    assert!(steepest < 0.03, "jumped by {steepest}");
+}
+
+#[test]
+fn crossfader_keeps_constant_power() {
+    let level = |position| {
+        let mut rig = playing(tone);
+        rig.engine.render(
+            [Command::Crossfader(position)],
+            Output {
+                main: &mut [],
+                cue: &mut [],
+            },
+        );
+        rig.run(0.2);
+        peak(&rig.run(0.5).0)
+    };
+    assert!((level(0.0) - 0.5).abs() < 0.01);
+    assert!((level(0.5) - 0.3536).abs() < 0.01);
+    assert!(level(1.0) < 1e-3);
+}
+
+#[test]
+fn low_band_cuts_bass_and_spares_treble() {
+    let level = |frequency: f64| {
+        let mut rig = Rig::new(RATE);
+        let wave = move |time: f64| [(time * frequency * std::f64::consts::TAU).sin() as f32; 2];
+        rig.send(
+            A,
+            [
+                Load(track(RATE, 3.0, vec![], wave)),
+                EqDb(Band::Low, -26.0),
+                TogglePlay,
+            ],
+        );
+        rig.engine.render(
+            [Command::Crossfader(0.0)],
+            Output {
+                main: &mut [],
+                cue: &mut [],
+            },
+        );
+        rig.run(0.5);
+        peak(&rig.run(0.5).0)
+    };
+    assert!(level(50.0) < 0.07);
+    assert!(level(7_900.0) > 0.95);
+}
+
+#[test]
+fn block_size_does_not_change_the_mix() {
+    let render = |block: usize| {
+        let mut engine = Engine::new(RATE);
+        let load = |bpm| Load(track(44_100.0, 6.0, steady(bpm, 0.1, 6.0), tone));
+        let commands = [
+            Command::Deck(A, load(120.0)),
+            Command::Deck(B, load(127.0)),
+            Command::Deck(B, ToggleSync),
+            Command::Deck(B, EqDb(Band::Mid, -12.0)),
+            Command::Deck(A, TogglePlay),
+            Command::Deck(B, TogglePlay),
+        ];
+        engine.render(
+            commands,
+            Output {
+                main: &mut [],
+                cue: &mut [],
+            },
+        );
+        let mut main = vec![Frame::default(); 96_000];
+        let mut cue = main.clone();
+        for (main, cue) in main.chunks_mut(block).zip(cue.chunks_mut(block)) {
+            engine.render([], Output { main, cue });
+        }
+        main
+    };
+    let reference = render(512);
+    for block in [37, 64, 1_000] {
+        assert!(render(block) == reference, "block {block} differs");
+    }
+}
