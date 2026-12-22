@@ -1,0 +1,41 @@
+# Load two tracks, match them in the headphones, and blend from one to the other.
+library house:124 techno:131
+expect library.rows == 2
+key 1
+key down
+key 0
+expect a.track == house
+expect b.track == techno
+expect a.bpm ~ 124 0.02
+expect b.bpm ~ 131 0.02
+
+key c
+key w
+wait 3
+expect a.position ~ 3 0.1
+expect main.peak > 0.1
+expect headphones.peak == 0
+
+# The incoming track is heard in the headphones only.
+click output.headphones
+click choice.1
+key k
+key i
+key o
+wait 4
+expect b.synced == true
+expect phase_error ~ 0 0.0001
+expect b.bpm ~ 124 0.02
+expect heard.offset_ms ~ 0 1
+shot synced
+
+key b
+wait 1
+key m
+wait 2
+key w
+wait 1
+expect a.playing == false
+expect b.playing == true
+expect main.peak > 0.1
+shot blended

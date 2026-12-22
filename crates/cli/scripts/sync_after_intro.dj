@@ -1,0 +1,17 @@
+# A track whose intro has no kick still syncs kick to kick, not to whatever the intro plays.
+library plain:124 with_intro:130:240
+double row.0
+double row.1
+expect a.track == plain
+expect b.track == "with intro"
+click output.headphones
+click choice.1
+click b.monitor
+drag crossfader 0
+click a.play
+drag b.overview 0.25
+click b.play
+click b.sync
+wait 4
+expect b.bpm ~ 124 0.02
+expect heard.offset_ms ~ 0 1

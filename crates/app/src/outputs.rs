@@ -1,0 +1,172 @@
+//! Choosing where sound goes, and keeping it going as devices come and leave.
+
+use crate::{Bus, DjView, settings::Settings};
+use gpui::{AppContext as _, Context, SharedString, Task};
+use host::{Audio, Outlet, Output, Route};
+use std::{sync::Arc, time::Duration};
+
+const CHECK_EVERY: Duration = Duration::from_secs(2);
+
+pub struct Outputs {
+    audio: Arc<dyn Audio>,
+    connected: Vec<Output>,
+    wanted: Route,
+    playing: Option<Route>,
+    watch: Task<()>,
+}
+
+pub struct Choice {
+    pub label: SharedString,
+    pub outlet: Option<Outlet>,
+    pub is_chosen: bool,
+}
+
+impl Outputs {
+    pub fn new(audio: Arc<dyn Audio>, wanted: Route) -> Self {
+        Self {
+            audio,
+            connected: Vec::new(),
+            wanted,
+            playing: None,
+            watch: Task::ready(()),
+        }
+    }
+
+    pub fn has_headphones(&self) -> bool {
+        let playing = self.playing.as_ref();
+        playing.is_some_and(|route| route.headphones.is_some())
+    }
+
+    /// The names of the outlets a bus could use now. The first leaves it to the system, or off.
+    pub fn choices(&self, bus: Bus) -> Vec<Choice> {
+        let available = self.wanted.available(&self.connected);
+        let default = self.connected.iter().find(|output| output.is_default);
+        let (chosen, unchosen) = match bus {
+            Bus::Main => (
+                available.main.as_ref(),
+                default.map_or("System output".into(), |output| {
+                    format!("System output ({})", output.name).into()
+                }),
+            ),
+            Bus::Headphones => (available.headphones.as_ref(), "No headphones".into()),
+        };
+        let room = available
+            .main
+            .as_ref()
+            .or(default.map(|output| &output.outlet));
+        let offered = self
+            .connected
+            .iter()
+            .filter(|output| bus == Bus::Main || Some(&output.outlet) != room);
+        let first = Choice {
+            label: unchosen,
+            outlet: None,
+            is_chosen: chosen.is_none(),
+        };
+        let rest = offered.map(|output| Choice {
+            label: output.name.clone().into(),
+            outlet: Some(output.outlet.clone()),
+            is_chosen: chosen == Some(&output.outlet),
+        });
+        std::iter::once(first).chain(rest).collect()
+    }
+
+    /// What a bus plays through now.
+    pub fn current(&self, bus: Bus) -> SharedString {
+        let chosen = self
+            .choices(bus)
+            .into_iter()
+            .find(|choice| choice.is_chosen);
+        chosen.map_or_else(SharedString::default, |choice| choice.label)
+    }
+}
+
+impl DjView {
+    pub(crate) fn choose_output(
+        &mut self,
+        bus: Bus,
+        outlet: Option<Outlet>,
+        cx: &mut Context<Self>,
+    ) {
+        match bus {
+            Bus::Main => self.outputs.wanted.main = outlet,
+            Bus::Headphones => self.outputs.wanted.headphones = outlet,
+        }
+        let settings = Settings {
+            outputs: self.outputs.wanted.clone(),
+        };
+        let path = self.settings_path.clone();
+        cx.background_spawn(async move { settings.save(&path).ok() })
+            .detach();
+        self.watch_outputs(cx);
+    }
+
+    /// Plays through whatever is wanted and connected, from now on.
+    pub(crate) fn watch_outputs(&mut self, cx: &mut Context<Self>) {
+        let audio = self.outputs.audio.clone();
+        self.outputs.watch = cx.spawn(async move |view, cx| {
+            loop {
+                let scan = audio.clone();
+                let connected = cx.background_spawn(async move { scan.outputs() }).await;
+                let changed = view.update(cx, |view, cx| match connected {
+                    Ok(connected) => view.reroute(connected, cx),
+                    Err(error) => {
+                        view.report(error, cx);
+                        None
+                    }
+                });
+                let Ok(changed) = changed else { return };
+                if let Some(route) = changed {
+                    let (player, target) = (audio.clone(), route.clone());
+                    let played = cx.background_spawn(async move { player.play(&target) });
+                    let played = played.await;
+                    let shown = view.update(cx, |view, cx| match played {
+                        Ok(()) => {
+                            view.outputs.playing = Some(route);
+                            cx.notify();
+                        }
+                        Err(error) => view.report(error, cx),
+                    });
+                    if shown.is_err() {
+                        return;
+                    }
+                }
+                cx.background_executor().timer(CHECK_EVERY).await;
+            }
+        });
+    }
+
+    /// The route to change to, if what is connected calls for a change.
+    fn reroute(&mut self, connected: Vec<Output>, cx: &mut Context<Self>) -> Option<Route> {
+        let outputs = &mut self.outputs;
+        if outputs.connected != connected {
+            outputs.connected = connected;
+            cx.notify();
+        }
+        let route = outputs.wanted.available(&outputs.connected);
+        let working = outputs.audio.is_playing();
+        if working && outputs.playing.as_ref() == Some(&route) {
+            return None;
+        }
+        let lost = |before: Option<&Outlet>, wanted: &Option<Outlet>, now: &Option<Outlet>| {
+            before.is_some() && before == wanted.as_ref() && now.is_none()
+        };
+        let before = outputs.playing.take().unwrap_or_default();
+        let wanted = &outputs.wanted;
+        let message = if lost(before.main.as_ref(), &wanted.main, &route.main) {
+            Some("The main output was unplugged. Playing through the system output.")
+        } else if lost(
+            before.headphones.as_ref(),
+            &wanted.headphones,
+            &route.headphones,
+        ) {
+            Some("The headphones were unplugged.")
+        } else {
+            None
+        };
+        if let Some(message) = message {
+            self.report(anyhow::anyhow!(message), cx);
+        }
+        Some(route)
+    }
+}

@@ -1,0 +1,77 @@
+use anyhow::ensure;
+use std::{f64::consts::TAU, fs, path::Path};
+
+const RATE: u32 = 44_100;
+
+/// `name:bpm` or `name:bpm:seconds` is a synthetic track whose tempo is known exactly. A bare
+/// `name` is a damaged file.
+#[derive(Debug)]
+pub struct Fixture<'a> {
+    name: &'a str,
+    bpm: Option<f64>,
+    seconds: f64,
+}
+
+impl<'a> Fixture<'a> {
+    pub fn parse(text: &'a str) -> anyhow::Result<Self> {
+        let mut parts = text.split(':');
+        let name = parts.next().unwrap_or_default();
+        let bpm = parts.next().map(str::parse).transpose()?;
+        let seconds = parts.next().unwrap_or("40");
+        ensure!(
+            !name.is_empty() && !name.contains('/'),
+            "bad name in {text:?}"
+        );
+        Ok(Self {
+            name,
+            bpm,
+            seconds: seconds.parse()?,
+        })
+    }
+
+    /// Kicks on the beat, hats off it and panned, and a bass note chosen by the name. Tracks of
+    /// two minutes or more have an intro, a break and an outro without kicks.
+    pub fn write(&self, folder: &Path) -> anyhow::Result<()> {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let path = folder.join(format!("{}.wav", self.name.replace('_', " ")));
+        let Some(bpm) = self.bpm else {
+            return Ok(fs::write(path, "not audio")?);
+        };
+        let mut writer = hound::WavWriter::create(path, spec)?;
+        let beat = 60.0 / bpm;
+        let first = 0.25;
+        let letters = self.name.bytes().map(u32::from).sum::<u32>();
+        let note = 55.0 * f64::from(letters % 12 / 2 + 6) / 6.0;
+        let arranged = self.seconds >= 120.0;
+        let mut noise = 1u32;
+        for index in 0..(self.seconds * f64::from(RATE)) as usize {
+            let time = index as f64 / f64::from(RATE);
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            let hiss = f64::from(noise) / f64::from(u32::MAX) * 2.0 - 1.0;
+            let since = |start: f64| (time >= start).then(|| (time - start) % beat);
+            let kick = since(first).map_or(0.0, |t| {
+                (-t * 18.0).exp() * (TAU * (48.0 * t + 1.2 * (1.0 - (-t * 40.0).exp()))).sin()
+            });
+            let sixteenth = (time / self.seconds * 16.0) as u32;
+            let resting = arranged && matches!(sixteenth, 0 | 8 | 9 | 15);
+            let kick = if resting { 0.0 } else { kick };
+            let hat = since(first + beat / 2.0).map_or(0.0, |t| (-t * 60.0).exp() * hiss);
+            let bass = since(first + beat / 4.0).map_or(0.0, |t| {
+                (-t * 5.0).exp() * (1.0 - (-t * 200.0).exp()) * (TAU * note * time).sin()
+            });
+            for pan in [0.8, 1.2] {
+                let sample = 0.6 * kick + 0.16 * hat * pan + 0.16 * bass;
+                writer.write_sample((sample.clamp(-1.0, 1.0) * f64::from(i16::MAX)) as i16)?;
+            }
+        }
+        writer.finalize()?;
+        Ok(())
+    }
+}

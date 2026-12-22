@@ -1,0 +1,18 @@
+# The interface draws only when something is moving, and says so when a track is ending.
+library house:124:40
+expect redrawing == false
+double row.0
+wait 1
+expect redrawing == false
+click a.play
+wait 1
+expect redrawing == true
+drag a.overview 0.5
+wait 1
+shot ending
+click a.play
+wait 3
+expect redrawing == false
+hover a.play
+wait 0.1
+expect redrawing == false

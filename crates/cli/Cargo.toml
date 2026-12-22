@@ -1,0 +1,26 @@
+[package]
+name = "cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dj"
+path = "src/main.rs"
+
+[dependencies]
+analysis.workspace = true
+anyhow.workspace = true
+app.workspace = true
+engine.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+gpui_renderer_wgpu.workspace = true
+host.workspace = true
+hound.workspace = true
+image.workspace = true
+library.workspace = true

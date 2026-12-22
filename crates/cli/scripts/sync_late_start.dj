@@ -1,0 +1,44 @@
+# Two tracks at different speeds, started a few seconds apart, line up when SYNC is clicked.
+library house:124 techno:131
+double row.0
+double row.1
+expect a.track == house
+expect b.track == techno
+
+# Listen to A in the room and B in the headphones, to compare what is really heard.
+click output.headphones
+click choice.1
+click b.monitor
+drag crossfader 0
+
+click a.play
+wait 3.3
+click b.play
+wait 3
+expect b.bpm ~ 131 0.02
+expect phase_error != 0
+
+click b.sync
+wait 3
+expect b.synced == true
+expect a.bpm ~ 124 0.02
+expect b.bpm ~ 124 0.02
+expect phase_error ~ 0 0.0001
+expect heard.offset_ms ~ 0 1
+expect main.gap_ms < 5
+shot synced
+
+# It stays lined up, follows A's speed, and lets go when clicked again.
+wait 15
+expect heard.offset_ms ~ 0 1
+drag a.tempo 0.75
+wait 2
+expect a.bpm ~ 130.2 0.05
+expect b.bpm ~ 130.2 0.05
+expect heard.offset_ms ~ 0 1
+click b.sync
+drag a.tempo 0.5
+wait 3
+expect b.synced == false
+expect a.bpm ~ 124 0.02
+expect b.bpm ~ 130.2 0.05

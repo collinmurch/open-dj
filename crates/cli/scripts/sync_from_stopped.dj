@@ -1,0 +1,39 @@
+# SYNC pressed before playing takes effect at once, and starts on the beat.
+library house:120 techno:130 dnb:165:60
+double row.1
+double row.2
+expect a.track == house
+expect b.track == techno
+click b.sync
+wait 0.1
+expect b.bpm ~ 120 0.02
+click a.play
+wait 2.37
+click b.play
+wait 1
+expect phase_error ~ 0 0.0001
+
+# Loading over the deck that leads must not change what is still playing. That deck leads now.
+click a.play
+wait 0.5
+click row.0
+click a.load
+wait 1
+expect a.track == dnb
+expect a.synced == true
+expect b.synced == false
+expect b.playing == true
+expect b.bpm ~ 120 0.02
+
+# The new track is ready at the right speed, and starts on the beat.
+expect a.bpm ~ 120 0.02
+click a.play
+wait 2
+expect phase_error ~ 0 0.0001
+expect b.bpm ~ 120 0.02
+
+# Moving the slider of a deck that follows takes it back.
+drag a.tempo 0.5
+wait 0.2
+expect a.synced == false
+expect a.bpm ~ 165 0.02

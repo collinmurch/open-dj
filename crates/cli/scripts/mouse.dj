@@ -1,0 +1,60 @@
+# Every control works with the mouse.
+library house:124 techno:131
+click row.1
+expect library.selected == techno
+click b.load
+click row.0
+click a.load
+expect a.track == house
+expect b.track == techno
+
+click a.play
+click b.play
+click b.sync
+click output.headphones
+click choice.1
+click a.monitor
+wait 1
+expect a.playing == true
+expect b.synced == true
+expect a.monitored == true
+expect headphones.peak > 0.1
+click b.monitor
+expect b.monitored == true
+
+drag a.tempo 0.75
+expect a.speed ~ 1.05 0.001
+wait 1
+expect phase_error ~ 0 0.0001
+click a.sync
+expect a.synced == true
+expect b.synced == false
+drag b.tempo 0.25
+expect b.speed ~ 0.95 0.001
+
+drag a.overview 0.5
+expect a.position ~ 20 0.5
+drag b.overview 0.75
+expect b.position ~ 30 0.5
+click b.cue
+click a.cue
+wait 0.2
+expect a.playing == false
+
+drag a.trim 0.7
+drag a.low 0
+drag a.mid 0.3
+drag a.high 1
+drag a.fader 0.6
+drag b.trim 0.2
+drag b.low 1
+drag b.mid 0.6
+drag b.high 0.1
+drag b.fader 0.4
+drag crossfader 0.3
+expect a.low == 0
+expect a.high == 1
+expect a.fader ~ 0.6 0.001
+expect b.trim ~ 0.2 0.001
+expect crossfader ~ 0.3 0.001
+shot moved

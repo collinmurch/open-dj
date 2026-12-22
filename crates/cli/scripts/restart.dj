@@ -1,0 +1,16 @@
+# What was learned and chosen is still there next time.
+library house:124 techno:131
+click output.headphones
+click choice.1
+wait 0.2
+restart
+wait 0.2
+expect library.rows == 2
+expect library.unread == 0
+expect headphones.output == Headset
+expect a.track == none
+expect status == none
+double row.1
+expect a.track == techno
+expect a.bpm ~ 131 0.02
+shot reopened
