@@ -1,76 +1,92 @@
 use crate::{
-    control::{Control, DeckControl, KEYMAP, KeyAction},
+    Bus, Control, DeckControl,
+    keys::{self, KeyAction},
+    outputs::Outputs,
+    settings::Settings,
     theme, waveform,
+    widgets::HANDLE,
 };
 use analysis::Analyzed;
-use engine::{Band, Command, DeckCommand, DeckId, Snapshot};
+use engine::{Command, DeckCommand, DeckId, Snapshot, TrackId};
 use gpui::{
-    AnyElement, Bounds, Context, Div, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, Render,
-    ScrollStrategy, SharedString, Stateful, Subscription, Task, UniformListScrollHandle, Window,
-    canvas, div, prelude::*, px, relative, uniform_list,
+    Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent,
+    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollStrategy, SharedString,
+    Subscription, Task, UniformListScrollHandle, Window, actions, div, point, prelude::*, px,
 };
-use host::Remote;
+use host::{Audio, Remote};
 use library::{Entry, Library, Summary};
 use std::{
     cell::RefCell,
     collections::HashMap,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
+actions!(open_dj, [OpenFolder]);
+
 const SILENT: f32 = 1e-3;
+const STATUS_SECONDS: u64 = 8;
+/// How many tracks are read at once. Each is held in memory, decoded, while it is.
+const READERS: usize = 3;
+
+/// What the interface stands on.
+pub struct Parts {
+    pub remote: Remote,
+    pub audio: Arc<dyn Audio>,
+    pub library: Library,
+    pub settings_path: PathBuf,
+}
+
+/// What the pressed mouse button took hold of.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Grip {
+    Slider {
+        control: Control,
+        /// From the pointer to the slider's handle.
+        offset: f32,
+    },
+    Waveform {
+        id: DeckId,
+        at: Pixels,
+        /// Until the pointer moves this may only be a click, and the music goes on.
+        moving: bool,
+    },
+}
 
 /// The whole window. Mixing state lives only in the engine: this sends commands and draws the
 /// latest `Snapshot`.
 pub struct DjView {
     remote: Remote,
-    snapshot: Snapshot,
+    pub(crate) snapshot: Snapshot,
+    /// Used only on background threads.
     library: Arc<Mutex<Library>>,
-    entries: Vec<Entry>,
-    selected: usize,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) selected: usize,
+    /// How many tracks are still to be read.
+    pub(crate) unread: usize,
     loaded: [Option<Analyzed>; 2],
     loading: [Option<Task<()>>; 2],
-    /// Replacing this cancels whatever the library was still working through.
-    library_job: Task<()>,
-    dragging: Option<Control>,
-    bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
-    status: Option<SharedString>,
-    scroll: UniformListScrollHandle,
+    /// Replacing these cancels whatever the library was still working through.
+    library_jobs: Vec<Task<()>>,
+    pub(crate) outputs: Outputs,
+    pub(crate) settings_path: PathBuf,
+    pub(crate) menu: Option<Bus>,
+    pub(crate) hovered: Option<Control>,
+    pub(crate) grip: Option<Grip>,
+    /// How far along the overview under the pointer it is.
+    pub(crate) pointed: f32,
+    pub(crate) bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
+    pub(crate) status: Option<SharedString>,
+    status_timer: Task<()>,
+    pub(crate) scroll: UniformListScrollHandle,
     focus: FocusHandle,
     _deactivation: Subscription,
 }
 
+/// What `dj` and tests can see.
 impl DjView {
-    pub fn new(
-        mut remote: Remote,
-        library: Library,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
-        let mut view = Self {
-            snapshot: remote.snapshot(),
-            remote,
-            library: Arc::new(Mutex::new(library)),
-            entries: Vec::new(),
-            selected: 0,
-            loaded: [None, None],
-            loading: [None, None],
-            library_job: Task::ready(()),
-            dragging: None,
-            bounds: Rc::default(),
-            status: None,
-            scroll: UniformListScrollHandle::new(),
-            focus,
-            _deactivation: cx.observe_window_activation(window, Self::release_held_keys),
-        };
-        view.refresh_entries();
-        view
-    }
-
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
     }
@@ -83,8 +99,23 @@ impl DjView {
         self.selected
     }
 
+    /// What a bus plays through.
+    pub fn output_name(&self, bus: Bus) -> SharedString {
+        self.outputs.current(bus)
+    }
+
     pub fn status(&self) -> Option<&str> {
         self.status.as_deref()
+    }
+
+    /// Whose list of outputs is open.
+    pub fn menu(&self) -> Option<Bus> {
+        self.menu
+    }
+
+    /// How many tracks are still to be read.
+    pub fn unread(&self) -> usize {
+        self.unread
     }
 
     pub fn is_loading(&self) -> bool {
@@ -95,79 +126,172 @@ impl DjView {
     pub fn bounds_of(&self, control: Control) -> Option<Bounds<Pixels>> {
         self.bounds.borrow().get(&control).copied()
     }
+}
 
-    pub fn report(&mut self, problem: impl Into<anyhow::Error>, cx: &mut Context<Self>) {
+impl DjView {
+    pub fn new(parts: Parts, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Parts {
+            mut remote,
+            audio,
+            library,
+            settings_path,
+        } = parts;
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let entries = library.entries();
+        let mut view = Self {
+            snapshot: remote.snapshot(),
+            remote,
+            library: Arc::new(Mutex::new(library)),
+            entries: Vec::new(),
+            selected: 0,
+            unread: 0,
+            loaded: [None, None],
+            loading: [None, None],
+            library_jobs: Vec::new(),
+            outputs: Outputs::new(audio, Settings::load(&settings_path).outputs),
+            settings_path,
+            menu: None,
+            hovered: None,
+            grip: None,
+            pointed: 0.0,
+            bounds: Rc::default(),
+            status: None,
+            status_timer: Task::ready(()),
+            scroll: UniformListScrollHandle::new(),
+            focus,
+            _deactivation: cx.observe_window_activation(window, |view, window, cx| {
+                // The system does not report keys or buttons released while another window has focus.
+                if !window.is_window_active() {
+                    view.let_go(cx);
+                    for id in DeckId::ALL {
+                        if view.snapshot.deck(id).nudge != 0.0 {
+                            view.send_deck(id, DeckCommand::Nudge(0.0), cx);
+                        }
+                    }
+                }
+            }),
+        };
+        match entries {
+            Ok(entries) => view.entries = entries,
+            Err(error) => view.report(error, cx),
+        }
+        view.watch_outputs(cx);
+        view
+    }
+
+    /// Tells the user something went wrong, for a while.
+    pub(crate) fn report(&mut self, problem: impl Into<anyhow::Error>, cx: &mut Context<Self>) {
         self.status = Some(format!("{:#}", problem.into()).into());
+        self.status_timer = cx.spawn(async move |view, cx| {
+            let wait = Duration::from_secs(STATUS_SECONDS);
+            cx.background_executor().timer(wait).await;
+            view.update(cx, |view, cx| {
+                view.status = None;
+                cx.notify();
+            })
+            .ok();
+        });
         cx.notify();
     }
 
+    pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn(async move |view, cx| {
+            if let Ok(Ok(Some(mut folders))) = chosen.await
+                && let Some(folder) = folders.pop()
+            {
+                view.update(cx, |view, cx| view.open_folder(folder, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Shows what is in `folder` at once, then reads whatever is new.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.status = None;
+        self.unread = 0;
         let library = self.library.clone();
-        self.library_job = cx.spawn(async move |view, cx| {
-            let scan = cx.background_spawn(async move { lock(&library).scan(&folder) });
-            let scanned = scan.await;
-            let pending = view.update(cx, |view, cx| {
-                if let Err(error) = scanned {
-                    view.report(error, cx);
-                }
-                view.refresh_entries();
-                cx.notify();
-                let unread = view.entries.iter().filter(|entry| entry.summary.is_none());
-                unread.cloned().collect::<Vec<_>>()
-            });
-            for entry in pending.unwrap_or_default() {
-                let analysis =
-                    cx.background_spawn(async move { analysis::analyze(entry.id, &entry.path) });
-                let analyzed = analysis.await;
-                let updated = view.update(cx, |view, cx| match analyzed {
-                    Ok(analyzed) => view.record(&analyzed, cx),
-                    Err(error) => view.report(error, cx),
-                });
-                if updated.is_err() {
-                    return;
-                }
-            }
+        let scan = cx.background_spawn(async move {
+            let files = library::find(&folder)?;
+            let mut library = lock(&library);
+            library.replace(&files)?;
+            library.entries()
         });
+        self.library_jobs = vec![cx.spawn(async move |view, cx| {
+            let entries = scan.await;
+            view.update(cx, |view, cx| match entries {
+                Ok(entries) => view.show_entries(entries, cx),
+                Err(error) => view.report(error, cx),
+            })
+            .ok();
+        })];
     }
 
-    fn refresh_entries(&mut self) {
-        match lock(&self.library).entries() {
-            Ok(entries) => self.entries = entries,
-            Err(error) => self.status = Some(format!("{error:#}").into()),
-        }
+    fn show_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        let mut unread = entries.clone();
+        unread.retain(|entry| entry.summary.is_none());
+        self.unread = unread.len();
+        self.entries = entries;
         self.selected = self.selected.min(self.entries.len().saturating_sub(1));
+
+        let queue = Rc::new(RefCell::new(unread.into_iter()));
+        let reader = |_| {
+            let (queue, library) = (queue.clone(), self.library.clone());
+            cx.spawn(async move |view, cx| {
+                while let Some(entry) = { queue.borrow_mut().next() } {
+                    let library = library.clone();
+                    let read = cx.background_spawn(async move {
+                        let analyzed = analysis::analyze(entry.id, &entry.path)?;
+                        record(&library, &analyzed)
+                    });
+                    let read = read.await;
+                    let shown = view.update(cx, |view, cx| {
+                        view.unread -= 1;
+                        match read {
+                            Ok((track, summary)) => view.show_summary(track, summary, cx),
+                            Err(error) => view.report(error, cx),
+                        }
+                    });
+                    if shown.is_err() {
+                        return;
+                    }
+                }
+            })
+        };
+        // The scan that led here is the first of these jobs, and is still running.
+        self.library_jobs.extend((0..READERS).map(reader));
+        cx.notify();
     }
 
-    fn record(&mut self, Analyzed { track, .. }: &Analyzed, cx: &mut Context<Self>) {
-        let summary = Summary {
-            seconds: track.len() / track.sample_rate,
-            bpm: track.grid.as_ref().map(|grid| grid.bpm(track.sample_rate)),
-        };
-        let recorded = lock(&self.library).record(track.id, summary);
-        if let Err(error) = recorded {
-            self.report(error, cx);
-        }
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == track.id) {
+    fn show_summary(&mut self, track: TrackId, summary: Summary, cx: &mut Context<Self>) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == track) {
             entry.summary = Some(summary);
         }
         cx.notify();
     }
 
-    fn load(&mut self, id: DeckId, cx: &mut Context<Self>) {
-        let Some(entry) = self.entries.get(self.selected).cloned() else {
-            return;
-        };
+    pub(crate) fn load(&mut self, id: DeckId, entry: Entry, cx: &mut Context<Self>) {
         self.status = None;
+        let library = self.library.clone();
+        let read = cx.background_spawn(async move {
+            let analyzed = analysis::analyze(entry.id, &entry.path)?;
+            let (track, summary) = record(&library, &analyzed)?;
+            anyhow::Ok((analyzed, track, summary))
+        });
         self.loading[id as usize] = Some(cx.spawn(async move |view, cx| {
-            let analysis =
-                cx.background_spawn(async move { analysis::analyze(entry.id, &entry.path) });
-            let analyzed = analysis.await;
+            let read = read.await;
             view.update(cx, |view, cx| {
                 view.loading[id as usize] = None;
-                match analyzed {
-                    Ok(analyzed) => {
-                        view.record(&analyzed, cx);
+                match read {
+                    Ok((analyzed, track, summary)) => {
+                        view.show_summary(track, summary, cx);
                         let track = analyzed.track.clone();
                         view.loaded[id as usize] = Some(analyzed);
                         view.send_deck(id, DeckCommand::Load(track), cx);
@@ -178,6 +302,43 @@ impl DjView {
             .ok();
         }));
         cx.notify();
+    }
+
+    fn load_selected(&mut self, id: DeckId, cx: &mut Context<Self>) {
+        if let Some(entry) = self.entries.get(self.selected).cloned() {
+            self.load(id, entry, cx);
+        }
+    }
+
+    pub(crate) fn load_on_free_deck(&mut self, cx: &mut Context<Self>) {
+        let free = |id: &DeckId| !self.snapshot.deck(*id).playing && !self.is_loading_deck(*id);
+        let empty = |id: &DeckId| free(id) && self.snapshot.deck(*id).track.is_none();
+        let decks = DeckId::ALL;
+        match decks
+            .into_iter()
+            .find(empty)
+            .or(decks.into_iter().find(free))
+        {
+            Some(id) => self.load_selected(id, cx),
+            None => self.report(anyhow::anyhow!("Both decks are playing"), cx),
+        }
+    }
+
+    pub(crate) fn is_loading_deck(&self, id: DeckId) -> bool {
+        self.loading[id as usize].is_some()
+    }
+
+    /// `None` until the engine has the track, so the waveform and playhead always agree.
+    pub(crate) fn loaded(&self, id: DeckId) -> Option<Analyzed> {
+        let playing = self.snapshot.deck(id).track;
+        self.loaded[id as usize]
+            .clone()
+            .filter(|loaded| Some(loaded.track.id) == playing)
+    }
+
+    pub(crate) fn title_of(&self, track: TrackId) -> SharedString {
+        let entry = self.entries.iter().find(|entry| entry.id == track);
+        entry.map_or_else(SharedString::default, |entry| entry.title.clone().into())
     }
 
     fn send(&mut self, command: Command, cx: &mut Context<Self>) {
@@ -191,13 +352,19 @@ impl DjView {
         self.send(Command::Deck(id, command), cx);
     }
 
-    fn press(&mut self, control: Control, cx: &mut Context<Self>) {
+    pub(crate) fn press(&mut self, control: Control, cx: &mut Context<Self>) {
         match control {
-            Control::Deck(id, DeckControl::Load) => self.load(id, cx),
+            Control::Deck(id, DeckControl::Load) => self.load_selected(id, cx),
             Control::Deck(id, DeckControl::Play) => self.send_deck(id, DeckCommand::TogglePlay, cx),
             Control::Deck(id, DeckControl::Cue) => self.send_deck(id, DeckCommand::Cue, cx),
             Control::Deck(id, DeckControl::Sync) => self.send_deck(id, DeckCommand::ToggleSync, cx),
             Control::Deck(id, DeckControl::Monitor) => {
+                if !self.snapshot.deck(id).monitor && !self.outputs.has_headphones() {
+                    self.report(
+                        anyhow::anyhow!("Choose a headphone output to hear this deck in"),
+                        cx,
+                    );
+                }
                 self.send_deck(id, DeckCommand::ToggleMonitor, cx);
             }
             Control::Row(index) => {
@@ -208,27 +375,185 @@ impl DjView {
         }
     }
 
-    fn slide(&mut self, control: Control, fraction: f32, cx: &mut Context<Self>) {
+    pub(crate) fn slide(&mut self, control: Control, fraction: f32, cx: &mut Context<Self>) {
         if let Some(command) = control.slide(fraction, &self.snapshot) {
             self.send(command, cx);
         }
     }
 
-    fn slide_to(&mut self, control: Control, pointer: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(bounds) = self.bounds_of(control) else {
+    /// What a slider's handle travels along, end to end.
+    fn travel(&self, control: Control) -> Option<Bounds<Pixels>> {
+        let bounds = self.bounds_of(control)?;
+        let has_handle = control.resting_fraction().is_some();
+        let margin = if has_handle {
+            px(HANDLE / 2.0)
+        } else {
+            px(0.0)
+        };
+        Some(match control.is_horizontal() {
+            true => Bounds::from_corners(
+                bounds.origin + point(margin, px(0.0)),
+                bounds.bottom_right() - point(margin, px(0.0)),
+            ),
+            false => Bounds::from_corners(
+                bounds.origin + point(px(0.0), margin),
+                bounds.bottom_right() - point(px(0.0), margin),
+            ),
+        })
+    }
+
+    /// Where the pointer must be to move a slider to `fraction`.
+    pub fn point_on(&self, control: Control, fraction: f32) -> Option<Point<Pixels>> {
+        let travel = self.travel(control)?;
+        Some(match control.is_horizontal() {
+            true => point(
+                travel.left() + travel.size.width * fraction,
+                travel.center().y,
+            ),
+            false => point(
+                travel.center().x,
+                travel.bottom() - travel.size.height * fraction,
+            ),
+        })
+    }
+
+    /// The pointer's place along a slider, and how long the slider is.
+    fn fraction_at(&self, control: Control, pointer: Point<Pixels>) -> Option<(f32, Pixels)> {
+        let travel = self.travel(control)?;
+        Some(match control.is_horizontal() {
+            true => (
+                (pointer.x - travel.left()) / travel.size.width,
+                travel.size.width,
+            ),
+            false => (
+                (travel.bottom() - pointer.y) / travel.size.height,
+                travel.size.height,
+            ),
+        })
+    }
+
+    /// Takes hold of a slider's handle where it is, or brings the handle to the pointer.
+    pub(crate) fn grip_slider(
+        &mut self,
+        control: Control,
+        pointer: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((along, length)) = self.fraction_at(control, pointer) else {
             return;
         };
-        let fraction = if control.is_horizontal() {
-            (pointer.x - bounds.left()) / bounds.size.width
-        } else {
-            (bounds.bottom() - pointer.y) / bounds.size.height
-        };
-        self.slide(control, fraction, cx);
+        let current = control.fraction(&self.snapshot).unwrap_or(along);
+        let has_handle = control.resting_fraction().is_some();
+        let on_handle = has_handle && length * (current - along).abs() <= px(HANDLE / 2.0 + 1.0);
+        let offset = if on_handle { current - along } else { 0.0 };
+        self.grip = Some(Grip::Slider { control, offset });
+        if !on_handle {
+            self.slide(control, along, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn grip_waveform(&mut self, id: DeckId, pointer: Point<Pixels>) {
+        self.grip = Some(Grip::Waveform {
+            id,
+            at: pointer.x,
+            moving: false,
+        });
+    }
+
+    fn seconds_per_pixel(&self, id: DeckId) -> f64 {
+        let bounds = self.bounds_of(Control::Deck(id, DeckControl::Waveform));
+        let width = bounds.map_or(px(1.0), |bounds| bounds.size.width);
+        waveform::visible_seconds(self.snapshot.deck(id)) / f64::from(width)
+    }
+
+    fn mouse_moved(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        const CLICK_SLOP: Pixels = px(3.0);
+        if self.grip.is_some() && event.pressed_button != Some(MouseButton::Left) {
+            self.let_go(cx);
+        }
+        match self.grip {
+            Some(Grip::Slider { control, offset }) => {
+                if let Some((along, _)) = self.fraction_at(control, event.position) {
+                    self.slide(control, along + offset, cx);
+                }
+            }
+            Some(Grip::Waveform { id, at, moving }) => {
+                let distance = event.position.x - at;
+                if !moving && distance.abs() < CLICK_SLOP {
+                    return;
+                }
+                if !moving {
+                    self.send_deck(id, DeckCommand::Grab, cx);
+                }
+                let seconds = -f64::from(distance) * self.seconds_per_pixel(id);
+                self.send_deck(id, DeckCommand::Drag(seconds), cx);
+                self.grip = Some(Grip::Waveform {
+                    id,
+                    at: event.position.x,
+                    moving: true,
+                });
+            }
+            None => {}
+        }
+    }
+
+    fn mouse_released(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Grip::Waveform {
+            id, moving: false, ..
+        }) = self.grip
+            && let Some(bounds) = self.bounds_of(Control::Deck(id, DeckControl::Waveform))
+        {
+            let ahead = f64::from(event.position.x - bounds.center().x);
+            let target = self.snapshot.deck(id).position + ahead * self.seconds_per_pixel(id);
+            self.send_deck(id, DeckCommand::SeekSeconds(target), cx);
+        }
+        self.let_go(cx);
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        if let Some(Grip::Waveform {
+            id, moving: true, ..
+        }) = self.grip
+        {
+            self.send_deck(id, DeckCommand::Release, cx);
+        }
+        if self.grip.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn point_at(
+        &mut self,
+        overview: Control,
+        pointer: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((along, _)) = self.fraction_at(overview, pointer) {
+            self.pointed = along.clamp(0.0, 1.0);
+            cx.notify();
+        }
+    }
+
+    /// The time in the track under the pointer, while it is over a deck's overview.
+    pub(crate) fn pointed_time(&self, id: DeckId) -> Option<f64> {
+        let overview = Control::Deck(id, DeckControl::Overview);
+        let deck = self.snapshot.deck(id);
+        if self.hovered != Some(overview) || self.grip.is_some() || deck.track.is_none() {
+            return None;
+        }
+        Some(f64::from(self.pointed) * deck.duration)
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
-        let Some(action) = key_action(&stroke.key, stroke.modifiers.platform) else {
+        if stroke.key == "escape" && self.menu.take().is_some() {
+            cx.notify();
+        }
+        if stroke.modifiers.platform || stroke.modifiers.control || stroke.modifiers.alt {
+            return;
+        }
+        let Some(action) = keys::action_for(&stroke.key) else {
             return;
         };
         if event.is_held && !matches!(action, KeyAction::MoveSelection(_)) {
@@ -248,357 +573,13 @@ impl DjView {
                     .scroll_to_item(self.selected, ScrollStrategy::Nearest);
                 cx.notify();
             }
-            KeyAction::OpenFolder => self.choose_folder(cx),
         }
     }
 
     fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(KeyAction::Nudge(id, _)) = key_action(&event.keystroke.key, false) {
+        if let Some(KeyAction::Nudge(id, _)) = keys::action_for(&event.keystroke.key) {
             self.send_deck(id, DeckCommand::Nudge(0.0), cx);
         }
-    }
-
-    /// The system does not report keys released while another window has focus.
-    fn release_held_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !window.is_window_active() {
-            for id in DeckId::ALL {
-                if self.snapshot.deck(id).nudge != 0.0 {
-                    self.send_deck(id, DeckCommand::Nudge(0.0), cx);
-                }
-            }
-        }
-    }
-
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose Music Folder".into()),
-        });
-        cx.spawn(async move |view, cx| {
-            if let Ok(Ok(Some(mut folders))) = chosen.await
-                && let Some(folder) = folders.pop()
-            {
-                view.update(cx, |view, cx| view.open_folder(folder, cx))
-                    .ok();
-            }
-        })
-        .detach();
-    }
-
-    fn drag(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.dragging = None;
-        }
-        if let Some(control) = self.dragging {
-            self.slide_to(control, event.position, cx);
-        }
-    }
-
-    /// Remembers where `control` is drawn, for dragging and for `dj`.
-    fn locate(&self, control: Control) -> impl IntoElement + use<> {
-        let bounds = self.bounds.clone();
-        canvas(
-            move |area, _, _| {
-                bounds.borrow_mut().insert(control, area);
-            },
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-    }
-
-    fn area(&self, control: Control) -> Stateful<Div> {
-        div()
-            .id(SharedString::from(control.to_string()))
-            .relative()
-            .child(self.locate(control))
-    }
-
-    fn button(
-        &self,
-        control: Control,
-        label: &'static str,
-        lit: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let Control::Deck(id, _) = control else {
-            unreachable!("only decks have buttons");
-        };
-        let accent = theme::accent(id);
-        self.area(control)
-            .flex_1()
-            .h(px(34.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .text_size(px(12.0))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .bg(if lit { accent } else { theme::raised() })
-            .text_color(if lit {
-                theme::background()
-            } else {
-                theme::text()
-            })
-            .hover(|style| style.opacity(0.85))
-            .child(label)
-            .on_click(cx.listener(move |view, _, _, cx| view.press(control, cx)))
-    }
-
-    fn slider_area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.area(control).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, event: &MouseDownEvent, _, cx| {
-                match control.resting_fraction() {
-                    Some(rest) if event.click_count == 2 => view.slide(control, rest, cx),
-                    _ => {
-                        view.dragging = Some(control);
-                        view.slide_to(control, event.position, cx);
-                    }
-                }
-            }),
-        )
-    }
-
-    fn slider(
-        &self,
-        control: Control,
-        label: &'static str,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let fraction = control.fraction(&self.snapshot).unwrap_or_default();
-        let handle = div().absolute().rounded_sm().bg(theme::text());
-        let groove = div().absolute().rounded_sm().bg(theme::raised());
-        let area = self.slider_area(control, cx);
-        let track = if control.is_horizontal() {
-            area.w_full()
-                .h(px(24.0))
-                .child(groove.top(px(10.0)).h(px(4.0)).w_full())
-                .child(
-                    handle
-                        .left(relative(fraction))
-                        .ml(px(-5.0))
-                        .w(px(10.0))
-                        .h_full(),
-                )
-        } else {
-            area.w(px(24.0))
-                .flex_1()
-                .child(groove.left(px(10.0)).w(px(4.0)).h_full())
-                .child(
-                    handle
-                        .top(relative(1.0 - fraction))
-                        .mt(px(-5.0))
-                        .h(px(10.0))
-                        .w_full(),
-                )
-        };
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .when(control.is_horizontal(), |column| column.w_full())
-            .when(!control.is_horizontal(), |column| column.h_full())
-            .child(track)
-            .child(caption(label))
-    }
-
-    fn deck_panel(&self, id: DeckId, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let deck = *self.snapshot.deck(id);
-        let at = |control| Control::Deck(id, control);
-        let loaded = self.loaded(id);
-        let title = match deck.track {
-            _ if self.loading[id as usize].is_some() => "Loading…".into(),
-            Some(track) => self
-                .entries
-                .iter()
-                .find(|entry| entry.id == track)
-                .map_or_else(SharedString::default, |entry| entry.title.clone().into()),
-            None => "No track".into(),
-        };
-        let bpm = deck.bpm.map_or("–".into(), |bpm| format!("{bpm:.2}"));
-        panel()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .gap_4()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .items_baseline()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .truncate()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
-                            .child(
-                                number(bpm)
-                                    .text_size(px(26.0))
-                                    .text_color(theme::accent(id)),
-                            ),
-                    )
-                    .child(
-                        self.slider_area(at(DeckControl::Overview), cx)
-                            .flex_1()
-                            .overflow_hidden()
-                            .rounded_md()
-                            .bg(theme::background())
-                            .child(waveform::overview(id, deck, loaded)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .text_color(theme::muted())
-                            .child(number(clock(deck.position)))
-                            .child(number(format!("{:+.2}%", (deck.tempo - 1.0) * 100.0)))
-                            .child(number(format!("-{}", clock(deck.duration - deck.position)))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(self.button(at(DeckControl::Load), "LOAD", false, cx))
-                            .child(self.button(at(DeckControl::Cue), "CUE", false, cx))
-                            .child(self.button(at(DeckControl::Play), "PLAY", deck.playing, cx))
-                            .child(self.button(at(DeckControl::Sync), "SYNC", deck.synced, cx)),
-                    ),
-            )
-            .child(self.slider(at(DeckControl::Tempo), "TEMPO", cx))
-    }
-
-    fn channel(&self, id: DeckId, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let deck = self.snapshot.deck(id);
-        let at = |control| Control::Deck(id, control);
-        let sliders = [
-            (DeckControl::Trim, "TRIM"),
-            (DeckControl::Eq(Band::High), "HIGH"),
-            (DeckControl::Eq(Band::Mid), "MID"),
-            (DeckControl::Eq(Band::Low), "LOW"),
-            (DeckControl::Fader, "LEVEL"),
-        ];
-        let meter = div()
-            .w(px(6.0))
-            .h_full()
-            .flex()
-            .flex_col()
-            .justify_end()
-            .rounded_sm()
-            .bg(theme::raised())
-            .child(
-                div()
-                    .w_full()
-                    .h(relative(deck.peak.min(1.0)))
-                    .rounded_sm()
-                    .bg(if deck.peak > 1.0 {
-                        theme::warning()
-                    } else {
-                        theme::accent(id)
-                    }),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .gap_3()
-                    .children(sliders.map(|(control, label)| self.slider(at(control), label, cx)))
-                    .child(meter),
-            )
-            .child(div().flex().child(self.button(
-                at(DeckControl::Monitor),
-                "HEADPHONES",
-                deck.monitor,
-                cx,
-            )))
-    }
-
-    fn row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
-        let entry = &self.entries[index];
-        let (bpm, length) = match entry.summary {
-            Some(summary) => (
-                summary.bpm.map_or("–".into(), |bpm| format!("{bpm:.1}")),
-                clock(summary.seconds),
-            ),
-            None => ("…".into(), "…".into()),
-        };
-        let decks = DeckId::ALL
-            .into_iter()
-            .filter(|&id| self.snapshot.deck(id).track == Some(entry.id));
-        let control = Control::Row(index);
-        self.area(control)
-            .h(px(30.0))
-            .w_full()
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_3()
-            .rounded_md()
-            .when(index == self.selected, |row| row.bg(theme::raised()))
-            .child(div().flex_1().truncate().child(entry.title.clone()))
-            .children(decks.map(|id| div().size(px(8.0)).rounded_full().bg(theme::accent(id))))
-            .child(number(bpm).w(px(60.0)).text_right())
-            .child(
-                number(length)
-                    .w(px(60.0))
-                    .text_right()
-                    .text_color(theme::muted()),
-            )
-            .on_click(cx.listener(move |view, _, _, cx| view.press(control, cx)))
-            .into_any_element()
-    }
-
-    fn library_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let list = uniform_list(
-            "library",
-            self.entries.len(),
-            cx.processor(|view, rows: std::ops::Range<usize>, _, cx| {
-                rows.map(|index| view.row(index, cx)).collect()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .size_full();
-        let empty = div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(theme::muted())
-            .child("Press Cmd-O to choose a music folder");
-        panel()
-            .flex_1()
-            .min_h_0()
-            .map(|panel| match self.entries.is_empty() {
-                true => panel.child(empty),
-                false => panel.child(list),
-            })
-    }
-
-    /// `None` until the engine has the track, so the waveform and playhead always agree.
-    fn loaded(&self, id: DeckId) -> Option<Analyzed> {
-        let playing = self.snapshot.deck(id).track;
-        self.loaded[id as usize]
-            .clone()
-            .filter(|loaded| Some(loaded.track.id) == playing)
     }
 }
 
@@ -610,30 +591,23 @@ impl Render for DjView {
             .snapshot
             .decks
             .iter()
-            .any(|deck| deck.playing || deck.peak > SILENT);
+            .any(|deck| deck.playing || deck.held || deck.peak > SILENT);
         if moving || !self.remote.is_settled() {
             window.request_animation_frame();
         }
 
-        let waveforms = DeckId::ALL.map(|id| {
-            let deck = *self.snapshot.deck(id);
-            div()
-                .h(px(110.0))
-                .w_full()
-                .overflow_hidden()
-                .bg(theme::panel())
-                .child(waveform::scrolling(id, deck, self.loaded(id)))
-        });
+        let strips = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
+        let pulling = matches!(self.grip, Some(Grip::Waveform { .. }));
         div()
             .id("dj")
             .track_focus(&self.focus)
+            .on_action(cx.listener(|view, _: &OpenFolder, _, cx| view.choose_folder(cx)))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
-            .on_mouse_move(cx.listener(Self::drag))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|view, _: &MouseUpEvent, _, _| view.dragging = None),
-            )
+            .on_mouse_move(cx.listener(Self::mouse_moved))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_released))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_released))
+            .when(pulling, |root| root.cursor_grabbing())
             .size_full()
             .flex()
             .flex_col()
@@ -643,76 +617,31 @@ impl Render for DjView {
             .text_color(theme::text())
             .text_size(px(14.0))
             .font_family(theme::TEXT_FONT)
-            .child(div().flex().flex_col().gap(px(2.0)).children(waveforms))
+            .child(div().flex().flex_col().gap(px(2.0)).children(strips))
             .child(
                 div()
                     .h(px(270.0))
                     .flex()
                     .gap_2()
                     .child(self.deck_panel(DeckId::A, cx))
-                    .child(
-                        panel()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .flex()
-                                    .gap_6()
-                                    .child(self.channel(DeckId::A, cx))
-                                    .child(self.channel(DeckId::B, cx)),
-                            )
-                            .child(self.slider(Control::Crossfader, "CROSSFADER", cx)),
-                    )
+                    .child(self.mixer_panel(cx))
                     .child(self.deck_panel(DeckId::B, cx)),
             )
-            .child(self.library_panel(cx))
-            .children(self.status.clone().map(|status| {
-                div()
-                    .px_3()
-                    .py_1()
-                    .text_color(theme::warning())
-                    .child(status)
-            }))
+            .child(self.browser_panel(cx))
     }
 }
 
-fn lock(library: &Mutex<Library>) -> std::sync::MutexGuard<'_, Library> {
+/// Saves what reading a track taught us, for next time.
+fn record(library: &Mutex<Library>, read: &Analyzed) -> anyhow::Result<(TrackId, Summary)> {
+    let track = &read.track;
+    let summary = Summary {
+        seconds: track.len() / track.sample_rate,
+        bpm: track.grid.as_ref().map(|grid| grid.bpm(track.sample_rate)),
+    };
+    lock(library).record(track.id, summary)?;
+    Ok((track.id, summary))
+}
+
+fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
     library.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn key_action(key: &str, command: bool) -> Option<KeyAction> {
-    KEYMAP
-        .iter()
-        .find(|(name, _)| match name.strip_prefix("cmd-") {
-            Some(name) => command && name == key,
-            None => !command && *name == key,
-        })
-        .map(|(_, action)| *action)
-}
-
-fn panel() -> Div {
-    div().p_3().rounded_lg().bg(theme::panel())
-}
-
-fn caption(label: &'static str) -> Div {
-    div()
-        .text_size(px(10.0))
-        .text_color(theme::muted())
-        .child(label)
-}
-
-fn number(value: impl Into<SharedString>) -> Div {
-    div().font_family(theme::NUMBER_FONT).child(value.into())
-}
-
-fn clock(seconds: f64) -> String {
-    let seconds = seconds.max(0.0);
-    let minutes = (seconds / 60.0).floor();
-    format!(
-        "{minutes:.0}:{:04.1}",
-        ((seconds - minutes * 60.0) * 10.0).floor() / 10.0
-    )
 }

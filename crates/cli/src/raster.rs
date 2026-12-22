@@ -3,9 +3,9 @@
 
 use anyhow::{Result, ensure};
 use gpui::{
-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, MonochromeSprite,
-    PlatformAtlas, PlatformHeadlessRenderer, Point, PrimitiveBatch, Quad, Rgba, ScaledPixels,
-    Scene, Size, TileId,
+    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, BorderStyle, Bounds, Corners,
+    DevicePixels, Edges, MonochromeSprite, PlatformAtlas, PlatformHeadlessRenderer, Point,
+    PrimitiveBatch, Quad, Rgba, ScaledPixels, Scene, Size, TileId, TransformationMatrix, point,
 };
 use image::RgbaImage;
 use std::{
@@ -40,7 +40,7 @@ impl PlatformHeadlessRenderer for SoftwareRenderer {
                 }
                 PrimitiveBatch::MonochromeSprites { range, .. } => {
                     for sprite in &scene.monochrome_sprites[range] {
-                        draw_glyph(&mut image, sprite, &tiles.pixels[&sprite.tile.texture_id]);
+                        draw_sprite(&mut image, sprite, &tiles.pixels[&sprite.tile.texture_id])?;
                     }
                 }
                 other => anyhow::bail!("raster.rs cannot draw {other:?} yet"),
@@ -83,34 +83,44 @@ fn covered(
 }
 
 fn draw_quad(image: &mut RgbaImage, quad: &Quad) -> Result<()> {
-    let borders = quad.border_widths;
-    let borders = [borders.top, borders.right, borders.bottom, borders.left];
-    ensure!(
-        borders.iter().all(|&width| width == ScaledPixels(0.0)),
-        "raster.rs cannot draw borders yet"
-    );
     let Some(fill) = quad.background.as_solid() else {
         anyhow::bail!("raster.rs cannot draw gradients or patterns yet");
     };
-    let color = Rgba::from(fill);
-    if color.a == 0.0 {
-        return Ok(());
-    }
+    ensure!(
+        quad.border_style == BorderStyle::Solid,
+        "raster.rs cannot draw dashes yet"
+    );
+    let (fill, border) = (Rgba::from(fill), Rgba::from(quad.border_color));
+    let widths = quad.border_widths;
+    let inside = Bounds::from_corners(
+        quad.bounds.origin + point(widths.left, widths.top),
+        quad.bounds.bottom_right() - point(widths.right, widths.bottom),
+    );
+    let corners = quad.corner_radii;
+    let inner_corners = corners.map(|radius| (*radius - widths.top).max(ScaledPixels(0.0)));
     for (x, y) in covered(image, quad.bounds, quad.content_mask.bounds) {
-        blend(image, x, y, color, corner_coverage(quad, x, y));
+        let coverage = corner_coverage(quad.bounds, corners, x, y);
+        blend(image, x, y, fill, coverage);
+        if widths != Edges::default() {
+            let within = corner_coverage(inside, inner_corners, x, y);
+            blend(image, x, y, border, (coverage - within).max(0.0));
+        }
     }
     Ok(())
 }
 
-/// Below 1 only where a rounded corner cuts through a pixel.
-fn corner_coverage(quad: &Quad, x: u32, y: u32) -> f32 {
-    let bounds = quad.bounds;
+/// How much of a pixel lies inside a rounded box.
+fn corner_coverage(
+    bounds: Bounds<ScaledPixels>,
+    corners: Corners<ScaledPixels>,
+    x: u32,
+    y: u32,
+) -> f32 {
     let center = bounds.center();
     let from_center = (
         x as f32 + 0.5 - center.x.as_f32(),
         y as f32 + 0.5 - center.y.as_f32(),
     );
-    let corners = quad.corner_radii;
     let radius = match (from_center.0 < 0.0, from_center.1 < 0.0) {
         (true, true) => corners.top_left,
         (false, true) => corners.top_right,
@@ -122,29 +132,45 @@ fn corner_coverage(quad: &Quad, x: u32, y: u32) -> f32 {
         from_center.0.abs() - bounds.size.width.as_f32() / 2.0 + radius,
         from_center.1.abs() - bounds.size.height.as_f32() / 2.0 + radius,
     );
-    if radius > 0.0 && beyond.0 > 0.0 && beyond.1 > 0.0 {
+    if beyond.0 > radius || beyond.1 > radius {
+        0.0
+    } else if beyond.0 > 0.0 && beyond.1 > 0.0 {
         (0.5 + radius - beyond.0.hypot(beyond.1)).clamp(0.0, 1.0)
     } else {
         1.0
     }
 }
 
-fn draw_glyph(image: &mut RgbaImage, sprite: &MonochromeSprite, coverage: &[u8]) {
+/// Text is stored at the size it is drawn; icons are stored larger and averaged down.
+fn draw_sprite(image: &mut RgbaImage, sprite: &MonochromeSprite, stored: &[u8]) -> Result<()> {
+    ensure!(
+        sprite.transformation == TransformationMatrix::unit(),
+        "raster.rs cannot draw turned icons yet"
+    );
     let color = Rgba::from(sprite.color);
-    let size = sprite.tile.bounds.size;
-    let origin = sprite
-        .bounds
-        .origin
-        .map(|value| value.as_f32().round() as i64);
+    let size = sprite.tile.bounds.size.map(|value| value.0 as usize);
+    let origin = sprite.bounds.origin.map(|value| value.as_f32().round());
+    let scale = (
+        (size.width as f32 / sprite.bounds.size.width.as_f32()).round() as usize,
+        (size.height as f32 / sprite.bounds.size.height.as_f32()).round() as usize,
+    );
+    let scale = (scale.0.max(1), scale.1.max(1));
     for (x, y) in covered(image, sprite.bounds, sprite.content_mask.bounds) {
-        let (column, row) = (i64::from(x) - origin.x, i64::from(y) - origin.y);
-        if (0..i64::from(size.width.0)).contains(&column)
-            && (0..i64::from(size.height.0)).contains(&row)
-        {
-            let index = (row * i64::from(size.width.0) + column) as usize;
-            blend(image, x, y, color, f32::from(coverage[index]) / 255.0);
+        let (left, top) = (x as f32 - origin.x, y as f32 - origin.y);
+        if left < 0.0 || top < 0.0 {
+            continue;
         }
+        let (left, top) = (left as usize * scale.0, top as usize * scale.1);
+        let mut total = 0.0;
+        for row in top..(top + scale.1).min(size.height) {
+            for column in left..(left + scale.0).min(size.width) {
+                total += f32::from(stored[row * size.width + column]);
+            }
+        }
+        let coverage = total / 255.0 / (scale.0 * scale.1) as f32;
+        blend(image, x, y, color, coverage);
     }
+    Ok(())
 }
 
 /// Gives every glyph its own texture.

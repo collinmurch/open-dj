@@ -16,6 +16,10 @@ pub fn raised() -> Hsla {
     rgb(0x23262d).into()
 }
 
+pub fn hovered() -> Hsla {
+    rgb(0x30343d).into()
+}
+
 pub fn text() -> Hsla {
     rgb(0xe8eaed).into()
 }

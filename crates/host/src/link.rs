@@ -95,6 +95,10 @@ pub struct Renderer {
 }
 
 impl Renderer {
+    pub(crate) fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.engine.set_sample_rate(sample_rate);
+    }
+
     pub fn render(&mut self, output: Output<'_>) {
         let commands = std::iter::from_fn(|| self.commands.pop().ok());
         self.engine.render(commands, output);

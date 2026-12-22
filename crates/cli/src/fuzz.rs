@@ -1,13 +1,14 @@
-use crate::{Options, Script};
+use crate::Script;
 use anyhow::{Context as _, ensure};
 use app::{Control, KEYMAP, KeyAction};
 use engine::DeckId;
+use std::path::PathBuf;
 
 /// Uses the interface at random and checks what must always be true. The error is a script that
 /// replays the failure.
-pub fn fuzz(options: Options, seed: u64, steps: usize) -> anyhow::Result<()> {
+pub fn fuzz(output: PathBuf, seed: u64, steps: usize) -> anyhow::Result<()> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut script = Script::new(options, None)?;
+    let mut script = Script::new(output, None)?;
     let setup = [
         "library a-title-far-too-long-to-fit-across-the-width-of-a-single-deck-panel:124:12 two:128:15 three:90:9",
         "key 1",
@@ -21,8 +22,8 @@ pub fn fuzz(options: Options, seed: u64, steps: usize) -> anyhow::Result<()> {
             None => random.action(),
         };
         history.push(line.clone());
-        script
-            .line(&line)
+        line.lines()
+            .try_for_each(|line| script.line(line))
             .and_then(|()| check(&script))
             .with_context(|| format!("seed {seed} broke with:\n{}", history.join("\n")))?;
     }
@@ -31,18 +32,20 @@ pub fn fuzz(options: Options, seed: u64, steps: usize) -> anyhow::Result<()> {
 
 fn check(script: &Script) -> anyhow::Result<()> {
     let session = script.session();
-    let (main, cue) = session.recent_sound();
-    let loudest = main
-        .iter()
-        .chain(cue)
-        .flatten()
-        .fold(0.0f32, |peak, sample| {
-            if sample.is_finite() {
-                peak.max(sample.abs())
-            } else {
-                f32::INFINITY
-            }
-        });
+    let heard = session.heard();
+    let loudest =
+        heard
+            .main
+            .iter()
+            .chain(heard.headphones)
+            .flatten()
+            .fold(0.0f32, |peak, sample| {
+                if sample.is_finite() {
+                    peak.max(sample.abs())
+                } else {
+                    f32::INFINITY
+                }
+            });
     ensure!(loudest < 40.0, "sound reached {loudest}");
 
     let state = session.read(|view| *view.snapshot())?;
@@ -67,6 +70,12 @@ fn check(script: &Script) -> anyhow::Result<()> {
     Ok(())
 }
 
+const RARE: [&str; 3] = [
+    "unplug Speakers\nwait 2.1\nplug Speakers",
+    "hover a.overview",
+    "restart",
+];
+
 struct Random(u64);
 
 impl Random {
@@ -86,12 +95,16 @@ impl Random {
         let control = controls[self.below(controls.len())];
         let (key, action) = KEYMAP[self.below(KEYMAP.len())];
         let tenths = self.below(11) as f64 / 10.0;
-        match self.below(4) {
+        let deck = ["a", "b"][self.below(2)];
+        let distance = self.below(801) as i64 - 400;
+        match self.below(8) {
             0 => format!("wait {tenths}"),
             1 if control.resting_fraction().is_some() => format!("drag {control} {tenths}"),
-            1 => format!("click {control}"),
-            _ if action == KeyAction::OpenFolder => "wait 0.1".into(),
-            2 if matches!(action, KeyAction::Nudge(..)) => format!("hold {key} {tenths}"),
+            1 if control != Control::OpenFolder => format!("click {control}"),
+            2 => format!("grab {deck}.waveform\nmove {distance} {tenths}\nrelease"),
+            3 => format!("grab row.{}\nhover {deck}.deck\nrelease", self.below(3)),
+            4 => RARE[self.below(RARE.len())].into(),
+            5 if matches!(action, KeyAction::Nudge(..)) => format!("hold {key} {tenths}"),
             _ => format!("key {key}"),
         }
     }

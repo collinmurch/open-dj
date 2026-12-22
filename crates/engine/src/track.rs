@@ -21,7 +21,7 @@ impl Track {
         self.frames.is_empty()
     }
 
-    /// Cubic Hermite interpolation; silent outside the track.
+    /// Silent outside the track.
     pub(crate) fn sample(&self, position: f64) -> Frame {
         let base = libm::floor(position);
         let t = (position - base) as f32;
@@ -33,14 +33,18 @@ impl Track {
                 .copied()
                 .unwrap_or_default()
         };
-        let (y0, y1, y2, y3) = (at(-1), at(0), at(1), at(2));
-        core::array::from_fn(|ch| {
-            let a = -0.5 * y0[ch] + 1.5 * y1[ch] - 1.5 * y2[ch] + 0.5 * y3[ch];
-            let b = y0[ch] - 2.5 * y1[ch] + 2.0 * y2[ch] - 0.5 * y3[ch];
-            let c = 0.5 * (y2[ch] - y0[ch]);
-            ((a * t + b) * t + c) * t + y1[ch]
-        })
+        interpolate([at(-1), at(0), at(1), at(2)], t)
     }
+}
+
+/// The sound `t` of the way from the second frame to the third.
+pub fn interpolate([y0, y1, y2, y3]: [Frame; 4], t: f32) -> Frame {
+    core::array::from_fn(|ch| {
+        let a = -0.5 * y0[ch] + 1.5 * y1[ch] - 1.5 * y2[ch] + 0.5 * y3[ch];
+        let b = y0[ch] - 2.5 * y1[ch] + 2.0 * y2[ch] - 0.5 * y3[ch];
+        let c = 0.5 * (y2[ch] - y0[ch]);
+        ((a * t + b) * t + c) * t + y1[ch]
+    })
 }
 
 /// Every beat's position in source frames, so tempo changes need no special case.

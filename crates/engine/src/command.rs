@@ -44,11 +44,17 @@ pub enum DeckCommand {
     /// Playing: return to the cue point and stop. Stopped: move the cue point here.
     Cue,
     SeekSeconds(f64),
+    /// Takes hold of the track, like a hand on a record. It then moves, audibly, only by `Drag`.
+    Grab,
+    /// Moves a held track by this many seconds of its own time.
+    Drag(f64),
+    Release,
     JumpBeats(f64),
+    /// Also stops this deck following the other.
     Tempo(f64),
     /// Momentary speed offset, as a fraction of the current speed. Zero releases it.
     Nudge(f64),
-    /// Follow the other deck's beats, or stop following it.
+    /// Follow the other deck's beats, or stop. Whenever one deck plays alone, it leads.
     ToggleSync,
     ToggleMonitor,
     TrimDb(f32),

@@ -7,7 +7,7 @@ const ALLOWED: [(&str, &[&str]); 6] = [
     ("library", &["analysis", "anyhow", "engine", "rusqlite"]),
     (
         "host",
-        &["anyhow", "cpal", "engine", "rtrb", "triple_buffer"],
+        &["anyhow", "cpal", "engine", "rtrb", "serde", "triple_buffer"],
     ),
     (
         "app",
@@ -19,11 +19,14 @@ const ALLOWED: [(&str, &[&str]); 6] = [
             "gpui_platform",
             "host",
             "library",
+            "serde",
+            "serde_json",
         ],
     ),
     (
         "cli",
         &[
+            "analysis",
             "anyhow",
             "app",
             "engine",

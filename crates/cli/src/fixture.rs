@@ -29,7 +29,8 @@ impl<'a> Fixture<'a> {
         })
     }
 
-    /// Kicks on the beat, hats off it and panned, and a bass note chosen by the name.
+    /// Kicks on the beat, hats off it and panned, and a bass note chosen by the name. Tracks of
+    /// two minutes or more have an intro, a break and an outro without kicks.
     pub fn write(&self, folder: &Path) -> anyhow::Result<()> {
         let spec = hound::WavSpec {
             channels: 2,
@@ -37,7 +38,7 @@ impl<'a> Fixture<'a> {
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         };
-        let path = folder.join(format!("{}.wav", self.name));
+        let path = folder.join(format!("{}.wav", self.name.replace('_', " ")));
         let Some(bpm) = self.bpm else {
             return Ok(fs::write(path, "not audio")?);
         };
@@ -46,6 +47,7 @@ impl<'a> Fixture<'a> {
         let first = 0.25;
         let letters = self.name.bytes().map(u32::from).sum::<u32>();
         let note = 55.0 * f64::from(letters % 12 / 2 + 6) / 6.0;
+        let arranged = self.seconds >= 120.0;
         let mut noise = 1u32;
         for index in 0..(self.seconds * f64::from(RATE)) as usize {
             let time = index as f64 / f64::from(RATE);
@@ -57,6 +59,9 @@ impl<'a> Fixture<'a> {
             let kick = since(first).map_or(0.0, |t| {
                 (-t * 18.0).exp() * (TAU * (48.0 * t + 1.2 * (1.0 - (-t * 40.0).exp()))).sin()
             });
+            let sixteenth = (time / self.seconds * 16.0) as u32;
+            let resting = arranged && matches!(sixteenth, 0 | 8 | 9 | 15);
+            let kick = if resting { 0.0 } else { kick };
             let hat = since(first + beat / 2.0).map_or(0.0, |t| (-t * 60.0).exp() * hiss);
             let bass = since(first + beat / 4.0).map_or(0.0, |t| {
                 (-t * 5.0).exp() * (1.0 - (-t * 200.0).exp()) * (TAU * note * time).sin()

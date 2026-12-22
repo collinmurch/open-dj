@@ -1,10 +1,9 @@
-use app::{Control, KEYMAP, KeyAction};
-use cli::{Options, Script, fuzz};
+use app::{Control, KEYMAP};
+use cli::{Script, fuzz};
 use std::{fs, path::Path, path::PathBuf, thread};
 
-fn options(name: &str) -> Options {
-    let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    Options { output, gpu: false }
+fn output(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
 }
 
 fn scripts() -> Vec<(PathBuf, String)> {
@@ -24,7 +23,7 @@ fn every_script_passes_and_looks_as_approved() {
             scope.spawn(move || {
                 let name = path.file_stem().unwrap().to_string_lossy();
                 let golden = path.with_extension("golden");
-                Script::new(options(&name), Some((golden, false)))
+                Script::new(output(&name), Some((golden, false)))
                     .and_then(|mut script| script.run(&path.to_string_lossy(), &source))
                     .unwrap_or_else(|error| panic!("{error:?}"));
             });
@@ -36,7 +35,7 @@ fn every_script_passes_and_looks_as_approved() {
 fn every_control_and_key_appears_in_a_script() {
     let sources = scripts().into_iter().map(|(_, source)| source);
     let lines = sources.collect::<Vec<_>>().join("\n");
-    let uses = |verbs: [&str; 2], name: &str| {
+    let uses = |verbs: &[&str], name: &str| {
         lines.lines().any(|line| {
             let mut words = line.split_whitespace();
             words.next().is_some_and(|verb| verbs.contains(&verb)) && words.next() == Some(name)
@@ -44,13 +43,11 @@ fn every_control_and_key_appears_in_a_script() {
     };
     let controls = Control::all()
         .map(|control| control.to_string())
-        .filter(|name| !uses(["click", "drag"], name));
-    // The system's file dialog cannot open without a window.
+        .filter(|name| !uses(&["click", "drag", "grab", "hover"], name));
     let keys = KEYMAP
         .iter()
-        .filter(|(_, action)| *action != KeyAction::OpenFolder)
         .map(|(key, _)| (*key).to_owned())
-        .filter(|key| !uses(["key", "hold"], key));
+        .filter(|key| !uses(&["key", "hold"], key));
     assert_eq!(controls.chain(keys).collect::<Vec<_>>(), [""; 0]);
 }
 
@@ -59,7 +56,7 @@ fn random_use_breaks_nothing() {
     thread::scope(|scope| {
         for seed in 1..=4 {
             scope.spawn(move || {
-                fuzz(options(&format!("fuzz-{seed}")), seed, 150)
+                fuzz(output(&format!("fuzz-{seed}")), seed, 150)
                     .unwrap_or_else(|error| panic!("{error:?}"));
             });
         }
@@ -68,9 +65,9 @@ fn random_use_breaks_nothing() {
 
 #[test]
 fn a_wrong_expectation_fails_and_leaves_evidence() {
-    let options = options("wrong");
-    let evidence = options.output.join("failure.png");
-    let mut script = Script::new(options, None).unwrap();
+    let output = output("wrong");
+    let evidence = output.join("failure.png");
+    let mut script = Script::new(output, None).unwrap();
     let error = script.run("wrong", "key w\nexpect a.playing == true");
     let message = format!("{:#}", error.unwrap_err());
     assert!(message.contains("wrong:2"), "{message}");
@@ -89,11 +86,10 @@ fn a_wrong_expectation_fails_and_leaves_evidence() {
 
 #[test]
 fn a_changed_screen_fails_against_its_golden() {
-    let options = options("changed");
-    let golden = options.output.join("golden");
-    let mut bless = Script::new(options.clone(), Some((golden.clone(), true))).unwrap();
+    let golden = output("changed-golden");
+    let mut bless = Script::new(output("changed"), Some((golden.clone(), true))).unwrap();
     bless.line("shot screen").unwrap();
-    let mut script = Script::new(options, Some((golden, false))).unwrap();
+    let mut script = Script::new(output("changed"), Some((golden, false))).unwrap();
     script.line("shot screen").unwrap();
     script.line("drag a.fader 0.9").unwrap();
     assert!(script.line("shot screen").is_err());

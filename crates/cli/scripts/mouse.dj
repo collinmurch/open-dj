@@ -11,12 +11,14 @@ expect b.track == techno
 click a.play
 click b.play
 click b.sync
+click output.headphones
+click choice.1
 click a.monitor
 wait 1
 expect a.playing == true
 expect b.synced == true
 expect a.monitored == true
-expect cue.peak > 0.1
+expect headphones.peak > 0.1
 click b.monitor
 expect b.monitored == true
 

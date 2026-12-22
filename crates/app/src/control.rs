@@ -7,12 +7,27 @@ use std::{fmt, ops::RangeInclusive, str::FromStr};
 pub enum Control {
     Deck(DeckId, DeckControl),
     Crossfader,
+    OpenFolder,
+    /// Opens the list of places a bus can play.
+    Output(Bus),
+    /// An entry in that list, counted from its top.
+    Choice(usize),
     /// A library row, counted from the top of the list.
     Row(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bus {
+    Main,
+    Headphones,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeckControl {
+    /// The whole deck, where a track can be dropped.
+    Panel,
+    /// The moving waveform, which can be pulled like a record.
+    Waveform,
     Load,
     Play,
     Cue,
@@ -26,7 +41,9 @@ pub enum DeckControl {
 }
 
 impl DeckControl {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
+        Self::Panel,
+        Self::Waveform,
         Self::Load,
         Self::Play,
         Self::Cue,
@@ -43,6 +60,8 @@ impl DeckControl {
 
     fn name(self) -> &'static str {
         match self {
+            Self::Panel => "deck",
+            Self::Waveform => "waveform",
             Self::Load => "load",
             Self::Play => "play",
             Self::Cue => "cue",
@@ -78,7 +97,12 @@ impl Control {
         DeckId::ALL
             .into_iter()
             .flat_map(|id| DeckControl::ALL.map(|control| Self::Deck(id, control)))
-            .chain([Self::Crossfader])
+            .chain([
+                Self::Crossfader,
+                Self::OpenFolder,
+                Self::Output(Bus::Main),
+                Self::Output(Bus::Headphones),
+            ])
     }
 
     /// Where a slider sits, from 0 (left or bottom) to 1. `None` for controls that are pressed.
@@ -132,6 +156,23 @@ impl Control {
         }
     }
 
+    /// What a slider is set to, short enough to sit under it.
+    pub fn value(self, state: &Snapshot) -> Option<String> {
+        let Self::Deck(id, control) = self else {
+            let toward_b = state.crossfader * 100.0;
+            return (self == Self::Crossfader)
+                .then(|| format!("A {:.0} · {toward_b:.0} B", 100.0 - toward_b));
+        };
+        let deck = state.deck(id);
+        Some(match control {
+            DeckControl::Tempo => format!("{:+.1}%", (deck.tempo - 1.0) * 100.0),
+            DeckControl::Trim => format!("{:+.1}", deck.trim_db),
+            DeckControl::Eq(band) => format!("{:+.1}", deck.eq_db[band as usize]),
+            DeckControl::Fader => format!("{:.0}%", deck.fader * 100.0),
+            _ => return None,
+        })
+    }
+
     pub fn is_horizontal(self) -> bool {
         matches!(
             self,
@@ -146,6 +187,10 @@ impl fmt::Display for Control {
             Self::Deck(DeckId::A, control) => write!(formatter, "a.{}", control.name()),
             Self::Deck(DeckId::B, control) => write!(formatter, "b.{}", control.name()),
             Self::Crossfader => formatter.write_str("crossfader"),
+            Self::OpenFolder => formatter.write_str("open_folder"),
+            Self::Output(Bus::Main) => formatter.write_str("output.main"),
+            Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),
+            Self::Choice(index) => write!(formatter, "choice.{index}"),
             Self::Row(index) => write!(formatter, "row.{index}"),
         }
     }
@@ -155,59 +200,13 @@ impl FromStr for Control {
     type Err = anyhow::Error;
 
     fn from_str(name: &str) -> anyhow::Result<Self> {
-        if let Some(index) = name.strip_prefix("row.") {
-            return Ok(Self::Row(index.parse()?));
+        match name.split_once('.') {
+            Some(("row", index)) => return Ok(Self::Row(index.parse()?)),
+            Some(("choice", index)) => return Ok(Self::Choice(index.parse()?)),
+            _ => {}
         }
         Self::all()
             .find(|control| control.to_string() == name)
             .ok_or_else(|| anyhow::anyhow!("no control named {name:?}; `dj map` lists them"))
     }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum KeyAction {
-    Press(Control),
-    /// Bends the speed for as long as the key is down.
-    Nudge(DeckId, f64),
-    JumpBeats(DeckId, f64),
-    Crossfade(f32),
-    MoveSelection(isize),
-    OpenFolder,
-}
-
-const fn press(deck: DeckId, control: DeckControl) -> KeyAction {
-    KeyAction::Press(Control::Deck(deck, control))
-}
-
-/// Deck A under the left hand, deck B mirrored under the right.
-pub const KEYMAP: [(&str, KeyAction); 24] = {
-    use DeckControl::*;
-    use DeckId::*;
-    use KeyAction::*;
-    [
-        ("1", press(A, Load)),
-        ("q", press(A, Cue)),
-        ("w", press(A, Play)),
-        ("e", press(A, Sync)),
-        ("d", press(A, Monitor)),
-        ("a", Nudge(A, -0.04)),
-        ("s", Nudge(A, 0.04)),
-        ("z", JumpBeats(A, -4.0)),
-        ("x", JumpBeats(A, 4.0)),
-        ("0", press(B, Load)),
-        ("p", press(B, Cue)),
-        ("o", press(B, Play)),
-        ("i", press(B, Sync)),
-        ("k", press(B, Monitor)),
-        ("l", Nudge(B, -0.04)),
-        (";", Nudge(B, 0.04)),
-        (".", JumpBeats(B, -4.0)),
-        ("/", JumpBeats(B, 4.0)),
-        ("c", Crossfade(0.0)),
-        ("b", Crossfade(0.5)),
-        ("m", Crossfade(1.0)),
-        ("up", MoveSelection(-1)),
-        ("down", MoveSelection(1)),
-        ("cmd-o", OpenFolder),
-    ]
-};

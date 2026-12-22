@@ -27,6 +27,14 @@ impl Smooth {
         1.0 - libm::expf(-(frames as f32) / (SMOOTHING_SECONDS * sample_rate as f32))
     }
 
+    pub fn set(&mut self, value: f32) {
+        *self = Self::new(value);
+    }
+
+    pub fn current(&self) -> f32 {
+        self.current
+    }
+
     pub fn is_settled(&self) -> bool {
         self.current == self.target
     }
@@ -115,6 +123,13 @@ impl Eq {
                 filter.tune(band, 0.0, sample_rate);
                 (Smooth::new(0.0), filter)
             }),
+        }
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.sample_rate = sample_rate as f32;
+        for (band, (db, filter)) in Band::ALL.into_iter().zip(&mut self.bands) {
+            filter.tune(band, db.current(), self.sample_rate);
         }
     }
 

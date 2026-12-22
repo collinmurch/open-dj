@@ -1,10 +1,11 @@
 use crate::{
-    facts::{self, Facts},
+    facts::{self, Facts, Heard},
     fixture::Fixture,
     raster::SoftwareRenderer,
+    stage::Stage,
 };
 use anyhow::{Context as _, ensure};
-use app::{Control, DjView, KEYMAP};
+use app::{Assets, Control, DjView, KEYMAP, Parts};
 use engine::{Frame, Output};
 use gpui::{
     AppContext as _, Bounds, HeadlessAppContext, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
@@ -18,21 +19,13 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 const SAMPLE_RATE: u32 = 48_000;
 const FRAMES_PER_SECOND: u32 = 60;
 const AUDIO_PER_FRAME: usize = (SAMPLE_RATE / FRAMES_PER_SECOND) as usize;
-
 const WINDOW: Size<Pixels> = size(px(1280.0), px(800.0));
-
-#[derive(Clone, Debug)]
-pub struct Options {
-    /// Where recordings, screenshots and fixtures go.
-    pub output: PathBuf,
-    /// Draw with the graphics card instead of the software renderer.
-    pub gpu: bool,
-}
 
 /// The real interface and engine, with time that moves only when told to.
 pub struct Session {
@@ -40,50 +33,62 @@ pub struct Session {
     window: WindowHandle<DjView>,
     cx: HeadlessAppContext,
     renderer: Renderer,
+    stage: Arc<Stage>,
+    /// What reached each output since the session began.
     main: Vec<Frame>,
-    cue: Vec<Frame>,
-    /// Where the most recent wait began in the recording.
+    headphones: Vec<Frame>,
+    /// Where the most recent stretch of time began in those.
     recent: usize,
-    options: Options,
     size: Size<Pixels>,
+    pointer: Point<Pixels>,
+    pressed: bool,
+    is_redrawing: bool,
+    output: PathBuf,
 }
 
 impl Session {
-    pub fn new(options: Options) -> anyhow::Result<Self> {
-        fs::create_dir_all(&options.output)?;
-        let text = Arc::new(CosmicTextSystem::new_without_system_fonts("IBM Plex Sans"));
-        let gpu = options.gpu;
-        let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), move || {
-            if gpu {
-                gpui_platform::current_headless_renderer()
-            } else {
-                Ok(Some(Box::new(SoftwareRenderer::default())))
-            }
-        });
-        cx.update(|cx| app::load_fonts(cx))?;
-        let (remote, renderer) = link(f64::from(SAMPLE_RATE));
-        let library = Library::in_memory()?;
-        let window = cx.open_window(WINDOW, |window, cx| {
-            cx.new(|cx| DjView::new(remote, library, window, cx))
-        })?;
-        cx.simulate_window_scale_factor_change(window.into(), 1.0);
+    /// Starts as if on a new machine. Recordings, screenshots and files go in `output`.
+    pub fn new(output: PathBuf) -> anyhow::Result<Self> {
+        if output.exists() {
+            fs::remove_dir_all(&output)?;
+        }
+        fs::create_dir_all(&output)?;
+        let stage = Arc::new(Stage::default());
+        stage.plug("Speakers", 2);
+        stage.plug("Headset", 2);
+        let (cx, window, renderer) = start(&output, stage.clone())?;
         let mut session = Self {
             window,
             cx,
             renderer,
+            stage,
             main: Vec::new(),
-            cue: Vec::new(),
+            headphones: Vec::new(),
             recent: 0,
-            options,
             size: WINDOW,
+            pointer: Point::default(),
+            pressed: false,
+            is_redrawing: false,
+            output,
         };
         session.settle()?;
         Ok(session)
     }
 
+    /// Quits and opens again, with the same files and devices.
+    pub fn restart(&mut self) -> anyhow::Result<()> {
+        let (cx, window, renderer) = start(&self.output, self.stage.clone())?;
+        self.window = window;
+        self.cx = cx;
+        self.renderer = renderer;
+        self.size = WINDOW;
+        self.pressed = false;
+        self.settle()
+    }
+
     /// Replaces the library with synthetic tracks, through real files and a real scan.
     pub fn make_library(&mut self, fixtures: &[Fixture<'_>]) -> anyhow::Result<()> {
-        let folder = self.options.output.join("music");
+        let folder = self.output.join("music");
         if folder.exists() {
             fs::remove_dir_all(&folder)?;
         }
@@ -97,19 +102,23 @@ impl Session {
     pub fn open_folder(&mut self, folder: &Path) -> anyhow::Result<()> {
         ensure!(folder.is_dir(), "{} is not a folder", folder.display());
         self.window.update(&mut self.cx, |view, _, cx| {
-            view.open_folder(folder.to_owned(), cx)
+            view.open_folder(folder.to_owned(), cx);
         })?;
         self.settle()
     }
 
-    pub fn resize(&mut self, width: f32, height: f32) -> anyhow::Result<()> {
+    pub fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    pub fn resize(&mut self, width: f32, height: f32, scale: f32) -> anyhow::Result<()> {
         self.size = size(px(width), px(height));
         let size = self.size;
         self.cx
             .update_window(self.window.into(), |_, window, _| window.resize(size))?;
         // GPUI's test window only reports a new size along with a scale factor.
         self.cx
-            .simulate_window_scale_factor_change(self.window.into(), 1.0);
+            .simulate_window_scale_factor_change(self.window.into(), scale);
         self.settle()
     }
 
@@ -127,42 +136,62 @@ impl Session {
         }))
     }
 
-    pub fn click(&mut self, control: Control) -> anyhow::Result<()> {
-        let at = self.bounds(control)?.center();
-        self.mouse_down(at)?;
-        self.mouse_up(at)
+    /// Moves the pointer over a control.
+    pub fn hover(&mut self, control: Control) -> anyhow::Result<()> {
+        let target = self.bounds(control)?.center();
+        self.move_to(target)
     }
 
-    /// Grabs a slider where it is and moves it to `fraction` in a few steps, like a hand.
-    pub fn drag(&mut self, control: Control, fraction: f32) -> anyhow::Result<()> {
-        let bounds = self.bounds(control)?;
+    pub fn click(&mut self, control: Control, count: usize) -> anyhow::Result<()> {
+        self.hover(control)?;
+        for count in 1..=count {
+            self.press(count)?;
+            self.lift(count)?;
+        }
+        Ok(())
+    }
+
+    /// Presses the mouse button on a control and keeps it down.
+    pub fn grab(&mut self, control: Control) -> anyhow::Result<()> {
+        self.hover(control)?;
+        self.press(1)
+    }
+
+    pub fn release(&mut self) -> anyhow::Result<()> {
+        ensure!(self.pressed, "nothing is held");
+        self.lift(1)
+    }
+
+    /// Moves the pointer sideways, steadily, while time passes.
+    pub fn move_by(&mut self, pixels: f32, seconds: f64) -> anyhow::Result<()> {
+        self.recent = self.main.len();
+        let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
+        for _ in 0..steps {
+            let step = point(px(pixels / f32::from(steps)), px(0.0));
+            self.move_to(self.pointer + step)?;
+        }
+        Ok(())
+    }
+
+    /// Takes a slider's handle and moves it to `fraction` in a few steps, like a hand.
+    pub fn slide(&mut self, control: Control, fraction: f32) -> anyhow::Result<()> {
+        self.bounds(control)?;
         let start = self
             .read(|view| control.fraction(view.snapshot()))?
             .with_context(|| format!("{control} does not slide"))?;
-        let at = |fraction: f32| {
-            if control.is_horizontal() {
-                point(
-                    bounds.left() + bounds.size.width * fraction,
-                    bounds.center().y,
-                )
-            } else {
-                point(
-                    bounds.center().x,
-                    bounds.bottom() - bounds.size.height * fraction,
-                )
-            }
+        let at = |session: &Self, fraction: f32| {
+            session
+                .read(|view| view.point_on(control, fraction))?
+                .with_context(|| format!("{control} is not on screen"))
         };
-        let inside = |fraction: f32| at(fraction.clamp(0.01, 0.99));
-        self.mouse_down(inside(start))?;
+        let handle = at(self, start)?;
+        self.move_to(handle)?;
+        self.press(1)?;
         for step in 1..=4u8 {
-            let position = at(start + (fraction - start) * f32::from(step) / 4.0);
-            self.input(PlatformInput::MouseMove(MouseMoveEvent {
-                position,
-                pressed_button: Some(MouseButton::Left),
-                modifiers: Modifiers::default(),
-            }))?;
+            let target = at(self, start + (fraction - start) * f32::from(step) / 4.0)?;
+            self.move_to(target)?;
         }
-        self.mouse_up(at(fraction))
+        self.release()
     }
 
     /// Lets time pass: sound is rendered and the interface redraws as it would live.
@@ -179,13 +208,17 @@ impl Session {
     }
 
     pub fn facts(&self) -> anyhow::Result<Facts> {
-        let (main, cue) = self.recent_sound();
-        self.read(|view| facts::gather(view, main, cue, f64::from(SAMPLE_RATE)))
+        let heard = self.heard();
+        self.read(|view| facts::gather(view, &heard, self.is_redrawing))
     }
 
-    /// Main and headphone sound from the most recent wait.
-    pub fn recent_sound(&self) -> (&[Frame], &[Frame]) {
-        (&self.main[self.recent..], &self.cue[self.recent..])
+    /// The sound from the most recent stretch of time.
+    pub fn heard(&self) -> Heard<'_> {
+        Heard {
+            main: &self.main[self.recent..],
+            headphones: &self.headphones[self.recent..],
+            sample_rate: f64::from(SAMPLE_RATE),
+        }
     }
 
     pub fn read<R>(&self, read: impl FnOnce(&DjView) -> R) -> anyhow::Result<R> {
@@ -194,7 +227,7 @@ impl Session {
     }
 
     pub fn output(&self) -> &Path {
-        &self.options.output
+        &self.output
     }
 
     pub fn save_recordings(&self) -> anyhow::Result<()> {
@@ -204,8 +237,11 @@ impl Session {
             bits_per_sample: 32,
             sample_format: hound::SampleFormat::Float,
         };
-        for (name, sound) in [("main.wav", &self.main), ("cue.wav", &self.cue)] {
-            let mut writer = hound::WavWriter::create(self.options.output.join(name), spec)?;
+        for (name, sound) in [
+            ("main.wav", &self.main),
+            ("headphones.wav", &self.headphones),
+        ] {
+            let mut writer = hound::WavWriter::create(self.output.join(name), spec)?;
             for &sample in sound.iter().flatten() {
                 writer.write_sample(sample)?;
             }
@@ -227,22 +263,33 @@ impl Session {
         Ok(bounds)
     }
 
-    fn mouse_down(&mut self, position: Point<Pixels>) -> anyhow::Result<()> {
+    fn move_to(&mut self, position: Point<Pixels>) -> anyhow::Result<()> {
+        self.pointer = position;
+        self.input(PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: self.pressed.then_some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        }))
+    }
+
+    fn press(&mut self, click_count: usize) -> anyhow::Result<()> {
+        self.pressed = true;
         self.input(PlatformInput::MouseDown(MouseDownEvent {
             button: MouseButton::Left,
-            position,
+            position: self.pointer,
             modifiers: Modifiers::default(),
-            click_count: 1,
+            click_count,
             first_mouse: false,
         }))
     }
 
-    fn mouse_up(&mut self, position: Point<Pixels>) -> anyhow::Result<()> {
+    fn lift(&mut self, click_count: usize) -> anyhow::Result<()> {
+        self.pressed = false;
         self.input(PlatformInput::MouseUp(MouseUpEvent {
             button: MouseButton::Left,
-            position,
+            position: self.pointer,
             modifiers: Modifiers::default(),
-            click_count: 1,
+            click_count,
         }))
     }
 
@@ -256,23 +303,62 @@ impl Session {
     /// Finishes background work and shows its effect.
     fn settle(&mut self) -> anyhow::Result<()> {
         self.cx.run_until_parked();
-        self.frame()
-    }
-
-    fn frame(&mut self) -> anyhow::Result<()> {
-        let start = self.main.len();
-        self.main.resize(start + AUDIO_PER_FRAME, Frame::default());
-        self.cue.resize(start + AUDIO_PER_FRAME, Frame::default());
-        self.renderer.render(Output {
-            main: &mut self.main[start..],
-            cue: &mut self.cue[start..],
-        });
-        self.cx.update_window(self.window.into(), |_, window, cx| {
-            window.simulate_next_frame(cx);
-        })?;
-        self.cx.run_until_parked();
+        self.frame()?;
         Ok(())
     }
+
+    /// One screen's worth of time. Returns how long the screen took to draw on this machine.
+    fn frame(&mut self) -> anyhow::Result<Duration> {
+        let start = self.main.len();
+        let end = start + AUDIO_PER_FRAME;
+        self.main.resize(end, Frame::default());
+        self.headphones.resize(end, Frame::default());
+        self.renderer.render(Output {
+            main: &mut self.main[start..],
+            cue: &mut self.headphones[start..],
+        });
+        if !self.stage.has_headphones() {
+            self.headphones[start..].fill(Frame::default());
+        }
+        self.cx
+            .advance_clock(Duration::from_secs(1) / FRAMES_PER_SECOND);
+        let started = Instant::now();
+        let window = self.window.into();
+        let callbacks = self
+            .cx
+            .update_window(window, |_, window, cx| window.simulate_next_frame(cx))?;
+        self.is_redrawing = callbacks > 0;
+        self.cx.run_until_parked();
+        Ok(started.elapsed())
+    }
+
+    /// How long each of the next `count` screens takes to draw.
+    pub fn time_frames(&mut self, count: usize) -> anyhow::Result<Vec<Duration>> {
+        (0..count).map(|_| self.frame()).collect()
+    }
+}
+
+fn start(
+    output: &Path,
+    stage: Arc<Stage>,
+) -> anyhow::Result<(HeadlessAppContext, WindowHandle<DjView>, Renderer)> {
+    let text = Arc::new(CosmicTextSystem::new_without_system_fonts("IBM Plex Sans"));
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(Assets), || {
+        Ok(Some(Box::new(SoftwareRenderer::default())))
+    });
+    cx.update(|cx| app::load_fonts(cx))?;
+    let (remote, renderer) = link(f64::from(SAMPLE_RATE));
+    let parts = Parts {
+        remote,
+        audio: stage,
+        library: Library::open(&output.join("library.db"))?,
+        settings_path: output.join("settings.json"),
+    };
+    let window = cx.open_window(WINDOW, |window, cx| {
+        cx.new(|cx| DjView::new(parts, window, cx))
+    })?;
+    cx.simulate_window_scale_factor_change(window.into(), 1.0);
+    Ok((cx, window, renderer))
 }
 
 fn keystroke(key: &str) -> anyhow::Result<Keystroke> {

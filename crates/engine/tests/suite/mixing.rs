@@ -44,6 +44,13 @@ fn every_discontinuity_is_click_free() {
         TogglePlay,
         TogglePlay,
         TogglePlay,
+        Grab,
+        Drag(0.05),
+        Release,
+        Cue,
+        Grab,
+        Drag(0.05),
+        Release,
         Fader(0.2),
     ] {
         rig.send(A, [command]);
@@ -133,4 +140,37 @@ fn block_size_does_not_change_the_mix() {
     for block in [37, 64, 1_000] {
         assert!(render(block) == reference, "block {block} differs");
     }
+}
+
+#[test]
+fn a_held_track_sounds_only_while_it_moves() {
+    let mut rig = playing(tone);
+    rig.run(1.0);
+    rig.send(A, [Grab]);
+    rig.run(0.2);
+    assert!(peak(&rig.run(0.2).0) < 1e-3);
+    let before = rig.engine.snapshot().decks[0].position;
+    let mut moved = Vec::new();
+    for _ in 0..20 {
+        rig.send(A, [Drag(-0.01)]);
+        moved.extend(rig.run(0.01).0);
+    }
+    assert!(peak(&moved) > 0.2);
+    rig.run(0.2);
+    let deck = rig.engine.snapshot().decks[0];
+    assert!((before - deck.position - 0.2).abs() < 1e-3);
+    rig.send(A, [Release]);
+    rig.run(0.2);
+    assert!(peak(&rig.run(0.2).0) > 0.3);
+}
+
+#[test]
+fn changing_the_output_rate_keeps_the_mix() {
+    let mut rig = playing(tone);
+    rig.run(1.0);
+    rig.engine.set_sample_rate(24_000.0);
+    rig.rate = 24_000.0;
+    let (main, _) = rig.run(1.0);
+    assert!((rig.engine.snapshot().decks[0].position - 2.0).abs() < 0.003);
+    assert!((peak(&main) - 0.3536).abs() < 0.01);
 }

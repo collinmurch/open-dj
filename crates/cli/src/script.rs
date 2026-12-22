@@ -1,4 +1,4 @@
-use crate::{Options, Session, facts, fixture::Fixture};
+use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
 use image::RgbaImage;
 use std::path::PathBuf;
@@ -13,26 +13,39 @@ pub struct Script {
 impl Script {
     pub const LANGUAGE: &str = "\
 library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, a damaged file
+                                _ in a name is a space
 folder PATH                     fill the library from real music
 key KEY                         tap a key; `dj map` lists them
 hold KEY SECONDS                hold a key down
-click CONTROL                   click a control; `dj map` lists them
+hover CONTROL                   point at a control; `dj map` lists them
+click CONTROL                   click a control
+double CONTROL                  double click a control
 drag CONTROL FRACTION           move a slider, 0 (left or bottom) to 1
-resize WIDTH HEIGHT             resize the window
+grab CONTROL                    press the mouse on a control, and keep it down
+move PIXELS SECONDS             move the pointer sideways, taking that long
+release                         let the mouse button up
+plug NAME[:CHANNELS]            connect a sound device
+unplug NAME                     disconnect a sound device
+resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina display
+restart                         quit and open again
 wait SECONDS                    let time pass
 expect FACT OP VALUE            OP is == != < > or ~ with a tolerance: expect a.bpm ~ 128 0.1
 state                           print every fact
 shot NAME                       save a screenshot";
 
-    pub fn new(options: Options, golden: Option<(PathBuf, bool)>) -> anyhow::Result<Self> {
+    pub fn new(output: PathBuf, golden: Option<(PathBuf, bool)>) -> anyhow::Result<Self> {
         Ok(Self {
-            session: Session::new(options)?,
+            session: Session::new(output)?,
             golden,
         })
     }
 
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
     }
 
     /// Runs every line, then saves the recordings. A failure also saves the final screen and state.
@@ -73,9 +86,26 @@ shot NAME                       save a screenshot";
                 self.session.wait(seconds.parse()?)?;
                 self.session.key_up(key)
             }
-            ("click", [control]) => self.session.click(control.parse()?),
-            ("drag", [control, fraction]) => self.session.drag(control.parse()?, fraction.parse()?),
-            ("resize", [width, height]) => self.session.resize(width.parse()?, height.parse()?),
+            ("hover", [control]) => self.session.hover(control.parse()?),
+            ("click", [control]) => self.session.click(control.parse()?, 1),
+            ("double", [control]) => self.session.click(control.parse()?, 2),
+            ("grab", [control]) => self.session.grab(control.parse()?),
+            ("move", [pixels, seconds]) => self.session.move_by(pixels.parse()?, seconds.parse()?),
+            ("release", []) => self.session.release(),
+            ("plug", [device]) => {
+                let (name, channels) = device.split_once(':').unwrap_or((device, "2"));
+                self.session.stage().plug(name, channels.parse()?);
+                Ok(())
+            }
+            ("unplug", [name]) => self.session.stage().unplug(name),
+            ("restart", []) => self.session.restart(),
+            ("drag", [control, fraction]) => {
+                self.session.slide(control.parse()?, fraction.parse()?)
+            }
+            ("resize", [width, height, scale @ ..]) if scale.len() < 2 => {
+                let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
+                self.session.resize(width.parse()?, height.parse()?, scale)
+            }
             ("wait", [seconds]) => self.session.wait(seconds.parse()?),
             ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
             ("state", []) => {

@@ -13,12 +13,13 @@ mod deck;
 mod dsp;
 mod mixer;
 mod snapshot;
+mod sync;
 mod track;
 
 pub use command::{Band, Command, DeckCommand, DeckId};
 pub use mixer::{Engine, Output};
 pub use snapshot::{DeckSnapshot, Snapshot};
-pub use track::{BeatGrid, Track, TrackId};
+pub use track::{BeatGrid, Track, TrackId, interpolate};
 
 pub type Frame = [f32; 2];
 

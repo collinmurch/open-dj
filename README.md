@@ -1,37 +1,43 @@
 # Open DJ
 
-## Overview
+A DJ application built from scratch in Rust, with a [GPUI](https://www.gpui.rs) interface. Two
+decks, beat sync, a mixer, headphone cueing and a music library. The goal is to mix with nothing but
+a keyboard.
 
-A hobby project to build a controller from scratch. Built with [Tauri 2.0](https://tauri.app) and [Svelte 5](https://svelte.dev) (TypeScript).
+![Two synced decks, one in the headphones](crates/cli/scripts/readme.golden/open-dj.png)
 
-The ultimate goal is to get an app that allows you to mix with nothing but your keyboard.
-We'll need to support all the functionality of a controller and have some clever keybinds to allow for easy transitions.
-Haven't worked that last part out yet.
+## Running it
 
-## Setup
+You need [Rust](https://rustup.rs) and macOS.
 
-### Prerequisites
-- [Bun](https://bun.sh) (package manager)
-- [Rust](https://rustup.rs) (for Tauri backend)
-
-### Installation
 ```bash
-# Install frontend dependencies
-bun install
-
-# Verify Rust code
-cd src-tauri && cargo check
+make run MUSIC=~/Music
 ```
 
-### Development
-```bash
-# Start development server
-bun run tauri dev
+The small letter on each button is its key. Drag a track from the library onto a deck, or select it
+and press `1` or `0`. Pull a waveform to move through a track. Choose speakers and headphones at the
+top right of the library.
 
-# Build for production
-bun run tauri build
+| | Deck A | Deck B |
+|---|---|---|
+| Load the selected track | `1` | `0` |
+| Play, cue, sync | `w` `q` `e` | `o` `p` `i` |
+| Headphones | `d` | `k` |
+| Slow down, speed up while held | `a` `s` | `l` `;` |
+| Back, forward four beats | `z` `x` | `.` `/` |
+
+`c` `b` `m` move the crossfader to A, the middle and B. The arrow keys move through the library.
+
+## Working on it
+
+`make help` lists the commands and [AGENTS.md](AGENTS.md) describes the design. The end-to-end tests
+drive the real interface and engine without a window, and check what comes out of the speakers:
+
 ```
-
-## Screenshot
-
-![Open DJ Screenshot](static/06-12-25.png)
+click a.play
+wait 3.3
+click b.play
+click b.sync
+wait 3
+expect heard.offset_ms ~ 0 1
+```

@@ -1,11 +1,20 @@
-use app::DjView;
-use gpui::{App, AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use host::Device;
+use app::{Assets, DjView, OpenFolder, Parts, SMALLEST_WINDOW};
+use gpui::{
+    App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
+    WindowOptions, actions, px, size,
+};
+use host::Speakers;
 use library::Library;
-use std::{env, path::PathBuf};
+use std::{env, path::PathBuf, sync::Arc};
+
+actions!(open_dj, [Quit]);
+
+/// Until a device is opened, which then sets its own.
+const STARTING_SAMPLE_RATE: f64 = 48_000.0;
 
 fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
+    let application = gpui_platform::application().with_assets(Assets);
+    application.run(|cx: &mut App| {
         if let Err(error) = start(cx) {
             eprintln!("open-dj could not start: {error:#}");
             cx.quit();
@@ -15,20 +24,31 @@ fn main() {
 
 fn start(cx: &mut App) -> anyhow::Result<()> {
     app::load_fonts(cx)?;
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-o", OpenFolder, None),
+    ]);
+    cx.set_menus([
+        Menu::new("Open DJ").items([MenuItem::action("Quit Open DJ", Quit)]),
+        Menu::new("File").items([MenuItem::action("Open Folder…", OpenFolder)]),
+    ]);
+    cx.on_window_closed(|cx, _| cx.quit()).detach();
+
     let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
-    let library = Library::open(&home.join("Library/Application Support/Open DJ/library.db"))?;
-    let (device, remote, problem) = match Device::open(|error| eprintln!("audio: {error}")) {
-        Ok((device, remote)) => (Some(device), remote, None),
-        Err(error) => (None, host::link(48_000.0).0, Some(error)),
+    let support = home.join("Library/Application Support/Open DJ");
+    let (remote, renderer) = host::link(STARTING_SAMPLE_RATE);
+    let parts = Parts {
+        remote,
+        audio: Arc::new(Speakers::new(renderer)),
+        library: Library::open(&support.join("library.db"))?,
+        settings_path: support.join("settings.json"),
     };
 
+    let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1280.0), px(800.0)),
-            cx,
-        ))),
-        window_min_size: Some(app::SMALLEST_WINDOW),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(SMALLEST_WINDOW),
         titlebar: Some(TitlebarOptions {
             title: Some("Open DJ".into()),
             ..Default::default()
@@ -37,10 +57,7 @@ fn start(cx: &mut App) -> anyhow::Result<()> {
     };
     let window = cx.open_window(options, |window, cx| {
         cx.new(|cx| {
-            let mut view = DjView::new(remote, library, window, cx);
-            if let Some(problem) = problem {
-                view.report(problem, cx);
-            }
+            let mut view = DjView::new(parts, window, cx);
             if let Some(folder) = env::args_os().nth(1) {
                 view.open_folder(PathBuf::from(folder), cx);
             }
@@ -52,11 +69,6 @@ fn start(cx: &mut App) -> anyhow::Result<()> {
             eprintln!("open-dj could not open its window: {error:#}");
             cx.update(|cx| cx.quit());
         }
-    })
-    .detach();
-    cx.on_window_closed(move |cx, _| {
-        let _playing = &device;
-        cx.quit();
     })
     .detach();
     cx.activate(true);

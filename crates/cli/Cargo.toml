@@ -13,6 +13,7 @@ name = "dj"
 path = "src/main.rs"
 
 [dependencies]
+analysis.workspace = true
 anyhow.workspace = true
 app.workspace = true
 engine.workspace = true

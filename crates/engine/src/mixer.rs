@@ -1,4 +1,4 @@
-use crate::{Command, DeckCommand, DeckId, Frame, Snapshot, deck::Deck};
+use crate::{Command, DeckCommand, DeckId, Frame, Snapshot, deck::Deck, sync::Sync};
 use core::f32::consts::FRAC_PI_2;
 
 const CHUNK: usize = 64;
@@ -13,10 +13,8 @@ pub struct Output<'a> {
 pub struct Engine {
     decks: [Deck; 2],
     crossfader: f32,
-    /// The deck following the other's beats. One slot, so sync cannot chain or be mutual.
-    follower: Option<DeckId>,
-    /// How many beats the follower is ahead of the leader, while both play.
-    lock: Option<f64>,
+    /// One slot, so sync cannot chain or be mutual.
+    sync: Option<Sync>,
     /// Audio is always mixed in whole chunks, so the caller's block size cannot change the mix.
     main: [Frame; CHUNK],
     cue: [Frame; CHUNK],
@@ -30,8 +28,7 @@ impl Engine {
         Self {
             decks: DeckId::ALL.map(|_| Deck::new(sample_rate)),
             crossfader: 0.5,
-            follower: None,
-            lock: None,
+            sync: None,
             main: [Frame::default(); CHUNK],
             cue: [Frame::default(); CHUNK],
             unread: 0,
@@ -58,10 +55,17 @@ impl Engine {
         }
     }
 
+    /// For moving to an output that runs at another rate. The mix carries on where it was.
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        for deck in &mut self.decks {
+            deck.set_output_rate(sample_rate);
+        }
+    }
+
     pub fn snapshot(&self) -> Snapshot {
+        let follower = self.sync.as_ref().map(Sync::follower);
         Snapshot {
-            decks: DeckId::ALL
-                .map(|id| self.decks[id as usize].snapshot(self.follower == Some(id))),
+            decks: DeckId::ALL.map(|id| self.decks[id as usize].snapshot(follower == Some(id))),
             crossfader: self.crossfader,
             frames: self.frames,
             commands: self.commands,
@@ -74,14 +78,23 @@ impl Engine {
             Command::Deck(id, command) => {
                 match command {
                     DeckCommand::ToggleSync => {
-                        self.follower = (self.follower != Some(id)).then_some(id);
-                        self.lock = None;
+                        let following = self.sync.as_ref().map(Sync::follower) == Some(id);
+                        self.sync = (!following).then(|| Sync::new(id));
+                    }
+                    DeckCommand::Tempo(_) => {
+                        self.sync.take_if(|sync| sync.follower() == id);
                     }
                     DeckCommand::Load(_)
                     | DeckCommand::TogglePlay
                     | DeckCommand::Cue
                     | DeckCommand::SeekSeconds(_)
-                    | DeckCommand::JumpBeats(_) => self.lock = None,
+                    | DeckCommand::Grab
+                    | DeckCommand::Release
+                    | DeckCommand::JumpBeats(_) => {
+                        if let Some(sync) = &mut self.sync {
+                            sync.disturb(id);
+                        }
+                    }
                     _ => {}
                 }
                 self.decks[id as usize].apply(command);
@@ -94,54 +107,15 @@ impl Engine {
         self.cue.fill(Frame::default());
         self.unread = CHUNK;
 
-        let mut ends = [0, 1].map(|index| {
-            let deck = &self.decks[index];
-            let speed = deck.tempo * (1.0 + deck.nudge);
-            let moving = if deck.playing { speed } else { 0.0 };
-            deck.position + deck.source_frames(CHUNK) * moving
-        });
-        if let Some(follower) = self.follower
-            && let Some(end) = self.follow(follower, ends[follower.other() as usize])
-        {
-            ends[follower as usize] = end;
-        }
+        let ends = match &mut self.sync {
+            Some(sync) => sync.advance(&mut self.decks, CHUNK),
+            None => self.decks.each_ref().map(|deck| deck.position_after(CHUNK)),
+        };
 
         let angle = self.crossfader * FRAC_PI_2;
         let crossfade = [libm::cosf(angle), libm::sinf(angle)];
         for ((deck, end), gain) in self.decks.iter_mut().zip(ends).zip(crossfade) {
             deck.render(end, gain, &mut self.main, &mut self.cue);
         }
-    }
-
-    /// Where the follower must be when the leader reaches `leader_end`.
-    fn follow(&mut self, follower: DeckId, leader_end: f64) -> Option<f64> {
-        let [a, b] = &mut self.decks;
-        let (follower, leader) = match follower {
-            DeckId::A => (a, b),
-            DeckId::B => (b, a),
-        };
-        let track = follower.track.clone()?;
-        let grid = track.grid.as_ref()?;
-        let leader_grid = leader.track.as_ref()?.grid.as_ref()?;
-        if !(follower.playing && leader.playing) {
-            self.lock = None;
-            return None;
-        }
-
-        let leader_beat = leader_grid.beat_at(leader.position);
-        let advance = leader_grid.beat_at(leader_end) - leader_beat;
-        let lead = match self.lock {
-            Some(lead) => lead,
-            None => {
-                let lead = libm::round(grid.beat_at(follower.position) - leader_beat);
-                follower.jump(grid.frame_at(leader_beat + lead));
-                lead
-            }
-        };
-        let end = grid.frame_at(leader_beat + advance + lead);
-        follower.tempo = (end - follower.position) / follower.source_frames(CHUNK);
-        let lead = lead + advance * follower.nudge;
-        self.lock = Some(lead);
-        Some(grid.frame_at(leader_beat + advance + lead))
     }
 }

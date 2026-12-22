@@ -1,0 +1,24 @@
+use host::Route;
+use serde::{Deserialize, Serialize};
+use std::{fs, path::Path};
+
+/// Choices that outlive the window.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub outputs: Route,
+}
+
+impl Settings {
+    /// Starts afresh if the file is missing or unreadable, as a player should always open.
+    pub fn load(path: &Path) -> Self {
+        fs::read(path)
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        Ok(fs::write(path, serde_json::to_vec_pretty(self)?)?)
+    }
+}

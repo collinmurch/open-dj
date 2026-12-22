@@ -1,0 +1,56 @@
+# Library rows can be carried to a deck, or to its waveform.
+library house:124 techno:131 trance:138
+grab row.1
+move 6 0.1
+hover b.deck
+shot carrying
+expect b.track == none
+release
+wait 0.2
+expect b.track == techno
+expect library.selected == techno
+
+grab row.0
+move 6 0.1
+hover a.waveform
+release
+wait 0.2
+expect a.track == house
+
+# Dropping on a loaded deck replaces its track.
+grab row.2
+move 6 0.1
+hover a.deck
+release
+wait 0.2
+expect a.track == trance
+grab row.0
+move 6 0.1
+hover a.deck
+release
+wait 0.2
+expect a.track == house
+
+# Dropped anywhere else, nothing happens.
+grab row.2
+move 6 0.1
+hover crossfader
+release
+wait 0.2
+expect a.track == house
+expect b.track == techno
+expect crossfader == 0.5
+
+# A double click finds a deck that is free, and never takes one that is playing.
+click b.play
+double row.2
+wait 0.2
+expect a.track == trance
+expect b.track == techno
+expect b.playing == true
+click a.play
+double row.0
+wait 0.2
+expect a.track == trance
+expect b.track == techno
+expect status == "Both decks are playing"

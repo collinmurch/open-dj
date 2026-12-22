@@ -1,11 +1,15 @@
 use crate::theme;
 use analysis::{Analyzed, Waveform};
-use engine::{Band, DeckId, DeckSnapshot};
+use engine::{DeckId, DeckSnapshot};
 use gpui::{
     Bounds, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size, white,
 };
 
 const VISIBLE_SECONDS: f64 = 8.0;
+
+pub fn visible_seconds(deck: &DeckSnapshot) -> f64 {
+    VISIBLE_SECONDS * deck.tempo
+}
 
 /// The waveform around the playhead. Time is scaled by tempo, so synced beats line up.
 pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> impl IntoElement {
@@ -15,7 +19,7 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> im
             let Some(Analyzed { track, waveform }) = loaded else {
                 return;
             };
-            let span = VISIBLE_SECONDS * deck.tempo;
+            let span = visible_seconds(&deck);
             let start = deck.position - span / 2.0;
             paint_bands(&waveform, id, start, span, bounds, window);
 
@@ -43,7 +47,12 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> im
     .size_full()
 }
 
-pub fn overview(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> impl IntoElement {
+pub fn overview(
+    id: DeckId,
+    deck: DeckSnapshot,
+    loaded: Option<Analyzed>,
+    pointed: Option<f64>,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -55,6 +64,14 @@ pub fn overview(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> imp
             let mut shade = bounds;
             shade.size.width *= played;
             window.paint_quad(fill(shade, theme::background().opacity(0.6)));
+            let x = |seconds: f64| {
+                bounds.origin.x + bounds.size.width * (seconds / deck.duration) as f32
+            };
+            paint_marker(x(deck.cue), px(2.0), theme::accent(id), bounds, window);
+            if let Some(pointed) = pointed {
+                let color = white().opacity(0.6);
+                paint_marker(x(pointed), px(1.0), color, bounds, window);
+            }
             paint_marker(shade.right(), px(2.0), white(), bounds, window);
         },
     )
@@ -75,7 +92,8 @@ fn paint_marker(
     ));
 }
 
-/// One bar per device pixel. Bars sit at fixed track times so they do not shimmer as they scroll.
+/// Bars sit at fixed track times so they do not shimmer as they scroll. None is thinner than a
+/// device pixel or finer than the data, and none is painted that a brighter one would cover.
 fn paint_bands(
     waveform: &Waveform,
     id: DeckId,
@@ -84,22 +102,30 @@ fn paint_bands(
     bounds: Bounds<Pixels>,
     window: &mut Window,
 ) {
-    let width = px(1.0 / window.scale_factor());
-    let columns = f64::from(bounds.size.width / width);
-    let seconds = span / columns;
-    let first = (start / seconds).ceil() as i64;
-    let last = ((start + span) / seconds).floor() as i64;
+    let pixels = f64::from(bounds.size.width) * f64::from(window.scale_factor());
+    let seconds = (span / pixels).max(1.0 / Waveform::BINS_PER_SECOND);
+    let first = (start / seconds).floor() as i64;
+    let last = ((start + span) / seconds).ceil() as i64;
+    let peaks = (first..last)
+        .map(|bar| {
+            // Just inside the bar's edges, so as not to read its neighbours' data.
+            let from = (bar as f64 + 0.01) * seconds;
+            waveform.peaks(from, from + seconds * 0.98)
+        })
+        .collect::<Vec<_>>();
+    let x = |bar: i64| {
+        bounds.origin.x + bounds.size.width * ((bar as f64 * seconds - start) / span) as f32
+    };
     let middle = bounds.center().y;
-    for (band, color) in Band::ALL.into_iter().zip(theme::bands(id)) {
+    for (band, color) in theme::bands(id).into_iter().enumerate() {
         window.paint_layer(|window| {
-            for column in first..last {
-                let time = column as f64 * seconds;
-                let level = waveform.level(band, time, time + seconds);
-                if level > 0.0 {
-                    let x = bounds.origin.x + width * ((time - start) / seconds) as f32;
+            for (bar, peaks) in (first..last).zip(&peaks) {
+                let level = peaks[band];
+                if peaks[band + 1..].iter().all(|&brighter| brighter < level) {
                     let height = bounds.size.height * level;
-                    let bar = Bounds::new(point(x, middle - height / 2.0), size(width, height));
-                    window.paint_quad(fill(bar, color));
+                    let top_left = point(x(bar), middle - height / 2.0);
+                    let bottom_right = point(x(bar + 1), middle + height / 2.0);
+                    window.paint_quad(fill(Bounds::from_corners(top_left, bottom_right), color));
                 }
             }
         });

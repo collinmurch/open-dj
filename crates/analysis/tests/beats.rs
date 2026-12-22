@@ -66,6 +66,23 @@ fn a_pickup_hit_does_not_move_the_grid() {
 }
 
 #[test]
+fn an_intro_without_kicks_does_not_move_the_grid() {
+    // For its first minute, and again later, there is only a bass note between the beats.
+    let (bpm, beat) = (126.0, 60.0 / 126.0);
+    let mut audio = house(bpm, 0.5, 300.0, None);
+    for (index, frame) in audio.frames.iter_mut().enumerate() {
+        let time = index as f64 / RATE;
+        let since = (time - 0.5 - beat / 4.0).rem_euclid(beat);
+        let bass = 0.3 * (-since * 8.0).exp() * (345.0 * since).sin();
+        let resting = time < 60.0 || (150.0..180.0).contains(&time);
+        let rest = if resting { 0.0 } else { frame[0] };
+        *frame = [rest + bass as f32; 2];
+    }
+    let error = worst_error(&audio, bpm, 0.5);
+    assert!(error < 5.0, "{error:.1} ms out");
+}
+
+#[test]
 fn a_drone_has_no_beats() {
     let frames = (0..441_000).map(|index| [(f64::from(index) * 0.01).sin() as f32; 2]);
     let audio = Audio {

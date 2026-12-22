@@ -1,6 +1,6 @@
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use app::{Control, KEYMAP};
-use cli::{Options, Script, fuzz};
+use cli::{Script, bench, fuzz};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -8,10 +8,13 @@ use std::{
 };
 
 const USAGE: &str = "\
-dj run [--gpu] [--golden|--bless] SCRIPT...   run scripts and save what they saw and heard
-dj run [--gpu] -                              run lines from standard input as they arrive
-dj fuzz SEED STEPS                            use the interface at random
-dj map                                        list every control and key";
+dj run SCRIPT...     run scripts, saving what they saw and heard in target/dj
+dj check SCRIPT...   the same, comparing screenshots with the approved ones
+dj bless SCRIPT...   the same, approving the screenshots
+dj repl              run lines from standard input as they arrive
+dj fuzz SEED STEPS   use the interface at random
+dj bench             time what matters
+dj map               list every control and key";
 
 fn main() -> ExitCode {
     let arguments = env::args().skip(1).collect::<Vec<_>>();
@@ -27,38 +30,20 @@ fn main() -> ExitCode {
 
 fn command(words: &[&str]) -> anyhow::Result<()> {
     match words {
-        ["run", rest @ ..] => {
-            let (flags, scripts): (Vec<&str>, Vec<&str>) = rest
-                .iter()
-                .copied()
-                .partition(|word| word.starts_with("--"));
-            let (mut gpu, mut golden) = (false, None);
-            for flag in flags {
-                match flag {
-                    "--gpu" => gpu = true,
-                    "--golden" => golden = Some(false),
-                    "--bless" => golden = Some(true),
-                    _ => bail!("unknown option {flag}\n{USAGE}"),
-                }
-            }
-            match scripts.as_slice() {
-                [] => bail!("{USAGE}"),
-                ["-"] => interactive(gpu),
-                _ => scripts
-                    .into_iter()
-                    .try_for_each(|path| run(Path::new(path), gpu, golden)),
-            }
+        ["run", scripts @ ..] => run(scripts, None),
+        ["check", scripts @ ..] => run(scripts, Some(false)),
+        ["bless", scripts @ ..] => run(scripts, Some(true)),
+        ["repl"] => repl(),
+        ["fuzz", seed, steps] => {
+            let output = output(&format!("fuzz-{seed}"));
+            fuzz(output, seed.parse()?, steps.parse()?)
         }
-        ["fuzz", seed, steps] => fuzz(
-            options(&format!("fuzz-{seed}"), false),
-            seed.parse()?,
-            steps.parse()?,
-        ),
+        ["bench"] => bench(output("bench")),
         ["map"] => {
             for control in Control::all() {
                 println!("control {control}");
             }
-            println!("control row.N");
+            println!("control row.N\ncontrol choice.N");
             for (key, action) in KEYMAP {
                 println!("key {key:6} {action:?}");
             }
@@ -71,22 +56,24 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
     }
 }
 
-fn options(name: &str, gpu: bool) -> Options {
-    let output = PathBuf::from("target/dj").join(name);
-    Options { output, gpu }
+fn output(name: &str) -> PathBuf {
+    Path::new("target/dj").join(name)
 }
 
-fn run(path: &Path, gpu: bool, golden: Option<bool>) -> anyhow::Result<()> {
-    let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    let source = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let golden = golden.map(|bless| (path.with_extension("golden"), bless));
-    Script::new(options(&name, gpu), golden)?.run(&path.to_string_lossy(), &source)?;
-    println!("ok {name}");
+fn run(scripts: &[&str], golden: Option<bool>) -> anyhow::Result<()> {
+    for path in scripts.iter().map(Path::new) {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let source =
+            fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let golden = golden.map(|bless| (path.with_extension("golden"), bless));
+        Script::new(output(&name), golden)?.run(&path.to_string_lossy(), &source)?;
+        println!("ok {name}");
+    }
     Ok(())
 }
 
-fn interactive(gpu: bool) -> anyhow::Result<()> {
-    let mut script = Script::new(options("interactive", gpu), None)?;
+fn repl() -> anyhow::Result<()> {
+    let mut script = Script::new(output("repl"), None)?;
     for line in io::stdin().lines() {
         match script.line(&line?) {
             Ok(()) => println!("ok"),

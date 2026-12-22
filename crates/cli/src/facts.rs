@@ -1,7 +1,7 @@
 //! What a script can observe, by name.
 
 use anyhow::{Context as _, bail};
-use app::{Control, DjView};
+use app::{Bus, Control, DjView};
 use engine::{DeckId, Frame};
 use std::{collections::BTreeMap, fmt};
 
@@ -62,8 +62,14 @@ impl fmt::Display for Fact {
 
 pub type Facts = BTreeMap<String, Fact>;
 
-/// `main` and `cue` are the sound from the most recent wait.
-pub fn gather(view: &DjView, main: &[Frame], cue: &[Frame], sample_rate: f64) -> Facts {
+/// What came out of the speakers and headphones.
+pub struct Heard<'a> {
+    pub main: &'a [Frame],
+    pub headphones: &'a [Frame],
+    pub sample_rate: f64,
+}
+
+pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     let state = view.snapshot();
     let mut facts = Facts::new();
     let mut add = |name: String, fact: Fact| {
@@ -79,6 +85,7 @@ pub fn gather(view: &DjView, main: &[Frame], cue: &[Frame], sample_rate: f64) ->
         add(format!("{name}.track"), title.into());
         add(format!("{name}.playing"), deck.playing.into());
         add(format!("{name}.synced"), deck.synced.into());
+        add(format!("{name}.held"), deck.held.into());
         add(format!("{name}.monitored"), deck.monitor.into());
         add(format!("{name}.position"), deck.position.into());
         add(format!("{name}.duration"), deck.duration.into());
@@ -99,12 +106,21 @@ pub fn gather(view: &DjView, main: &[Frame], cue: &[Frame], sample_rate: f64) ->
     add("library.selected".into(), selected.into());
     add("loading".into(), view.is_loading().into());
     add("status".into(), view.status().into());
-    add("main.peak".into(), peak(main).into());
-    add("cue.peak".into(), peak(cue).into());
-    add(
-        "heard.offset_ms".into(),
-        offset(main, cue, sample_rate).into(),
-    );
+    for (bus, name) in [(Bus::Main, "main"), (Bus::Headphones, "headphones")] {
+        let output = view.output_name(bus);
+        add(format!("{name}.output"), output.as_ref().into());
+    }
+    add("main.peak".into(), peak(heard.main).into());
+    add("main.gap_ms".into(), gap(heard).into());
+    add("headphones.peak".into(), peak(heard.headphones).into());
+    add("heard.offset_ms".into(), offset(heard).into());
+    let menu = view.menu().map(|bus| match bus {
+        Bus::Main => "main",
+        Bus::Headphones => "headphones",
+    });
+    add("menu".into(), menu.into());
+    add("library.unread".into(), (view.unread() as f64).into());
+    add("redrawing".into(), is_redrawing.into());
     facts
 }
 
@@ -117,11 +133,23 @@ fn peak(sound: &[Frame]) -> f64 {
     )
 }
 
-/// How much later `cue` sounds than `main`, by matching their loudness over time.
-fn offset(main: &[Frame], cue: &[Frame], sample_rate: f64) -> Option<f64> {
+/// The longest silence in the main output, in milliseconds.
+fn gap(heard: &Heard<'_>) -> f64 {
+    let mut longest = 0;
+    let mut current = 0;
+    for frame in heard.main {
+        let silent = frame.iter().all(|sample| sample.abs() < 1e-5);
+        current = if silent { current + 1 } else { 0 };
+        longest = longest.max(current);
+    }
+    f64::from(longest) * 1_000.0 / heard.sample_rate
+}
+
+/// How much later the headphones sound than the speakers, by matching their loudness over time.
+fn offset(heard: &Heard<'_>) -> Option<f64> {
     const REACH: i64 = 200;
     let loudness = |sound: &[Frame]| {
-        let millisecond = (sample_rate / 1_000.0) as usize;
+        let millisecond = (heard.sample_rate / 1_000.0) as usize;
         let levels = sound
             .chunks_exact(millisecond)
             .map(peak)
@@ -129,7 +157,7 @@ fn offset(main: &[Frame], cue: &[Frame], sample_rate: f64) -> Option<f64> {
         let mean = levels.iter().sum::<f64>() / levels.len().max(1) as f64;
         levels.iter().map(|level| level - mean).collect::<Vec<_>>()
     };
-    let (main, cue) = (loudness(main), loudness(cue));
+    let (main, cue) = (loudness(heard.main), loudness(heard.headphones));
     let silent = |levels: &[f64]| levels.iter().all(|level| level.abs() < 1e-3);
     if main.len() < 1_000 || silent(&main) || silent(&cue) {
         return None;

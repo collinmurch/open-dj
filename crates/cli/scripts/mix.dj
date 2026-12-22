@@ -14,9 +14,11 @@ key w
 wait 3
 expect a.position ~ 3 0.1
 expect main.peak > 0.1
-expect cue.peak == 0
+expect headphones.peak == 0
 
 # The incoming track is heard in the headphones only.
+click output.headphones
+click choice.1
 key k
 key i
 key o

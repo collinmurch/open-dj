@@ -6,9 +6,9 @@ pub use decode::{Audio, EXTENSIONS, decode};
 pub use grid::find_beats;
 pub use waveform::Waveform;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, anyhow};
 use engine::{Track, TrackId};
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, thread};
 
 /// Everything a deck needs to play and draw a file.
 #[derive(Clone, Debug)]
@@ -22,12 +22,18 @@ pub fn analyze(id: TrackId, path: &Path) -> anyhow::Result<Analyzed> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         format!("{name} could not be read")
     })?;
-    let waveform = Arc::new(Waveform::new(&audio));
+    let (grid, waveform) = thread::scope(|scope| {
+        let grid = scope.spawn(|| find_beats(&audio));
+        let waveform = Waveform::new(&audio);
+        (grid.join(), waveform)
+    });
+    let grid = grid.map_err(|_| anyhow!("finding beats failed"))?;
     let track = Arc::new(Track {
         id,
         sample_rate: audio.sample_rate,
-        grid: find_beats(&audio),
+        grid,
         frames: audio.frames.into(),
     });
+    let waveform = Arc::new(waveform);
     Ok(Analyzed { track, waveform })
 }

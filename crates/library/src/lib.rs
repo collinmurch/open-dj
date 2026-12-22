@@ -1,5 +1,4 @@
-//! The track collection. Each call is one short unit of work, so a long job such as analysing
-//! everything `pending` is cancelled by not asking for the next one.
+//! The track collection: what is in it, and what has been learned about each track.
 
 use analysis::EXTENSIONS;
 use anyhow::Context as _;
@@ -33,14 +32,7 @@ impl Library {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        Self::prepare(Connection::open(path)?)
-    }
-
-    pub fn in_memory() -> anyhow::Result<Self> {
-        Self::prepare(Connection::open_in_memory()?)
-    }
-
-    fn prepare(connection: Connection) -> anyhow::Result<Self> {
+        let connection = Connection::open(path)?;
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS track (
                 id INTEGER PRIMARY KEY,
@@ -54,15 +46,13 @@ impl Library {
         Ok(Self(connection))
     }
 
-    /// Makes the library mirror `folder`. Unchanged files keep their analysis.
-    pub fn scan(&mut self, folder: &Path) -> anyhow::Result<()> {
-        let mut files = Vec::new();
-        collect(folder, &mut files)?;
+    /// Makes the library hold exactly `files`. Unchanged ones keep their analysis.
+    pub fn replace(&mut self, files: &[File]) -> anyhow::Result<()> {
         let transaction = self.0.transaction()?;
         transaction.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY); DELETE FROM seen",
         )?;
-        for (path, modified) in files {
+        for File { path, modified } in files {
             let title = path.file_stem().unwrap_or_default().to_string_lossy();
             let path = path.to_str().context("file name is not UTF-8")?;
             transaction.execute("INSERT INTO seen VALUES (?1)", [path])?;
@@ -108,7 +98,22 @@ impl Library {
     }
 }
 
-fn collect(folder: &Path, files: &mut Vec<(PathBuf, i64)>) -> anyhow::Result<()> {
+/// A music file, as it was when found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct File {
+    path: PathBuf,
+    /// Milliseconds since 1970.
+    modified: i64,
+}
+
+/// Every music file in `folder` and the folders within it. Slow for large collections.
+pub fn find(folder: &Path) -> anyhow::Result<Vec<File>> {
+    let mut files = Vec::new();
+    collect(folder, &mut files)?;
+    Ok(files)
+}
+
+fn collect(folder: &Path, files: &mut Vec<File>) -> anyhow::Result<()> {
     for entry in fs::read_dir(folder).with_context(|| format!("reading {}", folder.display()))? {
         let entry = entry?;
         let path = entry.path();
@@ -120,7 +125,10 @@ fn collect(folder: &Path, files: &mut Vec<(PathBuf, i64)>) -> anyhow::Result<()>
             .is_some_and(|extension| EXTENSIONS.contains(&extension.to_lowercase().as_str()))
         {
             let modified = entry.metadata()?.modified()?.duration_since(UNIX_EPOCH)?;
-            files.push((path, modified.as_millis() as i64));
+            files.push(File {
+                path,
+                modified: modified.as_millis() as i64,
+            });
         }
     }
     Ok(())

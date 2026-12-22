@@ -1,11 +1,11 @@
 use crate::Audio;
-use engine::Band;
 use std::f32::consts::TAU;
 
-/// Peak level of each band over time, scaled so the loudest peak is 255.
+/// Peak level of each `Band` over time, scaled so the loudest peak is 255.
 #[derive(Debug)]
 pub struct Waveform {
-    bins: Vec<[u8; 3]>,
+    /// The peaks, then the same at half the detail, and half again, down to a single bin.
+    levels: Vec<Vec<[u8; 3]>>,
 }
 
 impl Waveform {
@@ -33,17 +33,36 @@ impl Waveform {
         let bins = peaks
             .into_iter()
             .map(|bin| bin.map(|peak| (peak / loudest * 255.0).round() as u8))
-            .collect();
-        Self { bins }
+            .collect::<Vec<[u8; 3]>>();
+        let mut levels = vec![bins];
+        while let Some(finer) = levels.last().filter(|bins| bins.len() > 1) {
+            let louder = |a: [u8; 3], b: &[u8; 3]| [0, 1, 2].map(|band| a[band].max(b[band]));
+            let coarser = finer
+                .chunks(2)
+                .map(|pair| pair.iter().fold([0; 3], louder))
+                .collect();
+            levels.push(coarser);
+        }
+        Self { levels }
     }
 
-    /// The loudest level of `band` between two times, from 0 to 1. Silent outside the track.
-    pub fn level(&self, band: Band, from: f64, to: f64) -> f32 {
-        let index = |seconds: f64| (seconds * Self::BINS_PER_SECOND).floor() as i64;
-        let last = index(to).min(self.bins.len() as i64 - 1);
-        (index(from).max(0)..=last)
-            .map(|bin| self.bins[bin as usize][band as usize])
-            .max()
-            .map_or(0.0, |peak| f32::from(peak) / 255.0)
+    /// The loudest level of each band between two times, from 0 to 1. Silent outside the track.
+    /// Quick however long the span: a long one is read from coarser levels, and so may take in a
+    /// little of what surrounds it.
+    pub fn peaks(&self, from: f64, to: f64) -> [f32; 3] {
+        let span = (to - from) * Self::BINS_PER_SECOND;
+        // Four or more bins to a span, so its ends are read to within a quarter.
+        let detail = ((span / 4.0).max(1.0).log2() as usize).min(self.levels.len() - 1);
+        let bins = &self.levels[detail];
+        let scale = Self::BINS_PER_SECOND / f64::from(1u32 << detail);
+        let index = |seconds: f64| (seconds * scale).floor() as i64;
+        let last = index(to).min(bins.len() as i64 - 1);
+        let mut peaks = [0; 3];
+        for bin in index(from).max(0)..=last {
+            for (peak, level) in peaks.iter_mut().zip(bins[bin as usize]) {
+                *peak = level.max(*peak);
+            }
+        }
+        peaks.map(|peak| f32::from(peak) / 255.0)
     }
 }

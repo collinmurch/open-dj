@@ -12,7 +12,7 @@ click b.play
 shot decks
 
 # The smallest window the app allows.
-resize 960 640
+resize 1024 640
 click b.play
 drag b.tempo 0.6
 drag crossfader 0.8
