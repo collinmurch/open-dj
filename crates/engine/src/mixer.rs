@@ -1,4 +1,4 @@
-use crate::{Command, DeckCommand, DeckId, Frame, Snapshot, deck::Deck, sync::Sync};
+use crate::{Command, DeckCommand, DeckId, Frame, Snapshot, deck::Deck, dsp::Dial, sync::Sync};
 use core::f32::consts::FRAC_PI_2;
 
 const CHUNK: usize = 64;
@@ -12,7 +12,8 @@ pub struct Output<'a> {
 #[derive(Debug)]
 pub struct Engine {
     decks: [Deck; 2],
-    crossfader: f32,
+    sample_rate: f64,
+    crossfader: Dial,
     /// One slot, so sync cannot chain or be mutual.
     sync: Option<Sync>,
     /// Audio is always mixed in whole chunks, so the caller's block size cannot change the mix.
@@ -27,7 +28,8 @@ impl Engine {
     pub fn new(sample_rate: f64) -> Self {
         Self {
             decks: DeckId::ALL.map(|_| Deck::new(sample_rate)),
-            crossfader: 0.5,
+            sample_rate,
+            crossfader: Dial::new(0.5),
             sync: None,
             main: [Frame::default(); CHUNK],
             cue: [Frame::default(); CHUNK],
@@ -57,6 +59,7 @@ impl Engine {
 
     /// For moving to an output that runs at another rate. The mix carries on where it was.
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.sample_rate = sample_rate;
         for deck in &mut self.decks {
             deck.set_output_rate(sample_rate);
         }
@@ -66,7 +69,8 @@ impl Engine {
         let follower = self.sync.as_ref().map(Sync::follower);
         Snapshot {
             decks: DeckId::ALL.map(|id| self.decks[id as usize].snapshot(follower == Some(id))),
-            crossfader: self.crossfader,
+            crossfader: self.crossfader.value,
+            easing: self.crossfader.is_easing() || self.decks.iter().any(Deck::is_easing),
             frames: self.frames,
             commands: self.commands,
         }
@@ -74,14 +78,15 @@ impl Engine {
 
     fn apply(&mut self, command: Command) {
         match command {
-            Command::Crossfader(value) => self.crossfader = value.clamp(0.0, 1.0),
+            Command::Crossfader(value) => self.crossfader.set(value.clamp(0.0, 1.0)),
+            Command::EaseCrossfader(value) => self.crossfader.ease(value.clamp(0.0, 1.0)),
             Command::Deck(id, command) => {
                 match command {
                     DeckCommand::ToggleSync => {
                         let following = self.sync.as_ref().map(Sync::follower) == Some(id);
                         self.sync = (!following).then(|| Sync::new(id));
                     }
-                    DeckCommand::Tempo(_) => {
+                    DeckCommand::Tempo(_) | DeckCommand::EaseTempo(_) => {
                         self.sync.take_if(|sync| sync.follower() == id);
                     }
                     DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
@@ -109,12 +114,17 @@ impl Engine {
         self.cue.fill(Frame::default());
         self.unread = CHUNK;
 
+        for deck in &mut self.decks {
+            deck.bend(CHUNK);
+        }
         let ends = match &mut self.sync {
             Some(sync) => sync.advance(&mut self.decks, CHUNK),
             None => self.decks.each_ref().map(|deck| deck.position_after(CHUNK)),
         };
 
-        let angle = self.crossfader * FRAC_PI_2;
+        self.crossfader
+            .advance(CHUNK as f64 / self.sample_rate, 0.0..=1.0);
+        let angle = self.crossfader.value * FRAC_PI_2;
         let crossfade = [libm::cosf(angle), libm::sinf(angle)];
         for ((deck, end), gain) in self.decks.iter_mut().zip(ends).zip(crossfade) {
             deck.render(end, gain, &mut self.main, &mut self.cue);

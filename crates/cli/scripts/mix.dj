@@ -1,16 +1,22 @@
 # Load two tracks, match them in the headphones, and blend from one to the other.
 library house:124 techno:131
 expect message == "2 tracks"
-key 1
+press tab
+key q
+lift tab
 key down
-key 0
+press tab
+key a
+lift tab
 expect a.deck == house
 expect b.deck == techno
 expect a.bpm ~ 124 0.02
 expect b.bpm ~ 131 0.02
 
-key c
-key w
+press space
+key q
+lift space
+key 2
 wait 3
 expect a.position ~ 3 0.1
 expect main.peak > 0.1
@@ -19,9 +25,9 @@ expect headphones.peak == 0
 # The incoming track is heard in the headphones only.
 click output.headphones
 click choice.2
-key k
-key i
-key o
+key v
+key c
+key x
 wait 4
 expect b.sync == true
 expect phase_error ~ 0 0.0001
@@ -29,11 +35,14 @@ expect b.bpm ~ 124 0.02
 expect heard.offset_ms ~ 0 1
 shot synced
 
-key b
+key space
+key space
 wait 1
-key m
+press space
+key a
+lift space
 wait 2
-key w
+key 2
 wait 1
 expect a.play == false
 expect b.play == true

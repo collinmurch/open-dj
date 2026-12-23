@@ -39,7 +39,7 @@ fn every_control_and_key_appears_in_a_script() {
     let keys = KEYMAP
         .iter()
         .map(|(key, _)| (*key).to_owned())
-        .filter(|key| !uses(&["key", "hold"], key));
+        .filter(|key| !uses(&["key", "hold", "press"], key));
     assert_eq!(controls.chain(keys).collect::<Vec<_>>(), [""; 0]);
 }
 
@@ -60,14 +60,14 @@ fn a_wrong_expectation_fails_and_leaves_evidence() {
     let output = output("wrong");
     let evidence = output.join("failure.png");
     let mut script = Script::new(output, None).unwrap();
-    let error = script.run("wrong", "key w\nexpect a.play == true");
+    let error = script.run("wrong", "key 2\nexpect a.play == true");
     let message = format!("{:#}", error.unwrap_err());
     assert!(message.contains("wrong:2"), "{message}");
     assert!(message.contains("a.play is false"), "{message}");
     assert!(evidence.exists());
     for mistake in [
         "expect a.plya == true",
-        "key y",
+        "key h",
         "click a.lod",
         "drag a.play 1",
         "jump",

@@ -9,8 +9,8 @@ use app::{Assets, Control, DjView, KEYMAP, Parts};
 use engine::{Frame, Output};
 use gpui::{
     AppContext as _, Bounds, HeadlessAppContext, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Size,
-    WindowHandle, point, px, size,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    ScrollDelta, ScrollEvent, ScrollSource, Size, TouchPhase, WindowHandle, point, px, size,
 };
 use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
@@ -179,6 +179,35 @@ impl Session {
             self.move_to(self.pointer + step)?;
         }
         Ok(())
+    }
+
+    /// Slides two fingers on the trackpad and lifts them. Like a real one, it then coasts.
+    pub fn swipe(
+        &mut self,
+        (right, up): (f32, f32),
+        seconds: f64,
+        shift: bool,
+    ) -> anyhow::Result<()> {
+        const COASTING: u16 = 5;
+        self.recent = self.main.len();
+        let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
+        let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
+        let mut scroll = |delta, touch_phase| {
+            self.input(PlatformInput::Scroll(ScrollEvent {
+                position: self.pointer,
+                delta: ScrollDelta::Pixels(delta),
+                modifiers: Modifiers {
+                    shift,
+                    ..Modifiers::default()
+                },
+                touch_phase,
+                source: ScrollSource::Pointer,
+            }))
+        };
+        scroll(Point::default(), TouchPhase::Started)?;
+        (0..steps).try_for_each(|_| scroll(step, TouchPhase::Moved))?;
+        scroll(Point::default(), TouchPhase::Ended)?;
+        (0..COASTING).try_for_each(|_| scroll(step, TouchPhase::Moved))
     }
 
     /// Takes a slider's handle and moves it to `fraction` in a few steps, like a hand.
@@ -369,10 +398,25 @@ fn start(
     Ok((cx, window, renderer))
 }
 
+/// What macOS reports for a key, which may be written after `shift-`.
 fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
+    let (shift, name) = match key.strip_prefix("shift-") {
+        Some(name) => (true, name),
+        None => (false, key),
+    };
     let (name, _) = KEYMAP
         .iter()
-        .find(|(name, _)| *name == key)
+        .find(|(bound, _)| *bound == name)
         .with_context(|| format!("{key:?} is not bound to anything; `dj map` lists the keys"))?;
-    Ok(Keystroke::parse(name)?)
+    let symbol = match *name {
+        "1" => Some("!"),
+        "2" => Some("@"),
+        "3" => Some("#"),
+        "4" => Some("$"),
+        "5" => Some("%"),
+        _ => None,
+    };
+    let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
+    stroke.modifiers.shift = shift && symbol.is_none();
+    Ok(stroke)
 }

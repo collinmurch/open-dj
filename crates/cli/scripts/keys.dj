@@ -1,43 +1,97 @@
-# The keys that mix.dj does not reach.
+# The left hand does everything while the right is on the trackpad.
 library house:120 techno:120
-key 1
-key down
-key 0
+
+# Tab and the trackpad choose a track; with tab still down, q and a load it.
+press tab
+swipe 0 -60 0.2
+expect selected == techno
+swipe 0 60 0.2
+expect selected == house
+shot loading
+key q
+swipe 0 -30 0.2
+key a
+lift tab
+expect a.deck == house
+expect b.deck == techno
 key up
 expect selected == house
+key down
+expect selected == techno
 
-# Deck B starts two screen frames late: 33 ms, or 0.067 of a beat.
-key w
-key o
-wait 2
-expect phase_error ~ -0.067 0.001
-hold s 1
-expect phase_error ~ -0.147 0.005
-hold a 1
-expect phase_error ~ -0.067 0.005
-hold ; 0.5
-expect phase_error ~ -0.027 0.005
-hold l 0.5
-expect phase_error ~ -0.067 0.005
-
+# Playing and cueing happen as the key goes down.
+press 2
+expect a.play == true
+lift 2
 key x
-expect a.position > 7
-key z
-expect a.position < 6
-key /
-expect b.position > 7
-key .
-expect b.position < 6
+wait 1
+expect b.play == true
 
-key e
-expect a.sync == true
-key e
+# While a track plays its key only bends it, and never stops the music. The waveform goes the way
+# the fingers go: 100 pixels right is 25 ms, or a twentieth of a beat, later.
+press b
+swipe 100 0 1
+expect b.held == false
+expect main.gap_ms < 5
+lift b
+wait 0.5
+expect b.play == true
+expect phase_error ~ -0.117 0.005
+press b
+swipe -400 0 2 shift
+lift b
+wait 0.5
+expect phase_error ~ -0.067 0.005
+
+# Fingers flung across it change the speed only so much.
+press 5
+swipe -2000 0 0.2
+lift 5
+wait 0.5
+expect phase_error ~ -0.12 0.02
+
+# A tap jumps four beats, and shift jumps back.
+wait 1
+key 5
+expect a.position > 8.5
+key shift-5
+expect a.position < 8
+key b
+expect b.position > 8.5
+key shift-b
+expect b.position < 8
+
+# A tap syncs; a hold that comes to nothing does not.
+hold 3 1
 expect a.sync == false
-key d
+key 3
+expect a.sync == true
+key 3
+expect a.sync == false
+key c
+expect b.sync == true
+key c
+key 4
 expect a.monitor == true
+key 4
+expect a.monitor == false
+key v
+expect b.monitor == true
+key v
 
+# With space down, q and a cut to one deck, and the fingers carry on from there.
+press space
+shot cutting
 key q
-key p
+expect crossfader == 0
+swipe 40 0 0.2
+expect crossfader ~ 0.1 0.001
+key a
+expect crossfader == 1
+lift space
+
+key 1
+key z
 wait 0.2
 expect a.play == false
 expect b.play == false

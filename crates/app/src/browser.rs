@@ -1,6 +1,8 @@
 use crate::{
-    Bus, Control, DjView, theme,
-    widgets::{clock, icon, number, panel},
+    Bus, Control, DjView,
+    keys::{self, KeyAction},
+    theme,
+    widgets::{clock, icon, key_hint, number, panel},
 };
 use engine::DeckId;
 use gpui::{
@@ -202,6 +204,10 @@ impl DjView {
             .filter(|&id| self.snapshot.deck(id).track == Some(entry.id))
             .map(|id| div().size(px(8.0)).rounded_full().bg(theme::accent(id)));
         let selected = index == self.selected;
+        // The key is on the part it moves.
+        let browse = keys::key_that(self.chord, |action| action == KeyAction::Browse)
+            .filter(|_| selected)
+            .map(|key| key_hint(key, theme::muted()));
         self.area(Control::Row(index), cx)
             .h(px(30.0))
             .w_full()
@@ -214,6 +220,7 @@ impl DjView {
             .when(selected, |row| row.bg(theme::raised()))
             .hover(|style| style.bg(theme::hovered()))
             .child(div().flex_1().truncate().child(entry.title.clone()))
+            .children(browse)
             .children(decks)
             .child(number(bpm).w(px(60.0)).text_right())
             .child(

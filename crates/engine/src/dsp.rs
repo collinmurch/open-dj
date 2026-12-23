@@ -1,8 +1,10 @@
 use crate::{Band, Frame, range};
-use core::f32::consts::PI;
+use core::{f32::consts::PI, ops::RangeInclusive};
 
 const SMOOTHING_SECONDS: f32 = 0.005;
 const SETTLED: f32 = 1e-5;
+/// How long easing a control takes from one end to the other.
+pub const EASE_SECONDS: f64 = 0.5;
 
 pub fn db_to_gain(db: f32) -> f32 {
     libm::powf(10.0, db / 20.0)
@@ -45,6 +47,41 @@ impl Smooth {
             self.current = self.target;
         }
         self.current
+    }
+}
+
+/// A control's setting, which can move at once or ease to where it is going.
+#[derive(Clone, Copy, Debug)]
+pub struct Dial {
+    pub value: f32,
+    goal: f32,
+}
+
+impl Dial {
+    pub fn new(value: f32) -> Self {
+        Self { value, goal: value }
+    }
+
+    pub fn set(&mut self, value: f32) {
+        *self = Self::new(value);
+    }
+
+    pub fn ease(&mut self, goal: f32) {
+        self.goal = goal;
+    }
+
+    pub fn is_easing(&self) -> bool {
+        self.value != self.goal
+    }
+
+    pub fn advance(&mut self, seconds: f64, range: RangeInclusive<f32>) {
+        let step = (range.end() - range.start()) * (seconds / EASE_SECONDS) as f32;
+        let left = self.goal - self.value;
+        self.value = if left.abs() <= step {
+            self.goal
+        } else {
+            self.value + step.copysign(left)
+        };
     }
 }
 
@@ -110,6 +147,7 @@ impl Biquad {
 #[derive(Debug)]
 pub struct Eq {
     sample_rate: f32,
+    dials: [Dial; 3],
     bands: [(Smooth, Biquad); 3],
 }
 
@@ -118,6 +156,7 @@ impl Eq {
         let sample_rate = sample_rate as f32;
         Self {
             sample_rate,
+            dials: [Dial::new(0.0); 3],
             bands: Band::ALL.map(|band| {
                 let mut filter = Biquad::default();
                 filter.tune(band, 0.0, sample_rate);
@@ -134,16 +173,32 @@ impl Eq {
     }
 
     pub fn set(&mut self, band: Band, db: f32) {
-        self.bands[band as usize].0.target = db.clamp(*range::EQ_DB.start(), *range::EQ_DB.end());
+        self.dials[band as usize].set(db.clamp(*range::EQ_DB.start(), *range::EQ_DB.end()));
     }
 
-    pub fn targets(&self) -> [f32; 3] {
-        self.bands.map(|(db, _)| db.target)
+    pub fn ease(&mut self, band: Band, db: f32) {
+        self.dials[band as usize].ease(db.clamp(*range::EQ_DB.start(), *range::EQ_DB.end()));
+    }
+
+    pub fn is_easing(&self) -> bool {
+        self.dials.iter().any(Dial::is_easing)
+    }
+
+    pub fn settings(&self) -> [f32; 3] {
+        self.dials.map(|dial| dial.value)
     }
 
     /// Retunes filters that are still gliding. Call once per chunk.
-    pub fn glide(&mut self, coefficient: f32) {
-        for (band, (db, filter)) in Band::ALL.into_iter().zip(&mut self.bands) {
+    pub fn glide(&mut self, frames: usize) {
+        let rate = f64::from(self.sample_rate);
+        let coefficient = Smooth::coefficient(rate, frames);
+        for ((band, (db, filter)), dial) in Band::ALL
+            .into_iter()
+            .zip(&mut self.bands)
+            .zip(&mut self.dials)
+        {
+            dial.advance(frames as f64 / rate, range::EQ_DB);
+            db.target = dial.value;
             if !db.is_settled() {
                 filter.tune(band, db.step(coefficient), self.sample_rate);
             }

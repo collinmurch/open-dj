@@ -1,7 +1,7 @@
 use app::{Assets, DjView, OpenFolder, Parts, SMALLEST_WINDOW};
 use gpui::{
-    App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
-    WindowOptions, actions, px, size,
+    App, AppContext as _, Bounds, CursorHideMode, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBounds, WindowOptions, actions, px, size,
 };
 use host::Speakers;
 use library::Library;
@@ -24,6 +24,8 @@ fn main() {
 
 fn start(cx: &mut App) -> anyhow::Result<()> {
     app::load_fonts(cx)?;
+    // Keys are held while the trackpad moves, and hiding the pointer at each repeat makes it flicker.
+    cx.set_cursor_hide_mode(CursorHideMode::Never);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),

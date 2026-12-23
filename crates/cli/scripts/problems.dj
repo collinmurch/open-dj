@@ -2,9 +2,11 @@
 shot empty
 # The system asks for a folder, and nothing changes until one is chosen.
 click open_folder
-key w
-key e
-key 1
+key 2
+key 3
+press tab
+key q
+lift tab
 drag a.overview 0.5
 wait 0.5
 expect a.deck == "Drag a track here"
@@ -13,16 +15,20 @@ expect main.peak == 0
 library damaged house:128:8
 expect message == "damaged.wav could not be read: it is damaged, or not a kind of audio that can be played"
 expect selected == damaged
-key 1
+press tab
+key q
+lift tab
 expect a.deck == "Drag a track here"
 shot damaged
 
 # A good file still loads, clears the message, and stops at its end.
 key down
-key 1
+press tab
+key q
+lift tab
 expect message == "2 tracks"
 expect a.deck == house
-key w
+key 2
 wait 9
 expect a.play == false
 expect a.position ~ 8 0.001

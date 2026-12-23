@@ -1,20 +1,46 @@
 use crate::{
-    Control, DeckControl, DjView, theme,
-    widgets::{Face, panel},
+    Control, DeckControl, DjView,
+    keys::{self, KeyAction},
+    theme,
+    widgets::{Face, HANDLE, key_hint, panel},
 };
 use engine::{Band, DeckId};
-use gpui::{Context, Div, div, prelude::*, px, relative};
+use gpui::{Context, Div, Stateful, div, prelude::*, px, relative};
 
 impl DjView {
     pub(crate) fn mixer_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let channels = DeckId::ALL.map(|id| self.channel(id, cx));
+        let [monitor_a, monitor_b] = DeckId::ALL.map(|id| self.monitor_button(id, cx));
         let crossfader = self.slider(Control::Crossfader, "CROSSFADER", theme::muted(), cx);
+        let hint = |position| {
+            let key = keys::key_that(self.chord, |action| {
+                action == KeyAction::Crossfade(position)
+            });
+            let hint = key.map(|key| key_hint(key, theme::muted()));
+            div().absolute().bottom(px(4.0)).children(hint)
+        };
         panel()
             .flex()
             .flex_col()
             .gap_3()
             .child(div().flex_1().min_h_0().flex().gap_6().children(channels))
-            .child(crossfader)
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(monitor_a)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            // Level with the middle of the buttons.
+                            .pt(px(5.0))
+                            .child(crossfader)
+                            .child(hint(0.0).left(px(4.0)))
+                            .child(hint(1.0).right(px(4.0))),
+                    )
+                    .child(monitor_b),
+            )
     }
 
     fn channel(&self, id: DeckId, cx: &mut Context<Self>) -> Div {
@@ -35,37 +61,41 @@ impl DjView {
             .h(relative(deck.peak.min(1.0)))
             .rounded_sm()
             .bg(if too_loud { theme::warning() } else { accent });
+        // As tall as the level slider beside it, which shows how loud is full.
         let meter = div()
-            .w(px(6.0))
             .h_full()
+            .w(px(6.0))
             .flex()
             .flex_col()
-            .justify_end()
-            .rounded_sm()
-            .bg(theme::raised())
-            .child(level);
-        let monitor = self.button(
-            at(DeckControl::Monitor),
-            Face::Icon("headphones"),
-            accent,
-            cx,
-        );
-        // Lit but dim: it will be heard once there are headphones.
-        let monitor = monitor.when(deck.monitor && !self.outputs.has_headphones(), |button| {
-            button.opacity(0.4)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
+            .gap_2()
             .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .gap(px(2.0))
-                    .children(sliders)
-                    .child(meter),
+                div().flex_1().py(px(HANDLE / 2.0)).child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .child(level),
+                ),
             )
-            .child(div().flex().child(monitor))
+            .child(div().text_size(px(10.0)).invisible().child("0"));
+        div()
+            .flex_1()
+            .flex()
+            .gap(px(2.0))
+            .children(sliders)
+            .child(meter)
+    }
+
+    fn monitor_button(&self, id: DeckId, cx: &mut Context<Self>) -> Stateful<Div> {
+        let control = Control::Deck(id, DeckControl::Monitor);
+        let deck = self.snapshot.deck(id);
+        self.button(control, Face::Icon("headphones"), theme::accent(id), cx)
+            .flex_none()
+            .w(px(40.0))
+            // Lit but dim: it will be heard once there are headphones.
+            .when(deck.monitor && !self.outputs.has_headphones(), |button| {
+                button.opacity(0.4)
+            })
     }
 }

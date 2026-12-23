@@ -1,6 +1,6 @@
 use crate::Script;
 use anyhow::{Context as _, ensure};
-use app::{Control, KEYMAP};
+use app::{CHORDS, Control, KEYMAP};
 use engine::DeckId;
 use std::path::PathBuf;
 
@@ -11,9 +11,9 @@ pub fn fuzz(output: PathBuf, seed: u64, steps: usize) -> anyhow::Result<()> {
     let mut script = Script::new(output, None)?;
     let setup = [
         "library a-title-far-too-long-to-fit-across-the-width-of-a-single-deck-panel:124:12 two:128:15 three:90:9",
-        "key 1",
+        "press tab\nkey q\nlift tab",
         "key down",
-        "key 0",
+        "press tab\nkey a\nlift tab",
     ];
     let mut history = Vec::new();
     for step in 0..steps {
@@ -97,13 +97,22 @@ impl Random {
         let tenths = self.below(11) as f64 / 10.0;
         let deck = ["a", "b"][self.below(2)];
         let distance = self.below(801) as i64 - 400;
-        match self.below(8) {
+        match self.below(10) {
             0 => format!("wait {tenths}"),
             1 if control.resting_fraction().is_some() => format!("drag {control} {tenths}"),
             1 if control != Control::OpenFolder => format!("click {control}"),
             2 => format!("grab {deck}.waveform\nmove {distance} {tenths}\nrelease"),
             3 => format!("grab row.{}\nhover {deck}.deck\nrelease", self.below(3)),
             4 => RARE[self.below(RARE.len())].into(),
+            6 => {
+                let up = self.below(801) as i64 - 400;
+                format!("press {key}\nswipe {distance} {up} {tenths}\nlift {key}")
+            }
+            7 => {
+                let (held, key, _) = CHORDS[self.below(CHORDS.len())];
+                format!("press {held}\nkey {key}\nlift {held}")
+            }
+            8 => format!("key shift-{key}"),
             5 => format!("hold {key} {tenths}"),
             _ => format!("key {key}"),
         }

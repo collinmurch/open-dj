@@ -1,32 +1,38 @@
 # Listening to a deck in private, wherever the system was sending sound.
 library house:124 techno:131
-key 1
+press tab
+key q
+lift tab
 key down
-key 0
-key c
+press tab
+key a
+lift tab
+press space
+key q
+lift space
 
 # Asked for before there are any headphones, the choice of them opens, and choosing is enough.
-key k
+key v
 expect message == "Choose a headphone output to hear this deck in"
 expect choice.0 == "No headphones"
 shot asking
-key k
+key v
 expect choice.0 == none
 click b.monitor
 click choice.2
 expect output.headphones == Headset
-key o
+key x
 wait 1
 expect headphones.peak > 0.1
 expect main.peak < 0.001
 
 # Each deck has its own switch, so both can be heard together before the room hears either.
-key d
-key w
+key 4
+key 2
 wait 1
 expect a.monitor == true
 expect b.monitor == true
-key k
+key v
 expect a.monitor == true
 expect b.monitor == false
 
