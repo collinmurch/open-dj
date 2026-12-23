@@ -5,6 +5,9 @@ use crate::{
 };
 use alloc::sync::Arc;
 
+/// How soon a bend is over, and the most it changes the speed.
+const BEND_SECONDS: f64 = 0.08;
+const STEEPEST_BEND: f64 = 0.08;
 /// How far tempo eases in `EASE_SECONDS`: from one end of its slider to the other.
 const TEMPO_EASE: f64 = 0.2;
 const DECLICK_SECONDS: f64 = 0.004;
@@ -28,6 +31,9 @@ pub struct Deck {
     pub playing: bool,
     pub tempo: f64,
     tempo_goal: Option<f64>,
+    /// Seconds still to be made up by bending.
+    bend: f64,
+    /// The change of speed that is making them up.
     pub nudge: f64,
     /// Where the user's hand wants the playhead, while they hold the track.
     held: Option<f64>,
@@ -58,6 +64,7 @@ impl Deck {
             playing: false,
             tempo: 1.0,
             tempo_goal: None,
+            bend: 0.0,
             nudge: 0.0,
             held: None,
             motion: Smooth::new(1.0),
@@ -154,7 +161,10 @@ impl Deck {
             DeckCommand::EaseTempo(tempo) => {
                 self.tempo_goal = Some(tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end()));
             }
-            DeckCommand::Nudge(nudge) => self.nudge = nudge.clamp(-0.5, 0.5),
+            DeckCommand::Bend(seconds) => {
+                let most = STEEPEST_BEND * BEND_SECONDS;
+                self.bend = (self.bend + seconds).clamp(-most, most);
+            }
             DeckCommand::ToggleMonitor => self.monitor.target = 1.0 - self.monitor.target,
             DeckCommand::TrimDb(db) => {
                 self.trim_db
@@ -230,6 +240,16 @@ impl Deck {
 
     fn is_sounding(&self) -> bool {
         self.playing || self.is_held()
+    }
+
+    /// Sets the speed change for the next `count` output frames. Call once for each chunk.
+    pub fn bend(&mut self, count: usize) {
+        const DONE: f64 = 1e-7;
+        if !self.playing || self.bend.abs() < DONE {
+            self.bend = 0.0;
+        }
+        self.nudge = self.bend / BEND_SECONDS;
+        self.bend -= self.nudge * count as f64 / self.output_rate;
     }
 
     /// Where the playhead will be after `count` output frames, left to itself.

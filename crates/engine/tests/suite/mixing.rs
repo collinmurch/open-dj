@@ -58,6 +58,7 @@ fn every_discontinuity_is_click_free() {
         EaseFader(1.0),
         EaseTrimDb(-12.0),
         EaseTempo(0.9),
+        Bend(0.005),
         EaseEqDb(Band::Low, -26.0),
     ] {
         rig.send(A, [command]);

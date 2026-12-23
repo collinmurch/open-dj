@@ -53,7 +53,7 @@ impl DjView {
                 )
             })
             .child(waveform::scrolling(id, deck, self.loaded(id)))
-            .children(keys::key_for(control).map(|key| {
+            .children(keys::key_for(control, self.chord).map(|key| {
                 key_hint(key, theme::muted())
                     .absolute()
                     .top(px(4.0))

@@ -28,6 +28,7 @@ use std::{
 
 actions!(open_dj, [OpenFolder]);
 
+const JUMP_BEATS: f64 = 4.0;
 const SILENT: f32 = 1e-3;
 const STATUS_SECONDS: u64 = 8;
 /// How many tracks are read at once. Each is held in memory, decoded, while it is.
@@ -66,6 +67,9 @@ pub(crate) struct Ride {
     fraction: Option<f32>,
     /// Whether this is a track that the fingers have taken hold of.
     pulling: bool,
+    /// Whether the fingers have moved it at all. If not, its key may only have been tapped.
+    moved: bool,
+    since: Instant,
 }
 
 /// Fingers on the trackpad.
@@ -118,6 +122,10 @@ pub struct DjView {
     pub(crate) hovered: Option<Control>,
     pub(crate) grip: Option<Grip>,
     pub(crate) rides: Vec<Ride>,
+    /// The key being held that changes what others do.
+    pub(crate) chord: Option<&'static str>,
+    /// How far fingers have gone towards the next library row, while they move the selection.
+    browsing: Option<Pixels>,
     /// The last slider whose key went down, and when, until fingers move it.
     tapped: Option<(Control, Instant)>,
     /// `None` once the fingers leave, though the trackpad goes on reporting movement.
@@ -215,6 +223,8 @@ impl DjView {
             hovered: None,
             grip: None,
             rides: Vec::new(),
+            chord: None,
+            browsing: None,
             tapped: None,
             touch: None,
             pointed: 0.0,
@@ -227,14 +237,13 @@ impl DjView {
                 // The system does not report keys or buttons released while another window has focus.
                 if !window.is_window_active() {
                     view.let_go(cx);
+                    view.chord = None;
+                    view.browsing = None;
                     while let Some(ride) = view.rides.last() {
                         view.end_ride(ride.control, cx);
                     }
                     for id in DeckId::ALL {
                         view.lift(Control::Deck(id, DeckControl::Cue), cx);
-                        if view.snapshot.deck(id).nudge != 0.0 {
-                            view.send_deck(id, DeckCommand::Nudge(0.0), cx);
-                        }
                     }
                 }
             }),
@@ -628,6 +637,7 @@ impl DjView {
         /// How far fingers move a slider from end to end.
         const TRAVEL: Pixels = px(400.0);
         const FINE: f32 = 0.25;
+        const ROW: f32 = 24.0;
 
         match event.touch_phase {
             TouchPhase::Started => self.touch = Some(Touch::default()),
@@ -638,6 +648,15 @@ impl DjView {
                 }
             }
             TouchPhase::Moved => {}
+        }
+        if let Some(gone) = &mut self.browsing {
+            if self.touch.is_some() {
+                *gone += event.delta.pixel_delta(px(0.0)).y;
+                let rows = (*gone / px(ROW)).trunc();
+                *gone -= px(rows * ROW);
+                self.move_selection(rows as isize, cx);
+            }
+            return true;
         }
         if self.rides.is_empty() {
             return false;
@@ -674,13 +693,9 @@ impl DjView {
                 continue;
             }
             self.tapped = None;
+            self.rides[index].moved = true;
             if let Control::Deck(id, DeckControl::Waveform) = control {
-                if !self.rides[index].pulling {
-                    self.rides[index].pulling = true;
-                    self.send_deck(id, DeckCommand::Grab, cx);
-                }
-                let seconds = -f64::from(moved.x) * self.seconds_per_pixel(id);
-                self.send_deck(id, DeckCommand::Drag(seconds), cx);
+                self.move_track(id, index, moved.x, cx);
                 continue;
             }
             // Its tempo comes from the other deck, which is moving too.
@@ -708,6 +723,26 @@ impl DjView {
         true
     }
 
+    /// The waveform goes the way the fingers go. A playing track only bends, as the jog wheel of a
+    /// club player does, so that this cannot stop the music.
+    fn move_track(&mut self, id: DeckId, index: usize, right: Pixels, cx: &mut Context<Self>) {
+        const BEND_PER_PIXEL: f64 = 0.000_25;
+
+        let deck = self.snapshot.deck(id);
+        let pulling = self.rides[index].pulling;
+        if !pulling && deck.playing && !deck.listening {
+            let seconds = -f64::from(right) * BEND_PER_PIXEL;
+            self.send_deck(id, DeckCommand::Bend(seconds), cx);
+            return;
+        }
+        if !pulling {
+            self.rides[index].pulling = true;
+            self.send_deck(id, DeckCommand::Grab, cx);
+        }
+        let seconds = -f64::from(right) * self.seconds_per_pixel(id);
+        self.send_deck(id, DeckCommand::Drag(seconds), cx);
+    }
+
     /// Lets go of a pulled track, which then plays on if it was playing.
     fn stop_pulling(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Control::Deck(id, _) = self.rides[index].control
@@ -725,25 +760,54 @@ impl DjView {
         }
     }
 
-    /// Puts a slider under the trackpad. A second tap eases it back to where it rests.
+    /// Puts a control under the trackpad.
     fn ride(&mut self, control: Control, cx: &mut Context<Self>) {
-        const DOUBLE_TAP: Duration = Duration::from_millis(350);
-
         self.end_ride(control, cx);
         self.rides.push(Ride {
             control,
             fraction: None,
             pulling: false,
+            moved: false,
+            since: cx.background_executor().now(),
         });
         self.touch = self.touch.map(|_| Touch::default());
+        cx.notify();
+    }
+
+    /// Whether this is the second of two quick taps.
+    fn is_double_tap(&mut self, control: Control, cx: &mut Context<Self>) -> bool {
+        const DOUBLE_TAP: Duration = Duration::from_millis(350);
+
         let now = cx.background_executor().now();
         let before = self.tapped.replace((control, now));
-        if before.is_some_and(|(tapped, at)| tapped == control && now - at < DOUBLE_TAP)
-            && let Some(rest) = control.resting_fraction()
+        before.is_some_and(|(tapped, at)| tapped == control && now - at < DOUBLE_TAP)
+    }
+
+    /// Ends a ride. Returns whether it was only a tap: short, and without moving anything.
+    fn end_tap(&mut self, control: Control, cx: &mut Context<Self>) -> bool {
+        const TAP: Duration = Duration::from_millis(500);
+
+        let now = cx.background_executor().now();
+        let ride = self.rides.iter().find(|ride| ride.control == control);
+        let tapped = ride.is_some_and(|ride| !ride.moved && now - ride.since < TAP);
+        self.end_ride(control, cx);
+        tapped
+    }
+
+    /// Eases a slider back to where it rests.
+    fn rest(&mut self, control: Control, cx: &mut Context<Self>) {
+        if let Some(rest) = control.resting_fraction()
             && let Some(command) = control.ease(rest, &self.snapshot)
         {
             self.send(command, cx);
         }
+    }
+
+    fn move_selection(&mut self, rows: isize, cx: &mut Context<Self>) {
+        let last = self.entries.len().saturating_sub(1);
+        self.selected = self.selected.saturating_add_signed(rows).min(last);
+        self.scroll
+            .scroll_to_item(self.selected, ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -755,35 +819,62 @@ impl DjView {
         if stroke.modifiers.platform || stroke.modifiers.control || stroke.modifiers.alt {
             return;
         }
-        let Some(action) = keys::action_for(&stroke.key) else {
+        let (key, _) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
+        let Some(action) = keys::action_for(key, self.chord) else {
             return;
         };
         if event.is_held && !matches!(action, KeyAction::MoveSelection(_)) {
             return;
         }
+        self.chord = keys::chord_of(key).or(self.chord);
         match action {
             KeyAction::Press(control) => self.press(control, cx),
-            KeyAction::Nudge(id, amount) => self.send_deck(id, DeckCommand::Nudge(amount), cx),
-            KeyAction::JumpBeats(id, beats) => {
-                self.send_deck(id, DeckCommand::JumpBeats(beats), cx);
+            KeyAction::Ride(control) => {
+                self.ride(control, cx);
+                if self.is_double_tap(control, cx) {
+                    self.rest(control, cx);
+                }
             }
-            KeyAction::Ride(control) => self.ride(control, cx),
-            KeyAction::Crossfade(position) => self.slide(Control::Crossfader, position, cx),
-            KeyAction::MoveSelection(rows) => {
-                let last = self.entries.len().saturating_sub(1);
-                self.selected = self.selected.saturating_add_signed(rows).min(last);
-                self.scroll
-                    .scroll_to_item(self.selected, ScrollStrategy::Nearest);
-                cx.notify();
+            KeyAction::PressOrRide(_, control) => self.ride(control, cx),
+            KeyAction::Track(id) => self.ride(Control::Deck(id, DeckControl::Waveform), cx),
+            KeyAction::Browse => self.browsing = Some(px(0.0)),
+            KeyAction::Crossfade(position) => {
+                self.slide(Control::Crossfader, position, cx);
+                for ride in &mut self.rides {
+                    if ride.control == Control::Crossfader {
+                        ride.fraction = Some(position);
+                    }
+                }
             }
+            KeyAction::MoveSelection(rows) => self.move_selection(rows, cx),
         }
     }
 
     fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match keys::action_for(&event.keystroke.key) {
-            Some(KeyAction::Nudge(id, _)) => self.send_deck(id, DeckCommand::Nudge(0.0), cx),
+        let stroke = &event.keystroke;
+        let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
+        if self.chord == Some(key) {
+            self.chord = None;
+            cx.notify();
+        }
+        // Whatever the key did as it went down, only these need ending.
+        match keys::action_for(key, None) {
             Some(KeyAction::Press(control)) => self.lift(control, cx),
             Some(KeyAction::Ride(control)) => self.end_ride(control, cx),
+            Some(KeyAction::PressOrRide(pressed, ridden)) => {
+                match (self.end_tap(ridden, cx), shift) {
+                    (true, true) => self.rest(ridden, cx),
+                    (true, false) => self.press(pressed, cx),
+                    (false, _) => {}
+                }
+            }
+            Some(KeyAction::Track(id)) => {
+                if self.end_tap(Control::Deck(id, DeckControl::Waveform), cx) {
+                    let beats = if shift { -JUMP_BEATS } else { JUMP_BEATS };
+                    self.send_deck(id, DeckCommand::JumpBeats(beats), cx);
+                }
+            }
+            Some(KeyAction::Browse) => self.browsing = None,
             _ => {}
         }
     }

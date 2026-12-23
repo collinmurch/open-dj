@@ -73,11 +73,12 @@ fn follows_the_leaders_tempo_control() {
 }
 
 #[test]
-fn keeps_a_deliberate_nudge() {
+fn keeps_a_deliberate_bend() {
     let mut rig = synced(steady(120.0, 0.0, 90.0), steady(120.0, 0.0, 90.0), 90.0);
-    rig.send(B, [Nudge(0.05)]);
-    rig.run(1.0);
-    rig.send(B, [Nudge(0.0)]);
+    for _ in 0..50 {
+        rig.send(B, [Bend(0.001)]);
+        rig.run(0.02);
+    }
     rig.run(20.0);
     assert!((rig.engine.snapshot().phase_error().unwrap() - 0.1).abs() < 1e-3);
 }

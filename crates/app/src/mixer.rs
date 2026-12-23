@@ -13,7 +13,9 @@ impl DjView {
         let [monitor_a, monitor_b] = DeckId::ALL.map(|id| self.monitor_button(id, cx));
         let crossfader = self.slider(Control::Crossfader, "CROSSFADER", theme::muted(), cx);
         let hint = |position| {
-            let key = keys::key_that(KeyAction::Crossfade(position));
+            let key = keys::key_that(self.chord, |action| {
+                action == KeyAction::Crossfade(position)
+            });
             let hint = key.map(|key| key_hint(key, theme::muted()));
             div().absolute().bottom(px(4.0)).children(hint)
         };

@@ -398,10 +398,25 @@ fn start(
     Ok((cx, window, renderer))
 }
 
+/// What macOS reports for a key, which may be written after `shift-`.
 fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
+    let (shift, name) = match key.strip_prefix("shift-") {
+        Some(name) => (true, name),
+        None => (false, key),
+    };
     let (name, _) = KEYMAP
         .iter()
-        .find(|(name, _)| *name == key)
+        .find(|(bound, _)| *bound == name)
         .with_context(|| format!("{key:?} is not bound to anything; `dj map` lists the keys"))?;
-    Ok(Keystroke::parse(name)?)
+    let symbol = match *name {
+        "1" => Some("!"),
+        "2" => Some("@"),
+        "3" => Some("#"),
+        "4" => Some("$"),
+        "5" => Some("%"),
+        _ => None,
+    };
+    let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
+    stroke.modifiers.shift = shift && symbol.is_none();
+    Ok(stroke)
 }

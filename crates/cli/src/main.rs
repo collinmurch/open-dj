@@ -1,4 +1,4 @@
-use app::{Control, KEYMAP};
+use app::{CHORDS, Control, KEYMAP};
 use cli::{Script, bench, fuzz, run_all};
 use std::{
     env, io,
@@ -47,6 +47,9 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             println!("control row.N\ncontrol choice.N");
             for (key, action) in KEYMAP {
                 println!("key {key:6} {action:?}");
+            }
+            for (held, key, action) in CHORDS {
+                println!("press {held}, key {key} {action:?}");
             }
             Ok(())
         }

@@ -19,7 +19,7 @@ impl Script {
 library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, a damaged file
                                 _ in a name is a space
 folder PATH                     fill the library from real music
-key KEY                         tap a key; `dj map` lists them
+key KEY                         tap a key; `dj map` lists them; shift-KEY holds shift too
 hold KEY SECONDS                hold a key down
 press KEY                       press a key, and keep it down
 lift KEY                        let that key up

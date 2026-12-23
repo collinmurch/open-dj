@@ -13,7 +13,7 @@ mod widgets;
 
 pub use assets::{Assets, load_fonts};
 pub use control::{Bus, Control, DeckControl};
-pub use keys::{KEYMAP, KeyAction};
+pub use keys::{CHORDS, KEYMAP, KeyAction};
 pub use view::{DjView, OpenFolder, Parts};
 
 use gpui::{Pixels, Size, px, size};

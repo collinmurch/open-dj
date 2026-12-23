@@ -114,6 +114,9 @@ impl Engine {
         self.cue.fill(Frame::default());
         self.unread = CHUNK;
 
+        for deck in &mut self.decks {
+            deck.bend(CHUNK);
+        }
         let ends = match &mut self.sync {
             Some(sync) => sync.advance(&mut self.decks, CHUNK),
             None => self.decks.each_ref().map(|deck| deck.position_after(CHUNK)),

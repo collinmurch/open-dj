@@ -69,8 +69,9 @@ pub enum DeckCommand {
     Tempo(f64),
     /// As `Tempo`, but gently.
     EaseTempo(f64),
-    /// Momentary speed offset, as a fraction of the current speed. Zero releases it.
-    Nudge(f64),
+    /// Shifts a playing track by this many seconds, by briefly bending its speed. Asked for faster
+    /// than that can go, the rest is forgotten.
+    Bend(f64),
     /// Follow the other deck's beats, or stop. Whenever one deck plays alone, it leads.
     ToggleSync,
     ToggleMonitor,

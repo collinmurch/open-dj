@@ -60,7 +60,7 @@ impl DjView {
             true => accent.blend(gpui::white().opacity(0.25)),
             false => theme::hovered(),
         };
-        let hint = keys::key_for(control).map(|key| {
+        let hint = keys::key_for(control, self.chord).map(|key| {
             key_hint(key, ink.opacity(0.5))
                 .absolute()
                 .top(px(4.0))
@@ -142,7 +142,7 @@ impl DjView {
         let groove = div().absolute().rounded_sm().bg(theme::raised());
         let fill = div().absolute().bg(fill_color);
         // The key is on the part it moves.
-        let key = keys::key_for(control).map(|key| key_hint(key, theme::background()));
+        let key = keys::key_for(control, self.chord).map(|key| key_hint(key, theme::background()));
         let handle = div()
             .absolute()
             .rounded_sm()

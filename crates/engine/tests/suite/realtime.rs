@@ -43,6 +43,7 @@ fn rendering_never_touches_the_heap() {
         EaseFader(0.5),
         EaseTrimDb(3.0),
         EaseTempo(1.05),
+        Bend(0.005),
         SeekSeconds(2.0),
         Load(third),
         TogglePlay,

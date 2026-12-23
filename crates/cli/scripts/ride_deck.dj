@@ -1,8 +1,12 @@
 # Tempo, trim, the crossfader and the track itself can be ridden too.
 library house:120 techno:126
-key 1
+press tab
+key q
+lift tab
 key down
-key 0
+press tab
+key a
+lift tab
 expect b.deck == techno
 
 # Tempo is heard, and eases back rather than lurching.
@@ -15,8 +19,7 @@ press 3
 swipe 0 -8 0.2 shift
 lift 3
 expect a.speed ~ 1.049 0.0001
-key 3
-key 3
+key shift-3
 expect a.speed > 1.02
 expect a.speed < 1.049
 wait 0.5
@@ -24,13 +27,13 @@ expect a.speed ~ 1 0.000001
 
 # Both tempos move together, and synced decks stay synced.
 press 3
-press 8
+press c
 swipe 0 40 0.2
 expect a.speed ~ 1.02 0.0001
 expect b.speed ~ 1.02 0.0001
-key w
-key o
-key i
+key 2
+key x
+click b.sync
 wait 0.5
 expect b.sync == true
 swipe 0 -40 0.2
@@ -40,22 +43,20 @@ expect b.sync == true
 expect b.bpm ~ 120 0.02
 expect phase_error ~ 0 0.0001
 lift 3
-lift 8
+lift c
 
 # Trims have nothing to trade: sideways does nothing.
 press 4
-press 7
+press v
 swipe 100 0 0.2
 expect a.trim ~ 0.5 0.001
 swipe 0 -100 0.2
 expect a.trim ~ 0.25 0.001
 expect b.trim ~ 0.25 0.001
 lift 4
-lift 7
-key 4
-key 4
-key 7
-key 7
+lift v
+key shift-4
+key shift-v
 wait 0.6
 expect a.trim ~ 0.5 0.001
 expect b.trim ~ 0.5 0.001
@@ -77,25 +78,25 @@ expect crossfader < 0.5
 wait 0.4
 expect crossfader ~ 0.5 0.001
 
-# A track is pulled like a record, plays on when the fingers lift, and lands on the beat.
-press 9
-swipe -200 0 0.5
-expect b.held == false
-wait 0.5
-expect b.sync == true
-expect phase_error ~ 0 0.0001
-lift 9
-key q
-key p
-press 2
+# Shift does not hide a number key, whichever goes down first.
+press shift-4
+swipe 0 40 0.2 shift
+lift shift-4
+expect a.trim ~ 0.525 0.001
+
+# A stopped track is pulled like a record, and stays where it is left.
+key 1
+key z
+press 5
 swipe -316 0 0.5
 expect a.position ~ 2 0.05
 swipe 158 0 0.5
 expect a.position ~ 1 0.05
 expect main.peak > 0.05
-lift 2
+lift 5
 wait 0.5
 wait 0.5
 expect a.held == false
 expect a.play == false
+expect a.position ~ 1 0.05
 expect main.peak < 0.001

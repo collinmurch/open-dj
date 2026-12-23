@@ -3,12 +3,16 @@ use engine::{Band, DeckId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyAction {
+    /// Acts as the key goes down, for what must be in time.
     Press(Control),
-    /// Bends the speed for as long as the key is down.
-    Nudge(DeckId, f64),
-    JumpBeats(DeckId, f64),
-    /// Puts a slider or a track under the trackpad for as long as the key is down.
+    /// Puts a slider under the trackpad for as long as the key is down.
     Ride(Control),
+    /// Tapped, presses the first. Held, rides the second.
+    PressOrRide(Control, Control),
+    /// Tapped, jumps by beats. Held, moves the track under the trackpad.
+    Track(DeckId),
+    /// Moves through the library with the trackpad for as long as the key is down.
+    Browse,
     Crossfade(f32),
     MoveSelection(isize),
 }
@@ -21,64 +25,102 @@ const fn ride(deck: DeckId, control: DeckControl) -> KeyAction {
     KeyAction::Ride(Control::Deck(deck, control))
 }
 
-/// Deck A under the left hand, deck B mirrored under the right.
-pub const KEYMAP: [(&str, KeyAction); 38] = {
+const fn press_or_ride(deck: DeckId, press: DeckControl, ride: DeckControl) -> KeyAction {
+    KeyAction::PressOrRide(Control::Deck(deck, press), Control::Deck(deck, ride))
+}
+
+/// All under the left hand, as the right is on the trackpad. Deck A has the top two rows and deck B
+/// the bottom two, with the sliders in the middle so that each is next to its twin.
+pub const KEYMAP: [(&str, KeyAction); 22] = {
     use DeckControl::*;
     use DeckId::*;
     use KeyAction::*;
     [
-        ("1", press(A, Load)),
-        ("q", press(A, Cue)),
-        ("w", press(A, Play)),
-        ("e", press(A, Sync)),
-        ("d", press(A, Monitor)),
-        ("a", Nudge(A, -0.04)),
-        ("s", Nudge(A, 0.04)),
-        ("z", JumpBeats(A, -4.0)),
-        ("x", JumpBeats(A, 4.0)),
-        ("2", ride(A, Waveform)),
-        ("3", ride(A, Tempo)),
-        ("4", ride(A, Trim)),
-        ("r", ride(A, Eq(Band::High))),
-        ("f", ride(A, Eq(Band::Mid))),
-        ("v", ride(A, Eq(Band::Low))),
-        ("t", ride(A, Fader)),
-        ("0", press(B, Load)),
-        ("p", press(B, Cue)),
-        ("o", press(B, Play)),
-        ("i", press(B, Sync)),
-        ("k", press(B, Monitor)),
-        ("l", Nudge(B, -0.04)),
-        (";", Nudge(B, 0.04)),
-        (".", JumpBeats(B, -4.0)),
-        ("/", JumpBeats(B, 4.0)),
-        ("9", ride(B, Waveform)),
-        ("8", ride(B, Tempo)),
-        ("7", ride(B, Trim)),
-        ("u", ride(B, Eq(Band::High))),
-        ("j", ride(B, Eq(Band::Mid))),
-        ("n", ride(B, Eq(Band::Low))),
-        ("y", ride(B, Fader)),
+        ("1", press(A, Cue)),
+        ("2", press(A, Play)),
+        ("3", press_or_ride(A, Sync, Tempo)),
+        ("4", press_or_ride(A, Monitor, Trim)),
+        ("5", Track(A)),
+        ("q", ride(A, Eq(Band::High))),
+        ("w", ride(A, Eq(Band::Mid))),
+        ("e", ride(A, Eq(Band::Low))),
+        ("r", ride(A, Fader)),
+        ("a", ride(B, Eq(Band::High))),
+        ("s", ride(B, Eq(Band::Mid))),
+        ("d", ride(B, Eq(Band::Low))),
+        ("f", ride(B, Fader)),
+        ("z", press(B, Cue)),
+        ("x", press(B, Play)),
+        ("c", press_or_ride(B, Sync, Tempo)),
+        ("v", press_or_ride(B, Monitor, Trim)),
+        ("b", Track(B)),
         ("space", Ride(Control::Crossfader)),
-        ("c", Crossfade(0.0)),
-        ("b", Crossfade(0.5)),
-        ("m", Crossfade(1.0)),
+        ("tab", Browse),
         ("up", MoveSelection(-1)),
         ("down", MoveSelection(1)),
     ]
 };
 
-pub fn action_for(key: &str) -> Option<KeyAction> {
-    let bound = KEYMAP.iter().find(|(name, _)| *name == key);
-    bound.map(|(_, action)| *action)
+/// What the second key does while the first is held.
+pub const CHORDS: [(&str, &str, KeyAction); 4] = {
+    use DeckControl::Load;
+    use DeckId::*;
+    use KeyAction::Crossfade;
+    [
+        ("tab", "q", press(A, Load)),
+        ("tab", "a", press(B, Load)),
+        ("space", "q", Crossfade(0.0)),
+        ("space", "a", Crossfade(1.0)),
+    ]
+};
+
+/// The key itself, and whether shift is held. macOS reports a shifted digit as its symbol.
+pub fn without_shift(key: &str, shift: bool) -> (&str, bool) {
+    match key {
+        "!" => ("1", true),
+        "@" => ("2", true),
+        "#" => ("3", true),
+        "$" => ("4", true),
+        "%" => ("5", true),
+        _ => (key, shift),
+    }
 }
 
-/// The key that presses or rides `control`.
-pub fn key_for(control: Control) -> Option<&'static str> {
-    key_that(KeyAction::Press(control)).or_else(|| key_that(KeyAction::Ride(control)))
+/// `key`, if holding it changes what others do.
+pub fn chord_of(key: &str) -> Option<&'static str> {
+    let chord = CHORDS.iter().find(|(held, ..)| *held == key);
+    chord.map(|(held, ..)| *held)
 }
 
-pub fn key_that(does: KeyAction) -> Option<&'static str> {
-    let bound = KEYMAP.iter().find(|(_, action)| *action == does);
-    bound.map(|(name, _)| *name)
+pub fn action_for(key: &str, chord: Option<&str>) -> Option<KeyAction> {
+    let chorded = CHORDS
+        .iter()
+        .find(|(held, second, _)| Some(*held) == chord && *second == key)
+        .map(|(.., action)| *action);
+    let alone = || KEYMAP.iter().find(|(name, _)| *name == key);
+    chorded.or_else(|| alone().map(|(_, action)| *action))
+}
+
+/// The key that works `control` just now.
+pub fn key_for(control: Control, chord: Option<&str>) -> Option<&'static str> {
+    key_that(chord, |action| match action {
+        KeyAction::Press(pressed) => pressed == control,
+        KeyAction::Ride(ridden) => ridden == control,
+        KeyAction::PressOrRide(pressed, ridden) => pressed == control || ridden == control,
+        KeyAction::Track(id) => control == Control::Deck(id, DeckControl::Waveform),
+        _ => false,
+    })
+}
+
+/// The key whose action `is` the one wanted, alone or while `chord` is held.
+pub fn key_that(chord: Option<&str>, is: impl Fn(KeyAction) -> bool) -> Option<&'static str> {
+    let alone = KEYMAP.iter().map(|(key, action)| (*key, *action));
+    let chorded = CHORDS
+        .iter()
+        .filter(|(held, ..)| Some(*held) == chord)
+        .map(|(_, key, action)| (*key, *action));
+    alone
+        .chain(chorded)
+        .find(|(_, action)| is(*action))
+        .map(|(key, _)| key)
 }
