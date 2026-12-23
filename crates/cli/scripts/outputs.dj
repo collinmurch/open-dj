@@ -1,10 +1,10 @@
 # Choosing where sound plays, as devices come and go.
 library house:124
 double row.0
-expect main.output == "System output (Speakers)"
-expect headphones.output == "No headphones"
+expect output.main == "System output (Speakers)"
+expect output.headphones == "No headphones"
 click a.monitor
-expect status == "Choose a headphone output to hear this deck in"
+expect message == "Choose a headphone output to hear this deck in"
 click a.play
 wait 1
 expect main.peak > 0.1
@@ -13,21 +13,21 @@ click output.headphones
 shot menu
 click choice.1
 wait 1
-expect headphones.output == Headset
+expect output.headphones == Headset
 expect headphones.peak > 0.1
 
 # Pulled out, the headphones stop and the room does not. Put back, they return.
 unplug Headset
 wait 3
-expect status == "The headphones were unplugged."
-expect headphones.output == "No headphones"
+expect message == "The headphones were unplugged."
+expect output.headphones == "No headphones"
 expect main.gap_ms < 5
 wait 1
 expect headphones.peak == 0
 plug Headset
 wait 3
 wait 1
-expect headphones.output == Headset
+expect output.headphones == Headset
 expect headphones.peak > 0.1
 
 # An interface with four outputs can do both. Headphones never get the room's pair.
@@ -36,28 +36,28 @@ wait 3
 click output.main
 click choice.3
 wait 1
-expect main.output == "Mixer 1/2"
-expect headphones.output == Headset
+expect output.main == "Mixer 1/2"
+expect output.headphones == Headset
 click output.headphones
 click choice.3
 wait 1
-expect headphones.output == "Mixer 3/4"
+expect output.headphones == "Mixer 3/4"
 
 # Without it, everything falls back to the system's output.
 unplug Mixer
 wait 3
-expect status == "The main output was unplugged. Playing through the system output."
-expect main.output == "System output (Speakers)"
-expect headphones.output == "No headphones"
+expect message == "The main output was unplugged. Playing through the system output."
+expect output.main == "System output (Speakers)"
+expect output.headphones == "No headphones"
 wait 1
 expect main.peak > 0.1
 
 # A menu closes on a second click, on a click elsewhere, or when another opens.
 click output.main
 click output.main
-expect menu == none
+expect choice.0 == none
 click output.main
 click output.headphones
-expect menu == headphones
+expect choice.0 == "No headphones"
 click a.cue
-expect menu == none
+expect choice.0 == none

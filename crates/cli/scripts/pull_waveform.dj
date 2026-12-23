@@ -15,7 +15,7 @@ wait 1
 expect main.peak < 0.001
 release
 expect a.held == false
-expect a.playing == false
+expect a.play == false
 expect a.position ~ 2 0.02
 grab a.waveform
 move 158 0.5
@@ -54,7 +54,7 @@ release
 wait 0.5
 expect main.gap_ms < 5
 expect phase_error ~ 0 0.0001
-expect b.synced == true
+expect b.sync == true
 expect a.position ~ 5.9 0.02
 grab a.waveform
 move -333 0.5

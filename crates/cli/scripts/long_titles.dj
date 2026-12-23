@@ -7,7 +7,7 @@ click b.play
 click b.sync
 drag a.tempo 0.6
 drag b.tempo 0.4
-expect b.playing == true
+expect b.play == true
 click b.play
 shot decks
 

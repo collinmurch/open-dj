@@ -6,8 +6,8 @@ use crate::{
 };
 use engine::DeckId;
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Stateful,
-    div, prelude::*, px,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Stateful, div,
+    prelude::*, px,
 };
 
 const ENDING_SECONDS: f64 = 30.0;
@@ -64,11 +64,6 @@ impl DjView {
         let deck = *self.snapshot.deck(id);
         let at = |control| Control::Deck(id, control);
         let accent = theme::accent(id);
-        let title: SharedString = match deck.track {
-            _ if self.is_loading_deck(id) => "Loading…".into(),
-            Some(track) => self.title_of(track),
-            None => "Drag a track here".into(),
-        };
         let named = deck.track.is_some() && !self.is_loading_deck(id);
         let heading = div()
             .flex()
@@ -81,7 +76,7 @@ impl DjView {
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(!named, |title| title.text_color(theme::muted()))
-                    .child(title),
+                    .children(self.label(at(DeckControl::Panel))),
             )
             .children(deck.bpm.map(|bpm| {
                 number(format!("{bpm:.2}"))
@@ -118,19 +113,19 @@ impl DjView {
             }))
             .child(waveform::overview(id, deck, self.loaded(id), pointed));
 
-        let mut button = |control, face, lit| {
+        let mut button = |control, face| {
             let needs_track = matches!(control, DeckControl::Cue | DeckControl::Play);
-            self.button(at(control), face, accent, lit, cx)
+            self.button(at(control), face, accent, cx)
                 .when(needs_track && deck.track.is_none(), |button| {
                     button.opacity(0.4)
                 })
         };
         let play = if deck.playing { "pause" } else { "play" };
         let buttons = div().flex().gap_2().children([
-            button(DeckControl::Load, Face::Icon("load"), false),
-            button(DeckControl::Cue, Face::Text("CUE"), false),
-            button(DeckControl::Play, Face::Icon(play), deck.playing),
-            button(DeckControl::Sync, Face::Text("SYNC"), deck.synced),
+            button(DeckControl::Load, Face::Icon("load")),
+            button(DeckControl::Cue, Face::Text("CUE")),
+            button(DeckControl::Play, Face::Icon(play)),
+            button(DeckControl::Sync, Face::Text("SYNC")),
         ]);
 
         let body = self

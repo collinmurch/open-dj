@@ -2,8 +2,8 @@
 library house:120 techno:130 dnb:165:60
 double row.1
 double row.2
-expect a.track == house
-expect b.track == techno
+expect a.deck == house
+expect b.deck == techno
 click b.sync
 wait 0.1
 expect b.bpm ~ 120 0.02
@@ -19,10 +19,10 @@ wait 0.5
 click row.0
 click a.load
 wait 1
-expect a.track == dnb
-expect a.synced == true
-expect b.synced == false
-expect b.playing == true
+expect a.deck == dnb
+expect a.sync == true
+expect b.sync == false
+expect b.play == true
 expect b.bpm ~ 120 0.02
 
 # The new track is ready at the right speed, and starts on the beat.
@@ -35,5 +35,5 @@ expect b.bpm ~ 120 0.02
 # Moving the slider of a deck that follows takes it back.
 drag a.tempo 0.5
 wait 0.2
-expect a.synced == false
+expect a.sync == false
 expect a.bpm ~ 165 0.02

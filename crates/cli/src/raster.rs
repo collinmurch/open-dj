@@ -1,5 +1,6 @@
-//! Draws GPUI scenes on the CPU, so screenshots need no GPU and match on every machine.
-//! Anything it cannot draw is an error, never a silently wrong picture.
+//! Draws GPUI scenes on the CPU, so screenshots need no GPU. Only the letters come from macOS, and a
+//! new version of it may change them slightly. Anything this cannot draw is an error, never a silently
+//! wrong picture.
 
 use anyhow::{Result, ensure};
 use gpui::{

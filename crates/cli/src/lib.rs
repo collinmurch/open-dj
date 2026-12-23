@@ -11,5 +11,5 @@ mod stage;
 
 pub use bench::bench;
 pub use fuzz::fuzz;
-pub use script::Script;
+pub use script::{Script, run_all};
 pub use session::Session;

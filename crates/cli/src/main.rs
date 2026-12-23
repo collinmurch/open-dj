@@ -1,11 +1,12 @@
-use anyhow::Context as _;
 use app::{Control, KEYMAP};
-use cli::{Script, bench, fuzz};
+use cli::{Script, bench, fuzz, run_all};
 use std::{
-    env, fs, io,
+    env, io,
     path::{Path, PathBuf},
     process::ExitCode,
 };
+
+const OUTPUT: &str = "target/dj";
 
 const USAGE: &str = "\
 dj run SCRIPT...     run scripts, saving what they saw and heard in target/dj
@@ -30,9 +31,9 @@ fn main() -> ExitCode {
 
 fn command(words: &[&str]) -> anyhow::Result<()> {
     match words {
-        ["run", scripts @ ..] => run(scripts, None),
-        ["check", scripts @ ..] => run(scripts, Some(false)),
-        ["bless", scripts @ ..] => run(scripts, Some(true)),
+        ["run", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), None),
+        ["check", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Some(false)),
+        ["bless", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Some(true)),
         ["repl"] => repl(),
         ["fuzz", seed, steps] => {
             let output = output(&format!("fuzz-{seed}"));
@@ -57,19 +58,7 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
 }
 
 fn output(name: &str) -> PathBuf {
-    Path::new("target/dj").join(name)
-}
-
-fn run(scripts: &[&str], golden: Option<bool>) -> anyhow::Result<()> {
-    for path in scripts.iter().map(Path::new) {
-        let name = path.file_stem().unwrap_or_default().to_string_lossy();
-        let source =
-            fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let golden = golden.map(|bless| (path.with_extension("golden"), bless));
-        Script::new(output(&name), golden)?.run(&path.to_string_lossy(), &source)?;
-        println!("ok {name}");
-    }
-    Ok(())
+    Path::new(OUTPUT).join(name)
 }
 
 fn repl() -> anyhow::Result<()> {

@@ -9,8 +9,8 @@ click a.play
 drag a.overview 0.4
 wait 1
 double row.4
-expect a.track == "Glass Harbour"
-expect b.track == "Night Bus"
+expect a.deck == "Glass Harbour"
+expect b.deck == "Night Bus"
 drag b.overview 0.12
 click b.monitor
 click b.sync

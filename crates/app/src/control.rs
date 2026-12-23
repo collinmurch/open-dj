@@ -105,6 +105,20 @@ impl Control {
             ])
     }
 
+    /// Whether a button that switches something is lit. `None` for every other control.
+    pub fn is_on(self, state: &Snapshot) -> Option<bool> {
+        let Self::Deck(id, control) = self else {
+            return None;
+        };
+        let deck = state.deck(id);
+        match control {
+            DeckControl::Play => Some(deck.playing),
+            DeckControl::Sync => Some(deck.synced),
+            DeckControl::Monitor => Some(deck.monitor),
+            _ => None,
+        }
+    }
+
     /// Where a slider sits, from 0 (left or bottom) to 1. `None` for controls that are pressed.
     pub fn fraction(self, state: &Snapshot) -> Option<f32> {
         let Self::Deck(id, control) = self else {

@@ -1,7 +1,7 @@
 //! What a script can observe, by name.
 
 use anyhow::{Context as _, bail};
-use app::{Bus, Control, DjView};
+use app::{Control, DjView};
 use engine::{DeckId, Frame};
 use std::{collections::BTreeMap, fmt};
 
@@ -77,16 +77,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     };
     for (id, name) in DeckId::ALL.into_iter().zip(["a", "b"]) {
         let deck = state.deck(id);
-        let title = view
-            .entries()
-            .iter()
-            .find(|entry| Some(entry.id) == deck.track)
-            .map(|entry| entry.title.as_str());
-        add(format!("{name}.track"), title.into());
-        add(format!("{name}.playing"), deck.playing.into());
-        add(format!("{name}.synced"), deck.synced.into());
         add(format!("{name}.held"), deck.held.into());
-        add(format!("{name}.monitored"), deck.monitor.into());
         add(format!("{name}.position"), deck.position.into());
         add(format!("{name}.duration"), deck.duration.into());
         add(format!("{name}.cue_point"), deck.cue.into());
@@ -94,32 +85,23 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         add(format!("{name}.bpm"), deck.bpm.into());
         add(format!("{name}.speed"), deck.tempo.into());
     }
-    for control in Control::all() {
-        if let Some(fraction) = control.fraction(state) {
-            add(control.to_string(), f64::from(fraction).into());
-        }
+    for control in view.controls() {
+        let fraction = control.fraction(state).map(f64::from);
+        let shown = match (control.is_on(state), fraction) {
+            (Some(on), _) => on.into(),
+            (_, Some(fraction)) => fraction.into(),
+            _ => view.label(control).as_deref().into(),
+        };
+        add(control.to_string(), shown);
     }
     add("phase_error".into(), state.phase_error().into());
-    add("library.rows".into(), (view.entries().len() as f64).into());
-    let selected = view.entries().get(view.selected());
-    let selected = selected.map(|entry| entry.title.as_str());
-    add("library.selected".into(), selected.into());
-    add("loading".into(), view.is_loading().into());
-    add("status".into(), view.status().into());
-    for (bus, name) in [(Bus::Main, "main"), (Bus::Headphones, "headphones")] {
-        let output = view.output_name(bus);
-        add(format!("{name}.output"), output.as_ref().into());
-    }
+    let selected = view.selected().map(|entry| entry.title.as_str());
+    add("selected".into(), selected.into());
+    add("message".into(), view.message().as_ref().into());
     add("main.peak".into(), peak(heard.main).into());
     add("main.gap_ms".into(), gap(heard).into());
     add("headphones.peak".into(), peak(heard.headphones).into());
     add("heard.offset_ms".into(), offset(heard).into());
-    let menu = view.menu().map(|bus| match bus {
-        Bus::Main => "main",
-        Bus::Headphones => "headphones",
-    });
-    add("menu".into(), menu.into());
-    add("library.unread".into(), (view.unread() as f64).into());
     add("redrawing".into(), is_redrawing.into());
     facts
 }
@@ -178,11 +160,13 @@ pub fn check(facts: &Facts, expectation: &str) -> anyhow::Result<()> {
     let mut words = expectation.splitn(3, ' ');
     let (Some(name), Some(operator), Some(rest)) = (words.next(), words.next(), words.next())
     else {
-        bail!("expectations look like: a.playing == true");
+        bail!("expectations look like: a.play == true");
     };
-    let actual = facts
-        .get(name)
-        .with_context(|| format!("no fact named {name:?}; `state` lists them"))?;
+    let actual = match facts.get(name) {
+        Some(fact) => fact,
+        None if name.parse::<Control>().is_ok() => &Fact::None,
+        None => bail!("no fact named {name:?}; `state` lists them"),
+    };
     let number = |fact: &Fact| match fact {
         Fact::Number(value) => Ok(*value),
         other => bail!("{name} is {other}, not a number"),

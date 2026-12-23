@@ -12,13 +12,14 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Size,
     WindowHandle, point, px, size,
 };
-use gpui_renderer_wgpu::CosmicTextSystem;
+use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
 use library::Library;
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -93,9 +94,16 @@ impl Session {
             fs::remove_dir_all(&folder)?;
         }
         fs::create_dir_all(&folder)?;
-        for fixture in fixtures {
-            fixture.write(&folder)?;
-        }
+        thread::scope(|scope| {
+            let folder = &folder;
+            let writers = fixtures
+                .iter()
+                .map(|fixture| scope.spawn(move || fixture.write(folder)))
+                .collect::<Vec<_>>();
+            writers
+                .into_iter()
+                .try_for_each(|writer| writer.join().expect("a writer panicked"))
+        })?;
         self.open_folder(&folder)
     }
 
@@ -342,7 +350,7 @@ fn start(
     output: &Path,
     stage: Arc<Stage>,
 ) -> anyhow::Result<(HeadlessAppContext, WindowHandle<DjView>, Renderer)> {
-    let text = Arc::new(CosmicTextSystem::new_without_system_fonts("IBM Plex Sans"));
+    let text = Arc::new(AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(Assets), || {
         Ok(Some(Box::new(SoftwareRenderer::default())))
     });

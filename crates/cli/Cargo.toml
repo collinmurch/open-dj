@@ -19,7 +19,7 @@ app.workspace = true
 engine.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
-gpui_renderer_wgpu.workspace = true
+gpui_platform_apple.workspace = true
 host.workspace = true
 hound.workspace = true
 image.workspace = true
