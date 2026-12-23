@@ -61,37 +61,44 @@ A mix can be written down, performed by the app, and followed on screen as it ha
 Perform Mix, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
 
 ```
-# Bring the next song in without its bass.
-load somebody "Somebody That I Used To Know"
-load future "Future Avenue"
-somebody.play on
-future.sync on
-future.low off
-future.fader off
-wait until somebody 3:28.4
-future.position 4:05.8
-future.play on
-future.fader rest over 4 bars
-wait 8 bars
+# The next song will come in without its bass.
+prepare future "Future Avenue" on deck b
+  sync on
+  low to off
+  cue at 4:05.8
+
+# On the last chorus, bring it in.
+at somebody 3:28.4
+  future.play on
+  future.fader to full over 4 bars
 
 # Trade the bass.
-somebody.low off over 1 bar
-future.low rest over 1 bar
+after 8 bars
+  somebody.low to off over 1 bar
+  future.low to flat over 1 bar
 ```
 
-A track is called by the name it is loaded under, on whichever deck is free. Lines happen at once and
-together; only `wait` takes time. A place in a track means the beat nearest it. A song needs only
-part of its title, and controls stay where the last song left them, as on a real mixer. Changing a song's
-tempo does not change its key. Take hold of a control at any time: the mix leaves that one to you and
-goes on with the rest.
+`prepare` puts a song on a deck, with every slider at rest, and gives it a name; what is indented
+under it is about that song. Only `at` and `after` take time: `at` waits for a place in a song, as the
+deck's clock shows it, and `after` counts on from there. Everything else happens at once, and what
+moves `over` a few bars does not hold up the lines below it. `every 2 bars, 8 times` repeats what is
+indented under it. Beside each of these moments the app shows when in the mix it comes, and counts
+down to the next.
 
-Click any line to go on from there, forwards or back. It sounds as it would have if the mix had been
-played that far, because it has been: the engine goes through it again from the top, silently, in about
-a tenth of a second. Songs that have not been read yet take a second or two more.
+A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
+tempo does not change its key. A mix that could not go as written, such as one that waits for a song
+that is not playing, says which line is wrong before it starts.
+
+Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. Click a
+line to go on from five seconds before it, forwards or back. It sounds as it would have if the mix had
+been played that far, because it has been: the engine goes through it again from the top, silently, in
+about a tenth of a second. Songs that have not been read yet take a second or two more.
+Your headphones go on hearing the decks you chose.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
-[mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work on a mix by ear and by
-numbers, `make mix` performs one in seconds, and can compare it with a recording.
+[mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work
+on a mix by ear and by numbers, `make mix` performs one in seconds, and can compare it with a
+recording.
 
 ## Working on it
 

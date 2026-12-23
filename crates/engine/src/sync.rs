@@ -42,7 +42,8 @@ impl Sync {
         self.moved = deck;
     }
 
-    /// A loop on `deck` went back by this many beats, or a roll forward if negative, which is not a change of place in the music.
+    /// A loop on `deck` went back by this many beats, or a roll forward if negative, which is not a
+    /// change of place in the music.
     pub fn went_round(&mut self, deck: DeckId, beats: f64) {
         if let Some(lock) = &mut self.lock {
             lock.lead += match deck == self.follower {

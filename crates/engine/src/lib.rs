@@ -21,7 +21,7 @@ mod track;
 pub use command::{Band, Command, CueAction, DeckCommand, DeckId, Moment, Pace, Step};
 pub use dsp::db_to_gain;
 pub use mixer::{Engine, Output};
-pub use snapshot::{DeckSnapshot, Snapshot};
+pub use snapshot::{DeckSnapshot, LoopSnapshot, Snapshot};
 pub use track::{BeatGrid, Track, TrackId, interpolate};
 
 pub type Frame = [f32; 2];
@@ -36,4 +36,6 @@ pub mod range {
     /// In semitones.
     pub const KEY: RangeInclusive<f64> = -12.0..=12.0;
     pub const TEMPO: RangeInclusive<f64> = 0.5..=2.0;
+    /// In beats.
+    pub const LOOP: RangeInclusive<f64> = 0.03125..=64.0;
 }

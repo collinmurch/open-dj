@@ -35,7 +35,7 @@ fn rendering_never_touches_the_heap() {
     let [first, second, third, fourth] = tracks.clone();
     let (mut main, mut cue) = ([Frame::default(); 512], [Frame::default(); 512]);
 
-    let next = Engine::rehearse(48_000.0, [true; 2], &[], 0).unwrap();
+    let next = Engine::rehearse(48_000.0, &[], 0, 0.0).unwrap();
     let next = Command::Become(Box::new(next));
 
     let before = HEAP_CALLS.get();

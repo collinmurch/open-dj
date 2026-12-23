@@ -1,5 +1,5 @@
 use app::{CHORDS, Control, KEYMAP, Parser};
-use cli::{Script, bench, compare, fuzz, run_all};
+use cli::{Script, Session, bench, compare, fuzz, run_all};
 use std::{
     env, io,
     path::{Path, PathBuf},
@@ -43,15 +43,15 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             fuzz(output, seed.parse()?, steps.parse()?)
         }
         ["mix", mix, folder, recording @ ..] => {
-            let mut script = Script::new(output("mix"), None)?;
-            script.line(&format!("folder {folder}"))?;
-            script.line(&format!("perform {mix}"))?;
-            script.session_mut().finish_performing(true)?;
-            script.session().save_recordings()?;
+            let mut session = Session::new(output("mix"))?;
+            session.open_folder(folder.as_ref())?;
+            session.open_mix(mix.as_ref())?;
+            session.finish_performing(true)?;
+            session.save_recordings()?;
             match recording {
                 [] => Ok(()),
                 [recording, start] => {
-                    let ours = script.session().output().join("main.wav");
+                    let ours = session.output().join("main.wav");
                     print!("{}", compare(&ours, recording.as_ref(), start.parse()?)?);
                     Ok(())
                 }

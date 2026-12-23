@@ -1,6 +1,6 @@
 use crate::theme;
 use analysis::{Analyzed, Waveform};
-use engine::{DeckId, DeckSnapshot, db_to_gain};
+use engine::{DeckId, DeckSnapshot, LoopSnapshot, db_to_gain};
 use gpui::{
     Bounds, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size, white,
 };
@@ -22,11 +22,13 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> im
             };
             let span = visible_seconds(&deck);
             let start = deck.position - span / 2.0;
-            paint_bands(&waveform, id, deck.eq_db, start, span, bounds, window);
-
             let x = |seconds: f64| {
                 bounds.origin.x + bounds.size.width * ((seconds - start) / span) as f32
             };
+            paint_bands(&waveform, id, deck.eq_db, start, span, bounds, window);
+            if let Some(looping) = deck.looping {
+                paint_loop(looping, x, id, bounds, window);
+            }
             if let Some(grid) = &track.grid {
                 let frame = |seconds: f64| seconds * track.sample_rate;
                 let beats = grid.beats();
@@ -76,6 +78,9 @@ pub fn overview(
             let x = |seconds: f64| {
                 bounds.origin.x + bounds.size.width * (seconds / deck.duration) as f32
             };
+            if let Some(looping) = deck.looping {
+                paint_loop(looping, x, id, bounds, window);
+            }
             paint_cue(x(deck.cue), id, bounds, window);
             if let Some(pointed) = pointed {
                 let color = white().opacity(0.6);
@@ -85,6 +90,22 @@ pub fn overview(
         },
     )
     .size_full()
+}
+
+/// Shades what is repeating, however little it is.
+fn paint_loop(
+    looping: LoopSnapshot,
+    x: impl Fn(f64) -> Pixels,
+    id: DeckId,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    let (left, right) = (x(looping.start), x(looping.end));
+    let mut stretch = bounds;
+    stretch.origin.x = left;
+    stretch.size.width = (right - left).max(px(2.0));
+    let color = theme::accent(id).opacity(0.35);
+    window.paint_quad(fill(stretch.intersect(&bounds), color));
 }
 
 /// A flag, edged in black to stand out from a waveform of its own colour.

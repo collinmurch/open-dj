@@ -1,7 +1,7 @@
 # An echo carries a song out after its fader closes. A roll and another key leave it in its place.
 library house:120:60 techno:126:60
-load a house
-load b techno
+prepare h house on deck a
+prepare t techno on deck b
 key 2
 wait 2
 
@@ -34,7 +34,7 @@ swipe 0 60 0.2
 lift m
 expect b.key > 0.5
 shot higher
-b.key +5
+t.key to +5
 expect b.key ~ 0.7083 0.0001
 wait 2
 expect phase_error ~ 0 0.0001
@@ -53,7 +53,7 @@ key 7
 expect a.key == 0.5
 
 # With shift, the loop key rolls while it is held.
-a.position 0:10.25
+h.jump to 0:10.25
 wait 1
 press shift-6
 expect a.loop == 0.5
@@ -66,19 +66,19 @@ expect a.position ~ 13.3 0.2
 expect phase_error ~ 0 0.0001
 
 # As in a mix. It returns in time, wherever it is let go.
-b.roll 1/4
-wait 7/8 beat
-b.roll off
-wait 1 beat
+t.roll 1/4 beat
+after 7/8 beat
+t.roll off
+after 1 beat
 expect phase_error ~ 0 0.0001
 press h
 swipe 0 60 0.2
 lift h
 expect b.echo > 0.1
-b.echo 80% over 1 bar
-wait 1 bar
+t.echo to 80% over 1 bar
+after 1 bar
 expect b.echo ~ 0.8 0.001
-b.echo rest
+t.echo to off
 expect b.echo == 0
 
 # The mouse moves them too, and a double click returns them.

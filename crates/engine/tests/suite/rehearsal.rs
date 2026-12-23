@@ -52,7 +52,7 @@ fn played(steps: &[Step], count: usize) -> Rig {
 }
 
 fn rehearsed(steps: &[Step], count: usize) -> Rig {
-    let engine = Engine::rehearse(RATE, [false; 2], steps, count).expect("it gets there");
+    let engine = Engine::rehearse(RATE, steps, count, 0.0).expect("it gets there");
     Rig { engine, rate: RATE }
 }
 
@@ -85,6 +85,23 @@ fn a_rehearsed_mix_goes_on_as_if_it_had_been_played() {
 }
 
 #[test]
+fn a_rehearsal_can_stop_a_little_before() {
+    let steps = mix();
+    for count in [18, 20, 23] {
+        let mut early = Engine::rehearse(RATE, &steps, count, 5.0)
+            .map(|engine| Rig { engine, rate: RATE })
+            .unwrap();
+        assert!(early.engine.snapshot().performed < count as u64);
+        early.run(5.0 + 64.0 / RATE);
+        let mut there = rehearsed(&steps, count);
+        there.run(64.0 / RATE);
+        assert_eq!(place(&early), place(&there), "{count}");
+    }
+    let start = Engine::rehearse(RATE, &steps, 6, 5.0).unwrap();
+    assert_eq!(start.snapshot().decks[0].position, 0.0);
+}
+
+#[test]
 fn songs_that_are_over_need_no_sound() {
     let mut steps = mix();
     let whole = rehearsed(&steps, 23);
@@ -105,14 +122,15 @@ fn what_never_comes_is_not_waited_for() {
         Step::Wait(Reaches(A, 5.0)),
         Step::Deck(A, Play(true)),
     ];
-    assert!(Engine::rehearse(RATE, [false; 2], &steps, 3).is_none());
+    assert!(Engine::rehearse(RATE, &steps, 3, 0.0).is_none());
 }
 
 #[test]
 fn one_engine_takes_over_from_another_without_a_click() {
     let steps = mix();
     let mut rig = played(&steps, 7);
-    rig.run(1.0);
+    // Not a whole number of chunks.
+    rig.run(1.0 + 10.0 / RATE);
     let commands = rig.engine.snapshot().commands;
     let next = rehearsed(&steps, 9);
     let place = next.engine.snapshot().decks[0].position;
@@ -130,6 +148,22 @@ fn one_engine_takes_over_from_another_without_a_click() {
     assert_eq!(now.commands, commands + 1);
     assert!(rig.engine.take_left().is_some());
     assert!(rig.engine.take_left().is_none());
+}
+
+#[test]
+fn going_elsewhere_in_a_mix_leaves_the_headphones_alone() {
+    let steps = mix();
+    let mut rig = played(&steps, 7);
+    let next = rehearsed(&steps, 9);
+    let commands = [
+        Command::Deck(A, Monitor(true)),
+        Command::Become(Box::new(next.engine)),
+    ];
+    let (main, cue) = (&mut [][..], &mut [][..]);
+    rig.engine.render(commands, Output { main, cue });
+    let monitors = rig.engine.snapshot().decks.map(|deck| deck.monitor);
+    assert_eq!(monitors, [true, false]);
+    assert!(peak(&rig.run(0.5).1) > 0.1);
 }
 
 #[test]
@@ -155,4 +189,19 @@ fn an_echo_from_long_before_is_still_there() {
     let apart = one.iter().zip(&other);
     let apart = apart.map(|(one, other)| (one[0] - other[0]).abs());
     assert!(apart.fold(0.0, f32::max) < 2e-3);
+}
+
+#[test]
+fn a_rehearsal_tells_when_everything_happens() {
+    let steps = mix();
+    let times = Engine::times(RATE, &steps);
+    assert_eq!(times.len(), steps.len());
+    // Beats last half a second here.
+    for (index, expected) in [(0, 0.0), (5, 2.5), (8, 4.5), (13, 9.5), (23, 21.0)] {
+        assert!((times[index] - expected).abs() < 0.01, "{index}: {times:?}");
+    }
+    let endless = [Step::Deck(A, Play(false)), Step::Wait(Reaches(A, 5.0))];
+    let song = track(RATE, 10.0, steady(120.0, 0.0, 10.0), tone);
+    let endless = [&[Step::Deck(A, Load(song))][..], &endless].concat();
+    assert_eq!(Engine::times(RATE, &endless), [0.0, 0.0]);
 }

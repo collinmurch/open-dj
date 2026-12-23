@@ -116,7 +116,7 @@ pub struct DjView {
     pub(crate) remote: Remote,
     pub(crate) snapshot: Snapshot,
     /// Used only on background threads.
-    pub(crate) library: Arc<Mutex<Library>>,
+    library: Arc<Mutex<Library>>,
     pub(crate) entries: Vec<Entry>,
     pub(crate) selected: usize,
     /// How many tracks are still to be read.
@@ -186,6 +186,7 @@ impl DjView {
                 let choice = self.outputs.choices(self.menu?).into_iter().nth(index);
                 choice.map(|choice| choice.label)
             }
+            Control::Line(number) => self.time_beside(number.checked_sub(1)?),
             Control::Row(index) => {
                 let entry = self.entries.get(index);
                 entry.map(|entry| entry.title.clone().into())
@@ -218,7 +219,7 @@ impl DjView {
     pub fn is_closed(&self, control: Control) -> bool {
         let panels = self.panels();
         match control {
-            Control::StopMix => self.performance.is_none(),
+            Control::StopMix => !self.is_showing_mix(),
             Control::Line(_) => !panels.library_open || !self.is_showing_mix(),
             Control::Row(_) | Control::Deck(_, DeckControl::Load) => {
                 !panels.library_open || self.is_showing_mix()

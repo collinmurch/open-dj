@@ -3,11 +3,13 @@ use crate::{
     score::Score, sync::Sync,
 };
 use alloc::{boxed::Box, sync::Arc};
-use core::f32::consts::FRAC_PI_2;
+use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
 pub const CHUNK: usize = 64;
 /// How long going over to another engine takes: too short to notice, and too long to click.
 const CHANGE_SECONDS: f64 = 0.02;
+/// How many beats before its end a loop may as well have ended. Counting them is not exact.
+const NEARLY_ROUND: f64 = 0.02;
 /// The length of a beat while no track has any.
 const USUAL_BEAT: f64 = 0.5;
 
@@ -89,7 +91,8 @@ impl Engine {
 
     /// Holding these keeps the engine from being the one to free them.
     pub fn tracks(&self) -> impl Iterator<Item = &Arc<Track>> {
-        self.decks.iter().filter_map(|deck| deck.track.as_ref())
+        let on_decks = self.decks.iter().filter_map(|deck| deck.track.as_ref());
+        on_decks.chain(self.score.tracks())
     }
 
     pub(crate) fn is_echoing(&self) -> bool {
@@ -102,6 +105,11 @@ impl Engine {
         }
         (other.frames, other.commands) = (self.frames, self.commands);
         core::mem::swap(self, &mut *other);
+        // What has been mixed is heard to its end.
+        (self.main, self.cue, self.unread) = (other.main, other.cue, other.unread);
+        for (deck, before) in self.decks.iter_mut().zip(&other.decks) {
+            deck.keep_monitor(before);
+        }
         // One that was still fading out goes with the one it made way for.
         self.leaving = Some((other, 1.0));
     }
@@ -120,6 +128,7 @@ impl Engine {
             frames: self.frames,
             commands: self.commands,
             performed: self.score.performed,
+            waited: self.score.seconds,
             to_perform: self.score.len(),
         }
     }
@@ -134,15 +143,25 @@ impl Engine {
             Command::Later(step) => self.score.add(step),
             Command::Become(other) => self.become_other(other),
             Command::DropScore => {
-                if self.score.len() > 0 {
-                    self.crossfader.set(self.crossfader.value);
-                    for deck in &mut self.decks {
-                        deck.settle();
-                    }
-                }
                 self.score.clear();
             }
+            Command::Settle => {
+                self.crossfader.set(self.crossfader.value);
+                for deck in &mut self.decks {
+                    deck.settle();
+                }
+            }
+            Command::Deck(id, DeckCommand::Roll(None)) => {
+                let beats = self.decks[id as usize].end_roll();
+                if let Some(sync) = &mut self.sync {
+                    sync.went_round(id, -beats);
+                }
+            }
             Command::Deck(id, command) => {
+                // Let go just as it comes round, a loop has come round.
+                if let DeckCommand::Loop(None) = command {
+                    self.go_round(id, NEARLY_ROUND);
+                }
                 match command {
                     DeckCommand::ToggleSync => {
                         let following = self.sync.as_ref().map(Sync::follower) == Some(id);
@@ -169,6 +188,7 @@ impl Engine {
                     | DeckCommand::ReleaseCue
                     | DeckCommand::SeekSeconds(_)
                     | DeckCommand::SeekBeat(_)
+                    | DeckCommand::CueBeat(_)
                     | DeckCommand::Loop(None)
                     | DeckCommand::Grab
                     | DeckCommand::Release
@@ -179,21 +199,14 @@ impl Engine {
                     }
                     _ => {}
                 }
-                if let DeckCommand::Roll(None) = command {
-                    let beats = self.decks[id as usize].end_roll();
-                    if let Some(sync) = &mut self.sync {
-                        sync.went_round(id, -beats);
-                    }
-                    return;
-                }
                 let beat = self.beat();
                 self.decks[id as usize].apply(command, beat);
             }
         }
     }
 
-    fn go_round(&mut self, id: DeckId) {
-        let beats = self.decks[id as usize].go_round();
+    fn go_round(&mut self, id: DeckId, early: f64) {
+        let beats = self.decks[id as usize].go_round(early);
         if let Some(sync) = self.sync.as_mut().filter(|_| beats > 0.0) {
             sync.went_round(id, beats);
         }
@@ -290,8 +303,11 @@ impl Engine {
 
         self.crossfader
             .advance(CHUNK as f64 / self.sample_rate, 0.0..=1.0);
-        let angle = self.crossfader.value * FRAC_PI_2;
-        let crossfade = [libm::cosf(angle), libm::sinf(angle)];
+        // In the middle both decks are as loud as they get, so that cutting one in leaves the other
+        // alone. Two at once are twice as strong, which leaves this much for each.
+        let toward_b = self.crossfader.value * 2.0 - 1.0;
+        let crossfade =
+            [toward_b, -toward_b].map(|away| libm::cosf(away.max(0.0) * FRAC_PI_2) * FRAC_1_SQRT_2);
         let beat = self.beat();
         for ((deck, end), gain) in self.decks.iter_mut().zip(ends).zip(crossfade) {
             if heard {
@@ -301,7 +317,7 @@ impl Engine {
             }
         }
         for id in DeckId::ALL {
-            self.go_round(id);
+            self.go_round(id, 0.0);
         }
         let seconds = CHUNK as f64 / self.sample_rate;
         self.score.advance(seconds, self.beat());

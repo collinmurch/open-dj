@@ -55,7 +55,7 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
 
     let steps = long_mix(&analyzed.track);
     let start = Instant::now();
-    Engine::rehearse(48_000.0, [false; 2], &steps, steps.len()).context("it never ends")?;
+    Engine::rehearse(48_000.0, &steps, steps.len(), 0.0).context("it never ends")?;
     report("go to the end of a 13 minute mix", start.elapsed());
 
     for line in ["click row.0", "click a.load", "click row.1", "click b.load"] {

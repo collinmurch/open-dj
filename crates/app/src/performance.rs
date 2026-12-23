@@ -3,8 +3,9 @@
 use crate::{
     Control, DjView,
     mix::{Act, Line, Mix},
+    rehearsal::Rehearsal,
     theme,
-    widgets::panel,
+    widgets::{number, panel},
 };
 use analysis::Analyzed;
 use anyhow::Context as _;
@@ -15,7 +16,7 @@ use gpui::{
 };
 use library::Entry;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, VecDeque},
     fs,
     ops::Range,
     path::PathBuf,
@@ -25,8 +26,6 @@ use std::{
 
 /// The engine holds a thousand steps, and a mix may be longer.
 const AHEAD: usize = 256;
-/// How many tracks to read at the same time. Each takes a lot of memory.
-const TRACKS_AT_ONCE: usize = 4;
 /// How often to see to a performance while the window is not being drawn.
 const TICK: Duration = Duration::from_millis(100);
 /// Long enough to notice what an instant change was.
@@ -50,11 +49,17 @@ pub(crate) struct Performance {
     is_ready: bool,
     reading: Option<Task<()>>,
     read: Option<Analyzed>,
-    /// A track the engine has been given, but has not put on its deck.
-    waiting: Option<(usize, Analyzed)>,
+    /// Tracks the engine has been given, but has not put on their decks.
+    waiting: VecDeque<Analyzed>,
     /// The line asked for, while the way there is being found.
     going: Option<(usize, Task<()>)>,
     shown: Vec<(Control, Instant)>,
+    /// Finds `times`, which takes reading every track.
+    timing: Option<Task<()>>,
+    /// How many seconds into the mix each of `lines` is performed, once that is known.
+    times: Vec<f64>,
+    /// For each row that waits for a moment, which of `lines` do, as it may be repeated.
+    moments: HashMap<usize, Vec<usize>>,
     scroll: UniformListScrollHandle,
     /// The line that was happening when last drawn.
     row_drawn: Option<usize>,
@@ -69,6 +74,16 @@ impl Performance {
         let going = self.going.as_ref().map(|(line, _)| *line);
         let line = self.lines.get(going.unwrap_or(self.performed))?;
         Some(line.row)
+    }
+
+    /// How long until the next moment, when the last was so many seconds ago.
+    fn remaining(&self, waited: f64) -> Option<f64> {
+        let done = &self.lines[..self.performed];
+        let last = done.iter().rposition(|line| line.waits());
+        let last = last.map_or(0.0, |last| {
+            self.times.get(last).copied().unwrap_or_default()
+        });
+        Some(self.times.get(self.performed)? - last - waited)
     }
 }
 
@@ -122,8 +137,18 @@ impl DjView {
         lines: Vec<Line>,
         cx: &mut Context<Self>,
     ) {
+        self.stop_performing(cx);
         self.status = None;
         self.send(Command::DropScore, cx);
+        let mut moments = HashMap::<_, Vec<_>>::new();
+        let mut before = None;
+        for (index, line) in lines.iter().enumerate() {
+            // Going back up the text, it is only what is left of a round.
+            if line.waits() && before < Some(line.row) {
+                moments.entry(line.row).or_default().push(index);
+            }
+            before = Some(line.row);
+        }
         let ticking = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -143,9 +168,12 @@ impl DjView {
             is_ready: false,
             reading: None,
             read: None,
-            waiting: None,
+            waiting: VecDeque::new(),
             going: None,
             shown: Vec::new(),
+            timing: None,
+            times: Vec::new(),
+            moments,
             scroll: UniformListScrollHandle::new(),
             row_drawn: None,
             is_elsewhere: false,
@@ -158,8 +186,13 @@ impl DjView {
     /// Puts the mix away. The music goes on.
     pub fn stop_performing(&mut self, cx: &mut Context<Self>) {
         if self.performance.take().is_some() {
-            self.send(Command::DropScore, cx);
+            self.drop_score(cx);
         }
+    }
+
+    fn drop_score(&mut self, cx: &mut Context<Self>) {
+        self.send(Command::DropScore, cx);
+        self.send(Command::Settle, cx);
     }
 
     pub fn is_performing(&self) -> bool {
@@ -199,7 +232,7 @@ impl DjView {
             Ok(true) => cx.notify(),
             Ok(false) => self.performance = Some(performance),
             Err(error) => {
-                self.send(Command::DropScore, cx);
+                self.drop_score(cx);
                 self.report(error, cx);
             }
         }
@@ -219,6 +252,10 @@ impl DjView {
         if performance.is_ready {
             self.show_performed(performance, cx);
         }
+        // The first track to play comes first.
+        if performance.text.is_some() && performance.performed > 0 && performance.timing.is_none() {
+            performance.timing = Some(self.find_times(performance, cx));
+        }
         while performance.is_ready && performance.sent - performance.performed < AHEAD {
             let Some(line) = performance.lines.get(performance.sent) else {
                 break;
@@ -226,14 +263,14 @@ impl DjView {
             let step = match &line.act {
                 Act::Step(step) => step.clone(),
                 // One track ahead is enough to be in time, and each takes a lot of memory.
-                Act::Load(..) if performance.waiting.is_some() => break,
+                Act::Load(..) if !performance.waiting.is_empty() => break,
                 Act::Load(deck, _) => {
                     let Some(read) = performance.read.take() else {
                         self.read_next(performance, cx);
                         break;
                     };
                     let track = read.track.clone();
-                    performance.waiting = Some((performance.sent, read));
+                    performance.waiting.push_back(read);
                     Step::Deck(*deck, DeckCommand::Load(track))
                 }
             };
@@ -258,12 +295,8 @@ impl DjView {
         let before = performance.performed;
         performance.performed = (snapshot.performed as usize).min(performance.sent);
         for index in before..performance.performed {
-            if let Some((_, read)) = performance
-                .waiting
-                .take_if(|(waiting, _)| *waiting == index)
-                && let Act::Load(deck, _) = performance.lines[index].act
-            {
-                self.loaded[deck as usize] = Some(read);
+            if let Act::Load(deck, _) = performance.lines[index].act {
+                self.loaded[deck as usize] = performance.waiting.pop_front();
             }
             if let Some((control, pace)) = performance.lines[index].shows {
                 let lasts = match pace {
@@ -279,9 +312,8 @@ impl DjView {
         performance.shown.retain(|(_, until)| *until > now);
         if performance.performed > before {
             if !performance.is_elsewhere
-                && let Some(line) = performance.lines.get(performance.performed)
+                && let Some(row) = performance.row_now()
             {
-                let row = line.row;
                 performance
                     .scroll
                     .scroll_to_item(row, ScrollStrategy::Center);
@@ -290,120 +322,42 @@ impl DjView {
         }
     }
 
-    /// Goes on from a line of the text, or from the next that does anything. What is playing goes on
-    /// until that is ready.
+    /// Goes on from a little before a line of the text, or before the next that does anything. What is
+    /// playing goes on until that is ready.
     pub(crate) fn go_to_line(&mut self, number: usize, cx: &mut Context<Self>) {
         let Some(performance) = &self.performance else {
             return;
         };
-        let Some(tracks) = performance.tracks.clone() else {
+        let Some(entries) = performance.tracks.clone() else {
             return;
         };
         let lines = &performance.lines;
         let Some(target) = lines.iter().position(|line| line.row + 1 >= number) else {
             return;
         };
-        let is_load = |line: &&Line| matches!(line.act, Act::Load(..));
-        let loads = lines[..target].iter().filter(is_load).count();
-        // As far as the engine would have been given, which is one track ahead.
-        let mut later = (target..lines.len()).filter(|index| is_load(&&lines[*index]));
-        let end = later.nth(1).unwrap_or(lines.len());
-        let lines = lines[..end].to_vec();
-        let given = lines.iter().filter(is_load).count();
-
-        // Of the others, only an outline is needed.
-        let mut heard = [None; 2];
-        for (line, entry) in lines.iter().filter(is_load).zip(&tracks[..loads]) {
-            if let Act::Load(deck, _) = line.act {
-                heard[deck as usize] = Some(entry.id);
-            }
-        }
-        let heard = heard.into_iter().flatten();
-        let heard = heard.chain(tracks[loads..given].iter().map(|entry| entry.id));
-        let heard = heard.collect::<HashSet<_>>();
-
-        let waiting = performance.waiting.as_ref().map(|(_, read)| read);
+        // The engine is given one track ahead.
+        let is_load = |index: &usize| matches!(lines[*index].act, Act::Load(..));
+        let most = lines.len().min(target + AHEAD);
+        let end = (target..most).filter(is_load).nth(1);
         let at_hand = self.loaded.iter().flatten();
-        let at_hand = at_hand.chain(waiting).chain(&performance.read);
-        let mut whole = at_hand
-            .map(|read| (read.track.id, read.clone()))
-            .collect::<HashMap<_, _>>();
-        let mut outlines = performance.outlines.clone();
-        let mut asked = HashSet::new();
-        let missing = tracks[..given].iter().filter(|entry| {
-            let is_known = whole.contains_key(&entry.id)
-                || !heard.contains(&entry.id) && outlines.contains_key(&entry.id);
-            !is_known && asked.insert(entry.id)
-        });
-        let missing = missing.cloned().collect::<Vec<_>>();
-
+        let at_hand = at_hand.chain(&performance.waiting).chain(&performance.read);
+        let mut rehearsal = Rehearsal {
+            lines: lines[..end.unwrap_or(most)].to_vec(),
+            entries,
+            whole: at_hand.map(|read| (read.track.id, read.clone())).collect(),
+            outlines: performance.outlines.clone(),
+        };
         let sample_rate = self.remote.sample_rate();
-        let monitors = self.remote.snapshot().decks.map(|deck| deck.monitor);
         let going = cx.spawn(async move |view, cx| {
-            let ready = async {
-                for few in missing.chunks(TRACKS_AT_ONCE) {
-                    let reading = few.iter().map(|entry| {
-                        view.update(cx, |view, cx| view.read_track(entry.clone(), cx))
-                    });
-                    for reading in reading.collect::<anyhow::Result<Vec<_>>>()? {
-                        let (read, track, summary) = reading.await?;
-                        view.update(cx, |view, cx| view.show_summary(track, summary, cx))?;
-                        outlines.insert(track, Arc::new(read.track.outline()));
-                        if heard.contains(&track) {
-                            whole.insert(track, read);
-                        }
-                    }
-                }
-                let mut tracks = tracks.iter();
-                let steps = lines.iter().map(|line| match &line.act {
-                    Act::Step(step) => Some(step.clone()),
-                    Act::Load(deck, _) => {
-                        let track = tracks.next()?.id;
-                        let whole = whole.get(&track).map(|read| &read.track);
-                        let track = whole.or_else(|| outlines.get(&track))?;
-                        Some(Step::Deck(*deck, DeckCommand::Load(track.clone())))
-                    }
-                });
-                let steps = steps.collect::<Option<Vec<_>>>();
-                let steps = steps.context("a track in the mix was not read")?;
-                let engine = cx.background_spawn(async move {
-                    Engine::rehearse(sample_rate, monitors, &steps, target).map(Box::new)
-                });
-                let engine = engine.await;
-                engine.with_context(|| format!("The mix never gets to line {number}"))
-            };
-            let ready: anyhow::Result<Box<Engine>> = ready.await;
+            let ready = rehearsal.go_to(target, sample_rate, &view, cx).await;
             view.update(cx, |view, cx| {
-                let Some(performance) = &mut view.performance else {
-                    return;
-                };
-                performance.going = None;
-                let engine = match ready {
-                    Ok(engine) => engine,
-                    Err(error) => return view.report(error, cx),
-                };
-                performance.sent = lines.len();
-                performance.performed = engine.snapshot().performed as usize;
-                performance.is_ready = false;
-                performance.begun = given;
-                performance.reading = None;
-                performance.read = None;
-                performance.waiting = None;
-                performance.shown.clear();
-                performance.outlines = outlines;
-                view.loaded = [None, None];
-                let loads = lines.iter().enumerate().filter(|(_, line)| is_load(line));
-                for ((index, line), entry) in loads.zip(performance.tracks.iter().flatten()) {
-                    let read = whole.get(&entry.id).cloned();
-                    if let Act::Load(deck, _) = line.act {
-                        if index < performance.performed {
-                            view.loaded[deck as usize] = read;
-                        } else {
-                            performance.waiting = read.map(|read| (index, read));
-                        }
-                    }
+                if let Some(performance) = &mut view.performance {
+                    performance.going = None;
                 }
-                view.send(Command::Become(engine), cx);
+                match ready {
+                    Ok(engine) => view.go_on_from(engine, rehearsal, cx),
+                    Err(error) => view.report(error, cx),
+                }
             })
             .ok();
         });
@@ -411,6 +365,31 @@ impl DjView {
             performance.going = Some((target, going));
         }
         cx.notify();
+    }
+
+    fn go_on_from(&mut self, engine: Engine, rehearsal: Rehearsal, cx: &mut Context<Self>) {
+        let Some(performance) = &mut self.performance else {
+            return;
+        };
+        performance.sent = rehearsal.lines.len();
+        performance.performed = engine.snapshot().performed as usize;
+        performance.is_ready = false;
+        performance.begun = rehearsal.loads().count();
+        performance.reading = None;
+        performance.read = None;
+        performance.waiting.clear();
+        performance.shown.clear();
+        self.loaded = [None, None];
+        for (index, deck, entry) in rehearsal.loads() {
+            let read = rehearsal.whole.get(&entry.id).cloned();
+            if index < performance.performed {
+                self.loaded[deck as usize] = read;
+            } else {
+                performance.waiting.extend(read);
+            }
+        }
+        performance.outlines.extend(rehearsal.outlines);
+        self.send(Command::Become(Box::new(engine)), cx);
     }
 
     /// Notices whether someone has scrolled away from the line that is happening, to look at another.
@@ -425,6 +404,47 @@ impl DjView {
             && performance
                 .row_drawn
                 .is_some_and(|row| !bounds.contains_key(&Control::Line(row + 1)));
+    }
+
+    fn find_times(&mut self, performance: &Performance, cx: &mut Context<Self>) -> Task<()> {
+        let mut rehearsal = Rehearsal {
+            lines: performance.lines.clone(),
+            entries: performance.tracks.clone().unwrap_or_default(),
+            whole: HashMap::new(),
+            outlines: performance.outlines.clone(),
+        };
+        let sample_rate = self.remote.sample_rate();
+        cx.spawn(async move |view, cx| {
+            // A track that cannot be read is reported when it is needed.
+            let times = rehearsal.times(sample_rate, &view, cx).await;
+            view.update(cx, |view, cx| {
+                if let Some(performance) = &mut view.performance {
+                    performance.times = times.unwrap_or_default();
+                    performance.outlines.extend(rehearsal.outlines);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+    }
+
+    /// When the moment comes that a row of the text waits for, or, while it does, how long is left.
+    pub(crate) fn time_beside(&self, row: usize) -> Option<SharedString> {
+        let performance = self.performance.as_ref()?;
+        let clock = |seconds: f64| {
+            let seconds = seconds.max(0.0) as u64;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        };
+        if performance.going.is_none() && performance.row_now() == Some(row) {
+            let remaining = performance.remaining(self.snapshot.waited)?;
+            return Some(format!("-{}", clock(remaining)).into());
+        }
+        let moments = performance.moments.get(&row)?;
+        let next = moments
+            .iter()
+            .find(|index| **index >= performance.performed);
+        let time = performance.times.get(*next.or(moments.last())?)?;
+        Some(clock(*time).into())
     }
 
     fn read_next(&mut self, performance: &mut Performance, cx: &mut Context<Self>) {
@@ -464,10 +484,7 @@ impl DjView {
 
     /// Finds every track before starting, so that a mix does not fail half way.
     fn find_tracks(&self, lines: &[Line]) -> anyhow::Result<Vec<Entry>> {
-        let titles = lines.iter().filter_map(|line| match &line.act {
-            Act::Load(_, title) => Some(title),
-            Act::Step(_) => None,
-        });
+        let titles = lines.iter().filter_map(Line::title);
         titles.map(|title| self.find_track(title)).collect()
     }
 
@@ -556,6 +573,13 @@ impl DjView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| view.press(control, cx)),
+            )
+            .flex()
+            .gap_4()
+            .child(
+                number(self.time_beside(row).unwrap_or_default())
+                    .w(px(36.0))
+                    .text_right(),
             )
             .child(text)
     }

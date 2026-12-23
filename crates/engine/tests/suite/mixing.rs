@@ -77,7 +77,7 @@ fn every_discontinuity_is_click_free() {
 }
 
 #[test]
-fn crossfader_keeps_constant_power() {
+fn the_crossfader_leaves_the_other_deck_alone_until_past_the_middle() {
     let level = |position| {
         let mut rig = playing(tone);
         rig.engine.render(
@@ -90,8 +90,10 @@ fn crossfader_keeps_constant_power() {
         rig.run(0.2);
         peak(&rig.run(0.5).0)
     };
-    assert!((level(0.0) - 0.5).abs() < 0.01);
-    assert!((level(0.5) - 0.3536).abs() < 0.01);
+    let full = level(0.5);
+    assert!((full - 0.3536).abs() < 0.01);
+    assert!((level(0.0) - full).abs() < 1e-3);
+    assert!((level(0.75) - full * 0.707).abs() < 0.01);
     assert!(level(1.0) < 1e-3);
 }
 
@@ -109,7 +111,7 @@ fn low_band_cuts_bass_and_spares_treble() {
             ],
         );
         rig.engine.render(
-            [Command::Crossfader(0.0)],
+            [Command::Deck(A, TrimDb(3.0103))],
             Output {
                 main: &mut [],
                 cue: &mut [],
@@ -202,7 +204,7 @@ fn filter_cuts_one_end_or_the_other() {
             ],
         );
         rig.engine.render(
-            [Command::Crossfader(0.0)],
+            [Command::Deck(A, TrimDb(3.0103))],
             Output {
                 main: &mut [],
                 cue: &mut [],

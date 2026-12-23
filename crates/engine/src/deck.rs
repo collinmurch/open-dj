@@ -1,5 +1,5 @@
 use crate::{
-    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, Track,
+    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, LoopSnapshot, Track,
     dsp::{Dial, EASE_SECONDS, Echo, Eq, Filter, Smooth, db_to_gain},
     range,
 };
@@ -175,12 +175,15 @@ impl Deck {
                     self.seek(target);
                 }
             }
+            DeckCommand::CueBeat(seconds) => {
+                self.apply(DeckCommand::SeekBeat(seconds), beat);
+                self.cue = self.position;
+            }
             DeckCommand::Loop(None) => self.looping = None,
             DeckCommand::Loop(Some(beats)) => self.start_loop(beats, false),
             DeckCommand::Roll(Some(beats)) => self.start_loop(beats, true),
-            DeckCommand::Roll(None) => {
-                self.end_roll();
-            }
+            // The mixer ends it, as sync has to know how far that jumps.
+            DeckCommand::Roll(None) => {}
             DeckCommand::Grab => {
                 if self.track.is_some() && self.held.is_none() {
                     if self.drift != 0.0 {
@@ -287,7 +290,12 @@ impl Deck {
         }
     }
 
-    /// Stops everything the score was moving.
+    /// Is heard in the headphones as `other` was, which is up to whoever wears them, not the mix.
+    pub fn keep_monitor(&mut self, other: &Self) {
+        self.monitor = other.monitor;
+    }
+
+    /// Stops everything that is on its way somewhere.
     pub fn settle(&mut self) {
         self.tempo_goal = None;
         for dial in [
@@ -315,7 +323,7 @@ impl Deck {
 
     fn start_loop(&mut self, beats: f64, rolling: bool) {
         let Some(grid) = self.grid() else { return };
-        let beats = beats.clamp(1.0 / 32.0, 64.0);
+        let beats = beats.clamp(*range::LOOP.start(), *range::LOOP.end());
         let start = match self.looping {
             Some(looping) => grid.beat_at(looping.start),
             // A short loop starts from a part of a beat as long as it is.
@@ -336,25 +344,27 @@ impl Deck {
         });
     }
 
-    /// Goes back to the start of a loop that has come to its end. Returns by how many beats.
-    pub fn go_round(&mut self) -> f64 {
+    /// Goes back to the start of a loop that has come to its end, or is `early` by so many beats.
+    /// Returns by how many beats.
+    pub fn go_round(&mut self, early: f64) -> f64 {
         let Some(Loop {
             start, beats, end, ..
         }) = self.looping
         else {
             return 0.0;
         };
-        if !self.playing || self.is_held() || self.position < end {
+        let rounds = libm::floor((self.position - start) / (end - start) + early / beats);
+        if !self.playing || self.is_held() || rounds < 1.0 {
             return 0.0;
         }
-        let rounds = libm::floor((self.position - start) / (end - start));
-        self.jump(self.position - rounds * (end - start));
-        if let Some(missed) = self
-            .looping
-            .as_mut()
-            .and_then(|looping| looping.missed.as_mut())
+        let back = rounds * (end - start);
+        self.jump(self.position - back);
+        if let Some(Loop {
+            missed: Some(missed),
+            ..
+        }) = &mut self.looping
         {
-            *missed += rounds * (end - start);
+            *missed += back;
         }
         rounds * beats
     }
@@ -651,8 +661,11 @@ impl Deck {
             trim_db: self.trim_db.value,
             eq_db: self.eq.settings(),
             filter: self.filter.dial.value,
-            looping: self.looping.map(|looping| looping.beats),
-            rolling: self.looping.is_some_and(|looping| looping.missed.is_some()),
+            looping: self.looping.map(|looping| LoopSnapshot {
+                start: looping.start / rate,
+                end: looping.end / rate,
+                beats: looping.beats,
+            }),
             key: self.key,
             echo: self.echo.dial.value,
             fader: self.fader.value,

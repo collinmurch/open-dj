@@ -1,4 +1,4 @@
-use engine::{Command, DeckCommand, DeckId, Engine, Frame, Output, Track, TrackId};
+use engine::{Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Step, Track, TrackId};
 use host::{Renderer, Unresponsive, link};
 use std::sync::Arc;
 
@@ -59,6 +59,45 @@ fn engines_that_were_taken_over_from_are_freed_on_the_interface_side() {
     assert!(watch.upgrade().is_some());
     remote.send(Command::Crossfader(0.5)).unwrap();
     assert!(watch.upgrade().is_none());
+}
+
+#[test]
+fn tracks_in_a_score_are_freed_on_the_interface_side() {
+    let load = |track| Step::Deck(DeckId::A, DeckCommand::Load(track));
+    let wait = || Step::Wait(Moment::Seconds(60.0));
+    let forget = |song: Arc<Track>, commands: Vec<Command>| {
+        let (mut remote, mut renderer) = link(48_000.0);
+        let watch = Arc::downgrade(&song);
+        drop(song);
+        for command in commands {
+            remote.send(command).unwrap();
+            render(&mut renderer);
+        }
+        assert!(watch.upgrade().is_some());
+        remote.send(Command::Crossfader(0.5)).unwrap();
+        assert!(watch.upgrade().is_none());
+    };
+    let song = track(1);
+    let never_loaded = vec![
+        Command::Later(wait()),
+        Command::Later(load(song.clone())),
+        Command::DropScore,
+    ];
+    forget(song, never_loaded);
+    let song = track(1);
+    let replaced = vec![
+        Command::Later(load(song.clone())),
+        Command::Deck(DeckId::A, DeckCommand::Load(track(2))),
+    ];
+    forget(song, replaced);
+    let song = track(1);
+    let steps = [wait(), load(song.clone())];
+    let next = Engine::rehearse(48_000.0, &steps, 0, 0.0).unwrap();
+    drop(steps);
+    forget(
+        song,
+        vec![Command::Become(Box::new(next)), Command::DropScore],
+    );
 }
 
 #[test]

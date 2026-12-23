@@ -49,10 +49,12 @@ pub enum Command {
     EaseCrossfader(f32, Pace),
     /// Adds to the end of the score, which the engine performs by itself, in time with the music.
     Later(Step),
-    /// Forgets the rest of the score, if any is left, and what it was moving stays where it has got
-    /// to.
+    /// Forgets the rest of the score. What it was moving goes on to where it was going.
     DropScore,
-    /// Goes over to an engine that has been somewhere else, such as one that has rehearsed.
+    /// Stops every control that is on its way somewhere, where it has got to.
+    Settle,
+    /// Goes over to an engine that has been somewhere else, such as one that has rehearsed. The
+    /// headphones go on hearing the same decks.
     Become(Box<Engine>),
 }
 
@@ -107,6 +109,8 @@ pub enum DeckCommand {
     SeekSeconds(f64),
     /// To the beat nearest to this many seconds in.
     SeekBeat(f64),
+    /// As `SeekBeat`, and moves the cue point there too.
+    CueBeat(f64),
     /// Repeats this many beats, from the one nearest the playhead, or changes how much of a loop
     /// repeats. `None` plays on. Moving the playhead also ends it.
     Loop(Option<f64>),

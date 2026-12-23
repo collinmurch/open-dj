@@ -9,6 +9,10 @@ expect a.play == true
 expect b.play == false
 expect b.low == 0
 
+# Beside the next moment is how long is left until it comes.
+expect line.9 == "-0:02"
+expect line.8 == none
+
 # Both start on the beat. A slider on its way says so.
 wait 5
 expect b.play == true
@@ -41,11 +45,13 @@ expect b.fader ~ 0.2 0.02
 expect b.low > 0
 expect performing == true
 
-# Put away, it leaves everything as it is.
+# Put away, it leaves everything as it is, even what was on its way.
 click stop_mix
 expect performing == false
+expect a.filter ~ 0.408 0.002
 expect row.0 == "Glass Harbour"
 wait 6
+expect a.filter ~ 0.408 0.002
 expect a.play == true
 expect b.play == true
 

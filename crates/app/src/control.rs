@@ -77,7 +77,7 @@ impl DeckControl {
         Self::Key,
     ];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Panel => "deck",
             Self::Waveform => "waveform",
@@ -225,9 +225,24 @@ impl Control {
         Some(Step::Deck(id, command))
     }
 
-    /// The fraction at which a slider shows `amount`, in its own `unit`.
-    pub fn fraction_showing(self, amount: f64, unit: &str) -> Option<f32> {
+    /// The fraction at which a slider shows `text`, in its own unit, or that a word for it means.
+    pub fn fraction_showing(self, text: &str) -> Option<f32> {
+        use DeckControl::{Echo, Eq, Fader, Filter};
+        match (self, text) {
+            (Self::Deck(_, Eq(_)), "flat")
+            | (Self::Deck(_, Filter) | Self::Crossfader, "center")
+            | (Self::Deck(_, Fader), "full") => return self.resting_fraction(),
+            (Self::Deck(_, Eq(_) | Fader | Echo), "off") | (Self::Crossfader, "a") => {
+                return Some(0.0);
+            }
+            (Self::Crossfader, "b") => return Some(1.0),
+            _ => {}
+        }
+        let is_unit = |character: char| character == '%' || character.is_alphabetic();
+        let (amount, unit) = text.split_at(text.find(is_unit).unwrap_or(text.len()));
+        let amount = amount.parse::<f64>().ok()?;
         let (amount, range) = match (self, unit) {
+            (Self::Deck(_, DeckControl::Key), "") if amount.fract() == 0.0 => (amount, range::KEY),
             (Self::Deck(_, DeckControl::Trim), "db") => (amount, widen(range::TRIM_DB)),
             (Self::Deck(_, DeckControl::Eq(_)), "db") => (amount, widen(range::EQ_DB)),
             (Self::Deck(_, DeckControl::Tempo), "%") => (1.0 + amount / 100.0, TEMPO_SLIDER),

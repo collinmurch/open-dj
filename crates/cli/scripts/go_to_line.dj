@@ -1,4 +1,4 @@
-# Clicking a line of a mix goes on from there, as if it had been played that far.
+# Clicking a line of a mix goes on from five seconds before it, as if it had been played that far.
 library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
 perform mixes/bass_swap.dj
 wait 2
@@ -11,58 +11,73 @@ swipe 0 200 0.3
 wait 2.5
 expect line == 12
 
-# Ahead, to the bass being traded. What came before has been done, and the beat is kept.
-hover line.18
+# Beside every moment is when in the mix it comes.
+expect line.18 == "0:09"
+expect line.20 == "0:11"
+
+# Ahead, to the end of the loop. What came before has been done, and the beat is kept.
+hover line.21
 shot pointing
-click line.18
+click line.21
 wait 0.5
-expect line == 18
+expect line == 12
 expect a.play == true
 expect b.play == true
-expect b.fader == 1
+expect b.fader > 0.8
+expect b.low == 0
 expect b.bpm ~ 124 0.02
 expect phase_error ~ 0 0.0001
-expect a.position ~ 10.1 0.4
-expect a.low < 1
-expect a.low > 0
-expect a.filter < 0.5
+expect a.position ~ 9.3 0.4
 expect main.gap_ms < 5
-wait 2
+wait 3
+expect line == 20
 expect a.loop == 1
+expect b.fader == 1
+wait 1.8
+expect line == 22
+expect a.play == false
+expect b.low > 0.8
 
-# Back, to before the other song came in. Loops and sliders are as they were.
+# Back, to when the other song came in. Loops and sliders are as they were.
 swipe 0 -200 0.3
-click line.9
+click line.10
 wait 0.5
 expect line == 9
+expect a.play == true
 expect a.loop == none
 expect a.position ~ 2.6 0.3
 expect a.filter == 0.5
-expect a.low > 0.5
+expect a.low > 0.8
 expect b.play == false
 expect b.fader == 0
 
-# A note leads to what it is about, and the last of several clicks is the one that counts.
+# A note leads to what it is about, and the last of several clicks is the one that counts. The
+# headphones go on hearing the same decks.
 hover line.9
 swipe 0 100 0.3
 click line.12
+click b.monitor
 click line.10
 click line.14
 wait 0.3
-expect line == 18
-expect b.fader == 1
-expect a.position ~ 9.9 0.4
+expect line == 9
+expect a.position ~ 5.4 0.4
+expect a.monitor == false
+expect b.monitor == true
 
 # A hand on a control does not outlast going somewhere else.
 drag b.fader 0.2
-click line.12
-wait 2
+hover line.12
+swipe 0 200 0.3
+click line.18
+wait 3
 expect line == 12
-expect b.fader ~ 0.5 0.1
+expect b.fader ~ 0.5 0.15
 
-# The top is the start.
+# With less than that before it, it starts from the top.
+hover line.12
 swipe 0 -300 0.3
-click line.1
+click line.2
 wait 0.5
 expect a.position ~ 2.6 0.3
 expect b.play == false
@@ -70,8 +85,8 @@ expect b.play == false
 # And it goes on to the end from wherever that was.
 hover line.9
 swipe 0 300 0.3
-click line.20
-wait 4
+click line.22
+wait 7
 expect performing == false
 expect a.play == false
 expect b.play == true

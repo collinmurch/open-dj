@@ -1,5 +1,5 @@
-use crate::Step;
-use alloc::collections::VecDeque;
+use crate::{DeckCommand, Step, Track};
+use alloc::{collections::VecDeque, sync::Arc};
 
 /// Steps waiting to be performed, and the time since the last moment among them.
 #[derive(Debug)]
@@ -47,6 +47,14 @@ impl Score {
     pub fn clear(&mut self) {
         self.steps.clear();
         self.performed = 0;
+    }
+
+    /// Those still to be loaded.
+    pub fn tracks(&self) -> impl Iterator<Item = &Arc<Track>> {
+        self.steps.iter().filter_map(|step| match step {
+            Step::Deck(_, DeckCommand::Load(track)) => Some(track),
+            _ => None,
+        })
     }
 
     pub fn next(&self) -> Option<&Step> {

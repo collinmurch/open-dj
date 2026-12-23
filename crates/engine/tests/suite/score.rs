@@ -93,7 +93,8 @@ fn dropping_a_score_stops_what_it_was_doing() {
         main: &mut [],
         cue: &mut [],
     };
-    rig.engine.render([Command::DropScore], output);
+    rig.engine
+        .render([Command::DropScore, Command::Settle], output);
     rig.run(1.0);
     let snapshot = rig.engine.snapshot();
     assert!(snapshot.decks[0].playing);
@@ -130,5 +131,22 @@ fn loops_keep_the_beat() {
         let snapshot = rig.engine.snapshot();
         assert_eq!(snapshot.deck(looped).looping, None);
         assert!(snapshot.phase_error().unwrap().abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_loop_let_go_as_it_comes_round_has_come_round() {
+    for late in [-0.005, 0.0, 0.005] {
+        let mut rig = rig([
+            Step::Deck(A, CueBeat(0.0)),
+            Step::Deck(A, Play(true)),
+            Step::Wait(Beats(4.0)),
+            Step::Deck(A, Loop(Some(4.0))),
+            Step::Wait(Beats(8.0 + late)),
+            Step::Deck(A, Loop(None)),
+        ]);
+        rig.run(7.0);
+        let position = rig.engine.snapshot().decks[0].position;
+        assert!((position - 3.25).abs() < 0.005, "{late}: {position}");
     }
 }

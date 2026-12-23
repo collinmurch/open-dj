@@ -1,4 +1,4 @@
-use engine::{Command, DeckCommand, Engine, Output, Snapshot, Track};
+use engine::{Command, DeckCommand, Engine, Output, Snapshot, Step, Track};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{fmt, sync::Arc, time::Instant};
 
@@ -72,7 +72,10 @@ impl Remote {
         while self.left.pop().is_ok() {}
         self.tracks.retain(|track| Arc::strong_count(track) > 1);
         match &command {
-            Command::Deck(_, DeckCommand::Load(track)) => self.tracks.push(track.clone()),
+            Command::Deck(_, DeckCommand::Load(track))
+            | Command::Later(Step::Deck(_, DeckCommand::Load(track))) => {
+                self.tracks.push(track.clone());
+            }
             Command::Become(engine) => self.tracks.extend(engine.tracks().cloned()),
             _ => {}
         }

@@ -142,7 +142,10 @@ impl DjView {
             ),
             button(DeckControl::Play, Face::Icon(play)),
             button(DeckControl::Sync, Face::Text("SYNC".into())),
-            button(DeckControl::Loop, Face::Text(loop_label(deck.looping))),
+            button(
+                DeckControl::Loop,
+                Face::Text(loop_label(deck.looping.map(|looping| looping.beats))),
+            ),
         ]);
 
         let body = self
@@ -185,7 +188,9 @@ impl DjView {
 pub fn loop_label(beats: Option<f64>) -> SharedString {
     match beats {
         None => "LOOP".into(),
-        Some(beats) if beats < 1.0 => format!("1/{:.0}", 1.0 / beats).into(),
+        Some(beats) if beats < 1.0 && (1.0 / beats).fract() == 0.0 => {
+            format!("1/{:.0}", 1.0 / beats).into()
+        }
         Some(beats) => format!("{beats}").into(),
     }
 }

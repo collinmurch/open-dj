@@ -8,6 +8,7 @@ mod mix;
 mod mixer;
 mod outputs;
 mod performance;
+mod rehearsal;
 mod settings;
 mod theme;
 mod view;
@@ -23,7 +24,7 @@ pub use view::{DjView, OpenFolder, OpenMix, Parts};
 
 use gpui::{Pixels, Size, px, size};
 
-/// The smallest window that shows every control.
 /// Unless the screen is smaller.
 pub const USUAL_WINDOW: Size<Pixels> = size(px(1440.0), px(860.0));
+/// The smallest window that shows every control.
 pub const SMALLEST_WINDOW: Size<Pixels> = size(px(1116.0), px(640.0));

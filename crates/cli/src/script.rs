@@ -29,6 +29,7 @@ library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, 
 folder PATH                     fill the library from real music
 perform PATH                    open a mix, as from the menu, and go on while it plays; PATH is from
                                 where the script is
+wait SECONDS                    let time pass
 key KEY                         tap a key; `dj map` lists them; shift-KEY holds shift too
 hold KEY SECONDS                hold a key down
 press KEY                       press a key, and keep it down
@@ -93,14 +94,15 @@ shot NAME                       save a screenshot";
 
     /// Performs the lines that were waiting for the rest of theirs.
     fn catch_up(&mut self) -> anyhow::Result<()> {
+        self.pending.extend(self.parser.finish());
         match std::mem::take(&mut self.pending) {
             lines if lines.is_empty() => Ok(()),
             lines => self.session.perform(lines),
         }
     }
 
-    fn add_line(&mut self, line: &str) -> anyhow::Result<()> {
-        let line = without_comment(line).trim();
+    fn add_line(&mut self, indented: &str) -> anyhow::Result<()> {
+        let line = without_comment(indented).trim();
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
         let words = rest.split_whitespace().collect::<Vec<_>>();
         if Self::is_own(verb) {
@@ -153,8 +155,7 @@ shot NAME                       save a screenshot";
                 self.session.resize(width.parse()?, height.parse()?, scale)
             }
             ("perform", [_, ..]) => self.session.open_mix(&self.folder.join(rest)),
-            // Nothing else to keep in time with.
-            ("wait", [seconds]) if self.pending.is_empty() => self.session.wait(seconds.parse()?),
+            ("wait", [seconds]) => self.session.wait(seconds.parse()?),
             ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
             ("state", []) => {
                 for (name, fact) in self.session.facts()? {
@@ -167,7 +168,7 @@ shot NAME                       save a screenshot";
                 bail!("not understood; the language is:\n{}", Self::LANGUAGE)
             }
             _ => {
-                self.pending.extend(self.parser.line(line)?);
+                self.pending.extend(self.parser.line(indented)?);
                 Ok(())
             }
         }

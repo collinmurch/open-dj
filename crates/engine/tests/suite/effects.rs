@@ -61,7 +61,7 @@ fn a_roll_returns_to_where_the_track_would_have_been() {
     rolled.send(A, [Roll(Some(0.5))]);
     rolled.run(0.7);
     let deck = rolled.engine.snapshot().decks[0];
-    assert!(deck.rolling && deck.position < 1.3);
+    assert!(deck.looping.is_some() && deck.position < 1.3);
     // Shorter, it is still the same roll.
     rolled.send(A, [Roll(Some(0.25))]);
     rolled.run(0.4);

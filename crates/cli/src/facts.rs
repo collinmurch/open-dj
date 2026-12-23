@@ -86,15 +86,16 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         add(format!("{name}.speed"), deck.tempo.into());
     }
     for control in view.controls() {
-        let fraction = control.fraction(state).map(f64::from);
-        let is_loop = matches!(control, Control::Deck(_, DeckControl::Loop));
-        let shown = match (view.label(control), control.is_on(state)) {
-            (Some(words), _) => words.as_ref().into(),
-            (None, Some(on)) if !is_loop => on.into(),
-            _ => match control {
-                Control::Deck(id, DeckControl::Loop) => state.deck(id).looping.into(),
-                Control::Edge(edge) => f64::from(view.panels().size_at(edge)).into(),
-                _ => fraction.into(),
+        let shown = match control {
+            Control::Deck(id, DeckControl::Loop) => {
+                let looping = state.deck(id).looping;
+                looping.map(|looping| looping.beats).into()
+            }
+            Control::Edge(edge) => f64::from(view.panels().size_at(edge)).into(),
+            _ => match (view.label(control), control.is_on(state)) {
+                (Some(words), _) => words.as_ref().into(),
+                (None, Some(on)) => on.into(),
+                (None, None) => control.fraction(state).map(f64::from).into(),
             },
         };
         add(control.to_string(), shown);

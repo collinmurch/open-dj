@@ -1,4 +1,4 @@
-use app::{Control, KEYMAP, Mix};
+use app::{Control, KEYMAP, Line, Mix};
 use cli::{Script, fuzz, run_all};
 use std::{fs, path::Path, path::PathBuf, thread};
 
@@ -39,7 +39,8 @@ fn every_mix_can_be_performed() {
 
 fn perform(path: &Path) -> anyhow::Result<()> {
     let mix = Mix::parse(&fs::read_to_string(path)?)?;
-    let songs = mix.titles().zip([129, 126, 125].into_iter().cycle());
+    let titles = mix.lines.iter().filter_map(Line::title);
+    let songs = titles.zip([129, 126, 125].into_iter().cycle());
     let songs = songs.map(|(title, bpm)| format!(" {}:{bpm}:400", title.replace(' ', "_")));
     let name = path.file_stem().unwrap().to_string_lossy();
     let mut script = Script::new(output(&format!("mix-{name}")), None)?;
@@ -54,24 +55,63 @@ fn perform(path: &Path) -> anyhow::Result<()> {
 
 #[test]
 fn a_mistake_in_a_mix_is_found_before_it_starts() {
+    let one = "prepare one Song on deck a\n";
     let mistakes = [
-        ("load one Song\none.lwo off", "a.lwo"),
-        ("one.low off", "no track called one"),
-        ("load one Song\nload one Other", "called one too"),
+        ("one.lwo to off", "a track has no lwo, only play"),
+        ("two.low to off", "no track called two"),
+        ("prepare one Other on deck b", "called one too"),
+        ("prepare two Other", "on deck a"),
+        ("prepare two Other on deck c", "the decks are a and b"),
+        ("prepare b Other on deck b", "cannot be a name"),
         (
-            "load one Song\nload two Other\nload three Third\none.low off",
-            "no track called one",
+            "prepare two \"Other #2\" on deck c",
+            "the decks are a and b",
         ),
-        ("load one Song\none.low 3", "cannot be set to 3"),
-        ("load one Song\none.low -99db", "cannot be set to -99db"),
-        ("load one Song\none.play on over 3 beats", "changes at once"),
-        ("load one Song\none.fader off for 3 beats", "`over`"),
-        ("wait 3 blinks", "blinks"),
-        ("wait until one 0:30", "no track called one"),
-        ("click a.play", "click"),
+        ("one.low to 3", "one.low to -6db"),
+        ("one.low to -99db", "cannot go to -99db"),
+        ("one.low -6db", "needs `to`"),
+        ("one.fader to flat", "to 80% over 2 bars, or off, or full"),
+        ("one.key to +5 over 1 bar", "at once"),
+        ("one.key to 2.5", "one.key to +5"),
+        ("one.bpm to nan", "not a tempo"),
+        ("one.bpm to 1000", "not a tempo"),
+        ("one.play on over 3 beats", "one.play on, or off"),
+        ("one.fader to off for 3 beats", "`over`"),
+        ("one.loop 4", "one.loop 4 beats"),
+        ("one.loop 100 bars", "16 bars"),
+        ("one.cue at 2:-5", "not a place"),
+        ("after 3 blinks", "blinks"),
+        ("after 3", "8 bars"),
+        ("at two 0:30", "no track called two"),
+        ("every 2 bars", "every 2 bars, 8 times"),
+        ("every 2 seconds, 3 times", "every 2 bars, 8 times"),
+        (
+            "every 2 bars, 3 times\n  every 1 bar, 3 times",
+            "longer than",
+        ),
+        ("every 2 beats, 3 times\n  after 1 bar", "longer than"),
+        (
+            "one.play on\nevery 2 bars, 3 times\n  at one 0:30",
+            "only wait for bars",
+        ),
+        ("click a.play", "a line starts with prepare"),
+        ("low to off", "a line starts with prepare"),
+        ("  lwo to off", "a track has no lwo"),
+        // What can be read, but would go wrong.
+        ("one.jump to 1:00", "`cue at`"),
+        ("one.play on\none.cue at 1:00", "`jump to`"),
+        ("one.play on\nprepare two Other on deck a", "still playing"),
+        ("at one 0:30", "not playing"),
+        ("one.play on\none.loop 1 bar\nat one 0:30", "going round"),
+        ("one.loop 1 bar\none.roll off", "no roll"),
+        (
+            "one.low to off over 2 bars\nafter 1 bar\none.low to flat",
+            "still on its way, from line 2",
+        ),
     ];
     for (text, expected) in mistakes {
-        let error = Mix::parse(text).expect_err(text);
+        let text = format!("{one}{text}");
+        let error = Mix::parse(&text).expect_err(&text);
         let message = format!("{error:#}");
         assert!(message.contains(expected), "{text}: {message}");
         let last = format!("line {}:", text.lines().count());
