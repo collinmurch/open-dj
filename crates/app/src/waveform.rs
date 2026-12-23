@@ -1,9 +1,10 @@
 use crate::theme;
 use analysis::{Analyzed, Waveform};
-use engine::{DeckId, DeckSnapshot};
+use engine::{DeckId, DeckSnapshot, db_to_gain};
 use gpui::{
     Bounds, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size, white,
 };
+use std::ops::Range;
 
 const VISIBLE_SECONDS: f64 = 8.0;
 
@@ -21,7 +22,7 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> im
             };
             let span = visible_seconds(&deck);
             let start = deck.position - span / 2.0;
-            paint_bands(&waveform, id, start, span, bounds, window);
+            paint_bands(&waveform, id, deck.eq_db, start, span, bounds, window);
 
             let x = |seconds: f64| {
                 bounds.origin.x + bounds.size.width * ((seconds - start) / span) as f32
@@ -59,7 +60,15 @@ pub fn overview(
             let Some(Analyzed { waveform, .. }) = loaded else {
                 return;
             };
-            paint_bands(&waveform, id, 0.0, deck.duration, bounds, window);
+            paint_bands(
+                &waveform,
+                id,
+                deck.eq_db,
+                0.0,
+                deck.duration,
+                bounds,
+                window,
+            );
             let played = (deck.position / deck.duration).clamp(0.0, 1.0) as f32;
             let mut shade = bounds;
             shade.size.width *= played;
@@ -105,42 +114,94 @@ fn paint_marker(
     ));
 }
 
-/// Bars sit at fixed track times so they do not shimmer as they scroll. None is thinner than a
-/// device pixel or finer than the data, and none is painted that a brighter one would cover.
+/// Each band is as tall as the EQ leaves it. Bars are a device pixel wide and sit at fixed track
+/// times so they do not shimmer as they scroll. None is painted that a brighter one would cover,
+/// and neighbours of the same height are painted as one, since each thing painted takes time.
 fn paint_bands(
     waveform: &Waveform,
     id: DeckId,
+    eq_db: [f32; 3],
     start: f64,
     span: f64,
     bounds: Bounds<Pixels>,
     window: &mut Window,
 ) {
     let pixels = f64::from(bounds.size.width) * f64::from(window.scale_factor());
-    let seconds = (span / pixels).max(1.0 / Waveform::BINS_PER_SECOND);
+    let seconds = span / pixels;
     let first = (start / seconds).floor() as i64;
     let last = ((start + span) / seconds).ceil() as i64;
-    let peaks = (first..last)
-        .map(|bar| {
-            // Just inside the bar's edges, so as not to read its neighbours' data.
-            let from = (bar as f64 + 0.01) * seconds;
-            waveform.peaks(from, from + seconds * 0.98)
+    let gains = eq_db.map(db_to_gain);
+    let scale = window.scale_factor();
+    let middle = f32::from(bounds.center().y) * scale;
+    let half = f32::from(bounds.size.height) / 2.0 * scale;
+    // For each band, the device pixels whose centres it reaches, as a graphics card would choose.
+    let bars = smooth_peaks(waveform, first..last, seconds)
+        .into_iter()
+        .map(|peaks| {
+            let edges = [0, 1, 2].map(|band| {
+                let reach = half * (peaks[band] * gains[band]).min(1.0);
+                [middle - reach, middle + reach].map(|edge| (edge - 0.5).ceil())
+            });
+            [0, 1, 2].map(|band| {
+                let [top, bottom] = edges[band];
+                let covers = |brighter: &[f32; 2]| brighter[0] <= top && brighter[1] >= bottom;
+                let hidden = top == bottom || edges[band + 1..].iter().any(covers);
+                (!hidden).then_some(edges[band])
+            })
         })
         .collect::<Vec<_>>();
     let x = |bar: i64| {
         bounds.origin.x + bounds.size.width * ((bar as f64 * seconds - start) / span) as f32
     };
-    let middle = bounds.center().y;
     for (band, color) in theme::bands(id).into_iter().enumerate() {
         window.paint_layer(|window| {
-            for (bar, peaks) in (first..last).zip(&peaks) {
-                let level = peaks[band];
-                if peaks[band + 1..].iter().all(|&brighter| brighter < level) {
-                    let height = bounds.size.height * level;
-                    let top_left = point(x(bar), middle - height / 2.0);
-                    let bottom_right = point(x(bar + 1), middle + height / 2.0);
+            let mut bar = first;
+            for run in bars.chunk_by(|a, b| a[band] == b[band]) {
+                let end = bar + run.len() as i64;
+                if let Some([top, bottom]) = run[0][band] {
+                    let top_left = point(x(bar), px(top / scale));
+                    let bottom_right = point(x(end), px(bottom / scale));
                     window.paint_quad(fill(Bounds::from_corners(top_left, bottom_right), color));
                 }
+                bar = end;
             }
         });
     }
+}
+
+/// The peaks at the middle of each bar, on a curve (a cubic B-spline) through readings no finer than
+/// the data. It passes near the readings, not through them, which also calms the ripple of a low
+/// note whose every swing is longer than a reading. Zoomed out, a bar is the loudest of many readings,
+/// and smoothing would only hide beats.
+fn smooth_peaks(waveform: &Waveform, bars: Range<i64>, seconds: f64) -> Vec<[f32; 3]> {
+    let step = seconds.max(1.0 / Waveform::BINS_PER_SECOND);
+    let peaks = |reading: i64| {
+        // Just inside the reading's edges, so as not to take in its neighbours' data.
+        let from = (reading as f64 + 0.01) * step;
+        waveform.peaks(from, from + step * 0.98)
+    };
+    if seconds > 4.0 / Waveform::BINS_PER_SECOND {
+        return bars.map(peaks).collect();
+    }
+    let place = |bar: i64| (bar as f64 + 0.5) * seconds / step - 0.5;
+    let first = place(bars.start).floor() as i64 - 1;
+    let last = place(bars.end).floor() as i64 + 2;
+    let readings = (first..=last).map(peaks).collect::<Vec<_>>();
+    bars.map(|bar| {
+        let place = place(bar);
+        let t = (place - place.floor()) as f32;
+        let nearest = (place.floor() as i64 - 1 - first) as usize;
+        let weights = [
+            (1.0 - t).powi(3),
+            3.0 * t.powi(3) - 6.0 * t.powi(2) + 4.0,
+            -3.0 * t.powi(3) + 3.0 * t.powi(2) + 3.0 * t + 1.0,
+            t.powi(3),
+        ];
+        [0, 1, 2].map(|band| {
+            let near = readings[nearest..].iter().zip(weights);
+            near.map(|(reading, weight)| reading[band] * weight / 6.0)
+                .sum()
+        })
+    })
+    .collect()
 }

@@ -17,6 +17,7 @@ mod sync;
 mod track;
 
 pub use command::{Band, Command, CueAction, DeckCommand, DeckId};
+pub use dsp::db_to_gain;
 pub use mixer::{Engine, Output};
 pub use snapshot::{DeckSnapshot, Snapshot};
 pub use track::{BeatGrid, Track, TrackId, interpolate};
