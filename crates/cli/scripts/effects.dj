@@ -1,0 +1,95 @@
+# An echo carries a song out after its fader closes. A roll and another key leave it in its place.
+library house:120:60 techno:126:60
+prepare h house on deck a
+prepare t techno on deck b
+key 2
+wait 2
+
+# The echo is heard over the closed fader, then dies away.
+press y
+swipe 0 300 0.3
+lift y
+expect a.echo > 0.6
+drag a.fader 0
+wait 0.5
+expect main.peak > 0.1
+shot echoing
+wait 1.5
+wait 0.5
+expect main.peak < 0.1
+key y
+key y
+wait 1
+expect a.echo == 0
+wait 0.5
+expect main.peak == 0
+double a.fader
+
+# Its key rides the pitch, a semitone at a time, and the beats go on as before.
+click b.sync
+key x
+wait 1
+press m
+swipe 0 60 0.2
+lift m
+expect b.key > 0.5
+shot higher
+t.key to +5
+expect b.key ~ 0.7083 0.0001
+wait 2
+expect phase_error ~ 0 0.0001
+expect main.gap_ms < 5
+key m
+key m
+expect b.key == 0.5
+drag a.key 0.25
+expect a.key ~ 0.25 0.03
+press 7
+swipe 0 60 0.2
+lift 7
+expect a.key > 0.3
+key 7
+key 7
+expect a.key == 0.5
+
+# With shift, the loop key rolls while it is held.
+h.jump to 0:10.25
+wait 1
+press shift-6
+expect a.loop == 0.5
+wait 2
+expect a.position < 11.6
+shot rolling
+lift shift-6
+expect a.loop == none
+expect a.position ~ 13.3 0.2
+expect phase_error ~ 0 0.0001
+
+# As in a mix. It returns in time, wherever it is let go.
+t.roll 1/4 beat
+after 7/8 beat
+t.roll off
+after 1 beat
+expect phase_error ~ 0 0.0001
+press h
+swipe 0 60 0.2
+lift h
+expect b.echo > 0.1
+t.echo to 80% over 1 bar
+after 1 bar
+expect b.echo ~ 0.8 0.001
+t.echo to off
+expect b.echo == 0
+
+# The mouse moves them too, and a double click returns them.
+drag b.echo 0.3
+expect b.echo ~ 0.3 0.01
+double b.echo
+expect b.echo == 0
+drag a.echo 0.5
+double a.echo
+expect a.echo == 0
+drag b.key 0.9
+expect b.key > 0.8
+double b.key
+expect b.key == 0.5

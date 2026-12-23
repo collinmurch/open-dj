@@ -1,6 +1,7 @@
 //! Drives the real interface and engine without a window, a GPU or a sound card.
 
 mod bench;
+mod compare;
 mod facts;
 mod fixture;
 mod fuzz;
@@ -10,6 +11,7 @@ mod session;
 mod stage;
 
 pub use bench::bench;
+pub use compare::compare;
 pub use fuzz::fuzz;
 pub use script::{Script, run_all};
 pub use session::Session;

@@ -31,7 +31,7 @@ const fn press_or_ride(deck: DeckId, press: DeckControl, ride: DeckControl) -> K
 
 /// All under the left hand, as the right is on the trackpad. Deck A has the top two rows and deck B
 /// the bottom two, with the sliders in the middle so that each is next to its twin.
-pub const KEYMAP: [(&str, KeyAction); 22] = {
+pub const KEYMAP: [(&str, KeyAction); 30] = {
     use DeckControl::*;
     use DeckId::*;
     use KeyAction::*;
@@ -41,19 +41,27 @@ pub const KEYMAP: [(&str, KeyAction); 22] = {
         ("3", press_or_ride(A, Sync, Tempo)),
         ("4", press_or_ride(A, Monitor, Trim)),
         ("5", Track(A)),
+        ("6", press(A, Loop)),
+        ("7", ride(A, Key)),
         ("q", ride(A, Eq(Band::High))),
         ("w", ride(A, Eq(Band::Mid))),
         ("e", ride(A, Eq(Band::Low))),
         ("r", ride(A, Fader)),
+        ("t", ride(A, Filter)),
+        ("y", ride(A, Echo)),
         ("a", ride(B, Eq(Band::High))),
         ("s", ride(B, Eq(Band::Mid))),
         ("d", ride(B, Eq(Band::Low))),
         ("f", ride(B, Fader)),
+        ("g", ride(B, Filter)),
+        ("h", ride(B, Echo)),
         ("z", press(B, Cue)),
         ("x", press(B, Play)),
         ("c", press_or_ride(B, Sync, Tempo)),
         ("v", press_or_ride(B, Monitor, Trim)),
         ("b", Track(B)),
+        ("n", press(B, Loop)),
+        ("m", ride(B, Key)),
         ("space", Ride(Control::Crossfader)),
         ("tab", Browse),
         ("up", MoveSelection(-1)),
@@ -82,6 +90,8 @@ pub fn without_shift(key: &str, shift: bool) -> (&str, bool) {
         "#" => ("3", true),
         "$" => ("4", true),
         "%" => ("5", true),
+        "^" => ("6", true),
+        "&" => ("7", true),
         _ => (key, shift),
     }
 }

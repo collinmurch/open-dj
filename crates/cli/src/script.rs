@@ -1,5 +1,6 @@
 use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
+use app::{Parser, without_comment};
 use image::RgbaImage;
 use std::{
     fs,
@@ -12,13 +13,21 @@ pub struct Script {
     session: Session,
     /// Approved screenshots to compare against, and whether to replace them.
     golden: Option<(PathBuf, bool)>,
+    /// Where the mixes it performs are looked for.
+    folder: PathBuf,
+    /// Reads the lines that a mix may have too.
+    parser: Parser,
 }
 
 impl Script {
+    /// What scripts have besides the language of mixes: hands, devices and checks.
     pub const LANGUAGE: &str = "\
 library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, a damaged file
                                 _ in a name is a space
 folder PATH                     fill the library from real music
+perform PATH                    open a mix, as from the menu, and go on while it plays; PATH is from
+                                where the script is
+wait SECONDS                    let time pass
 key KEY                         tap a key; `dj map` lists them; shift-KEY holds shift too
 hold KEY SECONDS                hold a key down
 press KEY                       press a key, and keep it down
@@ -35,7 +44,6 @@ plug NAME[:CHANNELS]            connect a sound device
 unplug NAME                     disconnect a sound device
 resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina display
 restart                         quit and open again
-wait SECONDS                    let time pass
 expect FACT OP VALUE            OP is == != < > or ~ with a tolerance: expect a.bpm ~ 128 0.1
 state                           print every fact
 shot NAME                       save a screenshot";
@@ -44,6 +52,8 @@ shot NAME                       save a screenshot";
         Ok(Self {
             session: Session::new(output)?,
             golden,
+            folder: PathBuf::new(),
+            parser: Parser::default(),
         })
     }
 
@@ -57,9 +67,14 @@ shot NAME                       save a screenshot";
 
     /// Runs every line, then saves the recordings. A failure also saves the final screen and state.
     pub fn run(&mut self, name: &str, source: &str) -> anyhow::Result<()> {
-        let result = source.lines().enumerate().try_for_each(|(index, line)| {
-            self.line(line)
-                .with_context(|| format!("{name}:{}: {line}", index + 1))
+        let lines = source.lines().enumerate().collect::<Vec<_>>();
+        // Lines of a mix are performed together, as in the app, to keep time.
+        let mut parts = lines.chunk_by(|(_, one), (_, next)| !is_own(one) && !is_own(next));
+        let result = parts.try_for_each(|part| {
+            let says = |(_, line): &&(usize, &str)| !without_comment(line).trim().is_empty();
+            let (number, line) = part.iter().find(says).unwrap_or(&part[0]);
+            self.part(part)
+                .with_context(|| format!("{name}:{}: {line}", number + 1))
         });
         self.session.save_recordings()?;
         if let Err(error) = result {
@@ -72,12 +87,29 @@ shot NAME                       save a screenshot";
         Ok(())
     }
 
+    /// Runs one line, to its end.
     pub fn line(&mut self, line: &str) -> anyhow::Result<()> {
-        let line = line.split('#').next().unwrap_or_default().trim();
+        self.part(&[(0, line)])
+    }
+
+    /// Runs a line that only scripts have, or numbered lines that mixes have too.
+    fn part(&mut self, lines: &[(usize, &str)]) -> anyhow::Result<()> {
+        if let [(_, line)] = lines
+            && is_own(line)
+        {
+            return self.act(without_comment(line).trim());
+        }
+        let lines = self.parser.parse(lines.iter().copied())?;
+        if lines.is_empty() {
+            return Ok(());
+        }
+        self.session.perform(lines)
+    }
+
+    fn act(&mut self, line: &str) -> anyhow::Result<()> {
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
         let words = rest.split_whitespace().collect::<Vec<_>>();
         match (verb, words.as_slice()) {
-            ("", _) => Ok(()),
             ("library", fixtures @ [_, ..]) => {
                 let fixtures = fixtures.iter().map(|text| Fixture::parse(text));
                 self.session
@@ -123,6 +155,7 @@ shot NAME                       save a screenshot";
                 let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
                 self.session.resize(width.parse()?, height.parse()?, scale)
             }
+            ("perform", [_, ..]) => self.session.open_mix(&self.folder.join(rest)),
             ("wait", [seconds]) => self.session.wait(seconds.parse()?),
             ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
             ("state", []) => {
@@ -153,7 +186,7 @@ shot NAME                       save a screenshot";
         let golden = image::open(&approved)
             .with_context(|| format!("no approved {name}; look at the shot, then `make bless`"))?
             .into_rgba8();
-        let changed = compare(&golden, &shot)?;
+        let changed = difference(&golden, &shot)?;
         if let Some(difference) = changed {
             let path = self.session.output().join(format!("{name}.diff.png"));
             difference.save(&path)?;
@@ -164,6 +197,13 @@ shot NAME                       save a screenshot";
         }
         Ok(())
     }
+}
+
+/// Whether only scripts have such a line.
+fn is_own(line: &str) -> bool {
+    let verb = without_comment(line).split_whitespace().next();
+    let mut own = Script::LANGUAGE.lines();
+    verb.is_some() && own.any(|line| line.split(' ').next() == verb)
 }
 
 /// Runs script files side by side, each in its own folder of `output`. `bless` says whether their
@@ -178,7 +218,9 @@ pub fn run_all(
         let source =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let golden = bless.map(|bless| (path.with_extension("golden"), bless));
-        Script::new(output.join(name), golden)?.run(&path.to_string_lossy(), &source)?;
+        let mut script = Script::new(output.join(name), golden)?;
+        script.folder = path.parent().unwrap_or(Path::new("")).to_owned();
+        script.run(&path.to_string_lossy(), &source)?;
         println!("ok {}", name.display());
         anyhow::Ok(())
     };
@@ -201,7 +243,7 @@ pub fn run_all(
 }
 
 /// `None` when the images match, allowing for rounding between machines.
-fn compare(golden: &RgbaImage, shot: &RgbaImage) -> anyhow::Result<Option<RgbaImage>> {
+fn difference(golden: &RgbaImage, shot: &RgbaImage) -> anyhow::Result<Option<RgbaImage>> {
     const TOLERANCE: u8 = 8;
     const PIXELS: usize = 20;
     ensure!(

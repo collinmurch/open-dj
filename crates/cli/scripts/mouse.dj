@@ -1,12 +1,26 @@
 # Every control works with the mouse.
-library house:124 techno:131
+library house:124 techno:131 trance:138
 click row.1
 expect selected == techno
 click b.load
-click row.0
+wait 0.2
+expect b.deck == techno
+
+# The buttons are beside the row that is pointed at, without choosing it first.
+hover row.2
+expect selected == techno
+shot loading
 click a.load
+wait 0.2
+expect a.deck == trance
+expect selected == trance
+hover row.0
+click a.load
+wait 0.2
 expect a.deck == house
 expect b.deck == techno
+hover crossfader
+shot loaded
 
 click a.play
 click b.play

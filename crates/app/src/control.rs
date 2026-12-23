@@ -1,7 +1,7 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
 use crate::Edge;
-use engine::{Band, Command, DeckCommand, DeckId, Snapshot, range};
+use engine::{Band, DeckCommand, DeckId, Pace, Snapshot, Step, range};
 use std::{fmt, ops::RangeInclusive, str::FromStr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -9,6 +9,8 @@ pub enum Control {
     Deck(DeckId, DeckControl),
     Crossfader,
     OpenFolder,
+    /// Puts away the mix being performed.
+    StopMix,
     /// The boundary between two panels.
     Edge(Edge),
     /// Opens the list of places a bus can play.
@@ -17,6 +19,8 @@ pub enum Control {
     Choice(usize),
     /// A library row, counted from the top of the list.
     Row(usize),
+    /// A line of the mix being performed, counted from 1, as in the messages about them.
+    Line(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,6 +35,7 @@ pub enum DeckControl {
     Panel,
     /// The moving waveform, which can be pulled like a record.
     Waveform,
+    /// Beside the library row it would load.
     Load,
     Play,
     Cue,
@@ -40,11 +45,18 @@ pub enum DeckControl {
     Tempo,
     Trim,
     Eq(Band),
+    /// Takes away the highs one way, and the lows the other.
+    Filter,
+    /// Repeats the last beat, fading, even after the deck is silenced.
+    Echo,
     Fader,
+    Loop,
+    /// Higher or lower, at the same speed.
+    Key,
 }
 
 impl DeckControl {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 18] = [
         Self::Panel,
         Self::Waveform,
         Self::Load,
@@ -58,10 +70,14 @@ impl DeckControl {
         Self::Eq(Band::Low),
         Self::Eq(Band::Mid),
         Self::Eq(Band::High),
+        Self::Filter,
+        Self::Echo,
         Self::Fader,
+        Self::Loop,
+        Self::Key,
     ];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Panel => "deck",
             Self::Waveform => "waveform",
@@ -76,7 +92,11 @@ impl DeckControl {
             Self::Eq(Band::Low) => "low",
             Self::Eq(Band::Mid) => "mid",
             Self::Eq(Band::High) => "high",
+            Self::Filter => "filter",
+            Self::Echo => "echo",
             Self::Fader => "fader",
+            Self::Loop => "loop",
+            Self::Key => "key",
         }
     }
 }
@@ -103,6 +123,7 @@ impl Control {
             .chain([
                 Self::Crossfader,
                 Self::OpenFolder,
+                Self::StopMix,
                 Self::Output(Bus::Main),
                 Self::Output(Bus::Headphones),
             ])
@@ -120,8 +141,28 @@ impl Control {
             DeckControl::Cue => Some(deck.listening),
             DeckControl::Sync => Some(deck.synced),
             DeckControl::Monitor => Some(deck.monitor),
+            DeckControl::Loop => Some(deck.looping.is_some()),
             _ => None,
         }
+    }
+
+    /// From where a slider is at 0 to where it is at 1, in its own unit.
+    fn range(self) -> Option<RangeInclusive<f64>> {
+        let control = match self {
+            Self::Crossfader => return Some(widen(range::CROSSFADER)),
+            Self::Deck(_, control) => control,
+            _ => return None,
+        };
+        Some(match control {
+            DeckControl::Tempo => TEMPO_SLIDER,
+            DeckControl::Trim => widen(range::TRIM_DB),
+            DeckControl::Eq(_) => widen(range::EQ_DB),
+            DeckControl::Filter => widen(range::FILTER),
+            DeckControl::Echo => widen(range::ECHO),
+            DeckControl::Fader => widen(range::FADER),
+            DeckControl::Key => range::KEY,
+            _ => return None,
+        })
     }
 
     /// Where a slider sits, from 0 (left or bottom) to 1. `None` for controls that are pressed.
@@ -130,59 +171,66 @@ impl Control {
             return (self == Self::Crossfader).then_some(state.crossfader);
         };
         let deck = state.deck(id);
-        Some(match control {
-            DeckControl::Overview => to_fraction(deck.position, &(0.0..=deck.duration.max(1e-9))),
-            DeckControl::Tempo => to_fraction(deck.tempo, &TEMPO_SLIDER),
-            DeckControl::Trim => to_fraction(deck.trim_db.into(), &widen(range::TRIM_DB)),
-            DeckControl::Eq(band) => {
-                to_fraction(deck.eq_db[band as usize].into(), &widen(range::EQ_DB))
+        let value = match control {
+            DeckControl::Overview => {
+                return Some(to_fraction(deck.position, &(0.0..=deck.duration.max(1e-9))));
             }
-            DeckControl::Fader => deck.fader,
+            DeckControl::Tempo => deck.tempo,
+            DeckControl::Trim => deck.trim_db.into(),
+            DeckControl::Eq(band) => deck.eq_db[band as usize].into(),
+            DeckControl::Filter => deck.filter.into(),
+            DeckControl::Echo => deck.echo.into(),
+            DeckControl::Fader => deck.fader.into(),
+            DeckControl::Key => deck.key,
             _ => return None,
-        })
+        };
+        Some(to_fraction(value, &self.range()?))
     }
 
-    /// The command that moves a slider to `fraction`.
-    pub fn slide(self, fraction: f32, state: &Snapshot) -> Option<Command> {
-        let fraction = fraction.clamp(0.0, 1.0);
+    /// Moves a slider to `fraction`. The key only goes in steps, at once.
+    pub fn slide(self, fraction: f32, pace: Pace) -> Option<Step> {
+        let value = from_fraction(fraction.clamp(0.0, 1.0), &self.range()?);
         let Self::Deck(id, control) = self else {
-            return (self == Self::Crossfader).then_some(Command::Crossfader(fraction));
+            return Some(Step::Crossfader(value as f32, pace));
         };
         let command = match control {
-            DeckControl::Overview => {
-                DeckCommand::SeekSeconds(f64::from(fraction) * state.deck(id).duration)
-            }
-            DeckControl::Tempo => DeckCommand::Tempo(from_fraction(fraction, &TEMPO_SLIDER)),
-            DeckControl::Trim => {
-                DeckCommand::TrimDb(from_fraction(fraction, &widen(range::TRIM_DB)) as f32)
-            }
-            DeckControl::Eq(band) => {
-                DeckCommand::EqDb(band, from_fraction(fraction, &widen(range::EQ_DB)) as f32)
-            }
-            DeckControl::Fader => DeckCommand::Fader(fraction),
+            DeckControl::Tempo => DeckCommand::Tempo(value, pace),
+            DeckControl::Trim => DeckCommand::TrimDb(value as f32, pace),
+            DeckControl::Eq(band) => DeckCommand::EqDb(band, value as f32, pace),
+            DeckControl::Filter => DeckCommand::Filter(value as f32, pace),
+            DeckControl::Echo => DeckCommand::Echo(value as f32, pace),
+            DeckControl::Fader => DeckCommand::Fader(value as f32, pace),
+            DeckControl::Key => DeckCommand::Key(value),
             _ => return None,
         };
-        Some(Command::Deck(id, command))
+        Some(Step::Deck(id, command))
     }
 
-    /// As `slide`, but gently where the engine knows how.
-    pub fn ease(self, fraction: f32, state: &Snapshot) -> Option<Command> {
-        Some(match self.slide(fraction, state)? {
-            Command::Deck(id, DeckCommand::EqDb(band, db)) => {
-                Command::Deck(id, DeckCommand::EaseEqDb(band, db))
+    /// The fraction at which a slider shows `text`, in its own unit, or that a word for it means.
+    pub fn fraction_showing(self, text: &str) -> Option<f32> {
+        use DeckControl::{Echo, Eq, Fader, Filter, Key, Tempo, Trim};
+        match (self, text) {
+            (Self::Deck(_, Eq(_)), "flat")
+            | (Self::Deck(_, Filter) | Self::Crossfader, "center")
+            | (Self::Deck(_, Fader), "full") => return self.resting_fraction(),
+            (Self::Deck(_, Eq(_) | Fader | Echo), "off") | (Self::Crossfader, "a") => {
+                return Some(0.0);
             }
-            Command::Deck(id, DeckCommand::Fader(level)) => {
-                Command::Deck(id, DeckCommand::EaseFader(level))
-            }
-            Command::Deck(id, DeckCommand::TrimDb(db)) => {
-                Command::Deck(id, DeckCommand::EaseTrimDb(db))
-            }
-            Command::Deck(id, DeckCommand::Tempo(tempo)) => {
-                Command::Deck(id, DeckCommand::EaseTempo(tempo))
-            }
-            Command::Crossfader(position) => Command::EaseCrossfader(position),
-            command => command,
-        })
+            (Self::Crossfader, "b") => return Some(1.0),
+            _ => {}
+        }
+        let is_unit = |character: char| character == '%' || character.is_alphabetic();
+        let (amount, unit) = text.split_at(text.find(is_unit).unwrap_or(text.len()));
+        let amount = amount.parse::<f64>().ok()?;
+        let value = match (self, unit) {
+            (Self::Deck(_, Key), "") if amount.fract() == 0.0 => amount,
+            (Self::Deck(_, Trim | Eq(_)), "db") => amount,
+            (Self::Deck(_, Tempo), "%") => 1.0 + amount / 100.0,
+            (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
+            _ => return None,
+        };
+        let range = self.range()?;
+        range.contains(&value).then(|| to_fraction(value, &range))
     }
 
     /// Whether one deck can give this to the other: the same part of the sound, on both.
@@ -197,7 +245,12 @@ impl Control {
     /// Where a double click or double tap returns a slider to.
     pub fn resting_fraction(self) -> Option<f32> {
         match self {
-            Self::Crossfader | Self::Deck(_, DeckControl::Tempo | DeckControl::Trim) => Some(0.5),
+            Self::Crossfader
+            | Self::Deck(
+                _,
+                DeckControl::Tempo | DeckControl::Trim | DeckControl::Filter | DeckControl::Key,
+            ) => Some(0.5),
+            Self::Deck(_, DeckControl::Echo) => Some(0.0),
             Self::Deck(_, DeckControl::Eq(_)) => Some(to_fraction(0.0, &widen(range::EQ_DB))),
             Self::Deck(_, DeckControl::Fader) => Some(1.0),
             _ => None,
@@ -216,7 +269,10 @@ impl Control {
             DeckControl::Tempo => format!("{:+.1}%", (deck.tempo - 1.0) * 100.0),
             DeckControl::Trim => format!("{:+.1}", deck.trim_db),
             DeckControl::Eq(band) => format!("{:+.1}", deck.eq_db[band as usize]),
+            DeckControl::Filter => format!("{:+.0}%", deck.filter * 100.0),
+            DeckControl::Echo => format!("{:.0}%", deck.echo * 100.0),
             DeckControl::Fader => format!("{:.0}%", deck.fader * 100.0),
+            DeckControl::Key => format!("{:+.0}", deck.key),
             _ => return None,
         })
     }
@@ -236,11 +292,13 @@ impl fmt::Display for Control {
             Self::Deck(DeckId::B, control) => write!(formatter, "b.{}", control.name()),
             Self::Crossfader => formatter.write_str("crossfader"),
             Self::OpenFolder => formatter.write_str("open_folder"),
+            Self::StopMix => formatter.write_str("stop_mix"),
             Self::Edge(edge) => formatter.write_str(edge.name()),
             Self::Output(Bus::Main) => formatter.write_str("output.main"),
             Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),
             Self::Choice(index) => write!(formatter, "choice.{index}"),
             Self::Row(index) => write!(formatter, "row.{index}"),
+            Self::Line(number) => write!(formatter, "line.{number}"),
         }
     }
 }
@@ -251,6 +309,7 @@ impl FromStr for Control {
     fn from_str(name: &str) -> anyhow::Result<Self> {
         match name.split_once('.') {
             Some(("row", index)) => return Ok(Self::Row(index.parse()?)),
+            Some(("line", number)) => return Ok(Self::Line(number.parse()?)),
             Some(("choice", index)) => return Ok(Self::Choice(index.parse()?)),
             _ => {}
         }

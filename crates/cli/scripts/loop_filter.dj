@@ -1,0 +1,59 @@
+# The filter takes away one end of the sound, and a loop repeats four beats.
+library house:120:30 techno:126:30
+prepare h house on deck a
+prepare t techno on deck b
+key 2
+wait 1
+expect main.peak > 0.4
+drag a.filter 0
+wait 0.5
+wait 0.5
+expect main.peak < 0.25
+shot closed
+double a.filter
+expect a.filter == 0.5
+
+# Its key rides it, and two taps bring it back.
+press t
+swipe 0 60 0.2
+lift t
+expect a.filter > 0.6
+key t
+key t
+wait 1
+expect a.filter == 0.5
+press g
+swipe 0 -60 0.2
+lift g
+expect b.filter < 0.4
+
+# Pressed again, the loop lets go.
+click a.loop
+expect a.loop == 4
+shot looping
+wait 5
+expect a.position < 7
+expect main.gap_ms < 60
+key 6
+expect a.loop == none
+wait 1
+key n
+expect b.loop == 4
+click b.loop
+expect b.loop == none
+
+# Moving the track ends a loop.
+key 6
+expect a.loop == 4
+key 5
+expect a.loop == none
+
+# The narrowest decks have room for it.
+grab edge.mixer_left
+move -400 0 0.2
+release
+key 6
+hover b.loop
+shot narrow
+drag b.filter 0.5
+expect b.filter ~ 0.5 0.01

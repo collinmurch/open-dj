@@ -18,7 +18,7 @@ pub const PANEL_INSET: f32 = PANEL_BORDER + PANEL_PADDING;
 pub const HEADING: f32 = 26.0;
 
 pub enum Face {
-    Text(&'static str),
+    Text(SharedString),
     Icon(&'static str),
 }
 
@@ -42,6 +42,14 @@ impl DjView {
     pub(crate) fn area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         self.place(control)
             .on_hover(cx.listener(move |view, inside, _, cx| {
+                if let Control::Row(index) = control {
+                    // Still so over the buttons on it.
+                    if *inside {
+                        view.pointed_row = Some(index);
+                    } else if view.pointed_row == Some(index) {
+                        view.pointed_row = None;
+                    }
+                }
                 if *inside {
                     view.hovered = Some(control);
                 } else if view.hovered == Some(control) {
@@ -68,11 +76,13 @@ impl DjView {
             true => accent.blend(gpui::white().opacity(0.25)),
             false => theme::hovered(),
         };
+        let shown = self.is_shown_by_mix(control);
         let hint = keys::key_for(control, self.chord).map(|key| {
             key_hint(key, ink.opacity(0.5))
                 .absolute()
-                .top(px(4.0))
-                .right(px(5.0))
+                // Clear of the word, however narrow the button.
+                .top(px(1.0))
+                .right(px(4.0))
         });
         self.area(control, cx)
             .flex_1()
@@ -84,6 +94,9 @@ impl DjView {
             .rounded_md()
             .cursor_pointer()
             .bg(background)
+            .when(shown, |button| {
+                button.border_2().border_color(gpui::white())
+            })
             .hover(|style| style.bg(hovered))
             .active(|style| style.bg(accent.opacity(0.6)))
             .map(|button| match face {
@@ -137,7 +150,9 @@ impl DjView {
         let gripped =
             matches!(self.grip, Some(Grip::Slider { control: held, .. }) if held == control);
         let ridden = self.rides.iter().any(|ride| ride.control == control);
-        let in_use = gripped || ridden || (self.grip.is_none() && self.hovered == Some(control));
+        let shown = self.is_shown_by_mix(control);
+        let in_use =
+            shown || gripped || ridden || (self.grip.is_none() && self.hovered == Some(control));
         let fraction = control.fraction(&self.snapshot).unwrap_or_default();
         let rest = match control.resting_fraction() {
             Some(rest) if rest < 1.0 => rest,
@@ -219,6 +234,7 @@ impl DjView {
                 // As wide as any value, so nothing moves when the caption changes.
                 false => column.h_full().w(px(36.0)),
             })
+            .when(shown, |column| column.rounded_md().bg(accent.opacity(0.25)))
             .child(track)
             .child(caption)
     }

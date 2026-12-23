@@ -23,10 +23,12 @@ is its key. Deck A has the top two rows, deck B the bottom two.
 | Sync; hold for tempo | `3` | `c` |
 | Headphones; hold for trim | `4` | `v` |
 | Jump four beats; hold to move the track | `5` | `b` |
-| Hold for high, mid, low, level | `q` `w` `e` `r` | `a` `s` `d` `f` |
+| Loop four beats; with shift, roll while held | `6` | `n` |
+| Hold for key | `7` | `m` |
+| Hold for high, mid, low, level, filter, echo | `q` `w` `e` `r` `t` `y` | `a` `s` `d` `f` `g` `h` |
 
 **Loading.** Hold `tab` and slide two fingers to choose a track, then press `q` to load it on deck A
-or `a` for deck B. You can also drag it there.
+or `a` for deck B. You can also drag it there, or point at it and press Load A or Load B.
 
 **Sliders.** Hold the key and slide two fingers up or down; add shift for finer movement. Several held
 together move together. Hold the same EQ band or level on both decks and slide sideways to trade it
@@ -36,6 +38,10 @@ with shift.
 **The track.** Hold its key and slide sideways. A stopped track is pulled along like a record; a
 playing one speeds up or slows down a little, to line up the beats by ear. Tap to jump forward four
 beats, and with shift to jump back.
+
+**Effects.** An echo repeats the last beat, quieter each time, and goes on after the level closes, so it
+can carry a song out. A roll repeats half a beat, and when let go the song is where it would have been
+without it. Changing the key moves a song up or down in semitones without changing its speed.
 
 **The crossfader.** Hold space and slide sideways. With space down, `q` cuts to deck A and `a` to
 deck B. Tap space twice for the middle.
@@ -48,6 +54,50 @@ together. Choose speakers and headphones at the top right of the library.
 **The window.** Drag the gap between two panels to resize them, or far enough to close the waveforms,
 the mixer or the library. It catches at its original place, and a double click returns it there. Keys
 go on working for whatever is closed.
+
+## Mixes as text
+
+A mix can be written down, performed by the app, and followed on screen as it happens. Choose File ›
+Perform Mix, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
+
+```
+# The next song will come in without its bass.
+prepare future "Future Avenue" on deck b
+  sync on
+  low to off
+  cue at 4:05.8
+
+# On the last chorus, bring it in.
+at somebody 3:28.4
+  future.play on
+  future.fader to full over 4 bars
+
+# Trade the bass.
+after 8 bars
+  somebody.low to off over 1 bar
+  future.low to flat over 1 bar
+```
+
+`prepare` puts a song on a deck, with every slider at rest, and gives it a name; what is indented
+under it is about that song. `at` waits for a place in a song, as the deck's clock shows it, and
+`after` counts on from there. `every 2 bars, 8 times` repeats what is indented under it, for sixteen
+bars. Everything else happens at once, and what moves `over` a few bars does not hold up the lines
+below it. Beside each moment the app shows when in the mix it comes, and counts down to the next.
+
+A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
+tempo does not change its key. A mix that could not go as written, such as one that waits for a song
+that is not playing, says which line is wrong before it starts.
+
+Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. Click a
+line to go on from five seconds before it, forwards or back. It stays marked, counting down, until it
+happens. It sounds as it would have if the mix had been played that far, because it has been: the
+engine goes through it again from the top, silently, in about a tenth of a second. Songs that are not
+on a deck take about half a second more to read. Your headphones go on hearing the decks you chose.
+
+`cargo run -p cli -- help` has the whole language, which the tests are written in too.
+[mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work
+on a mix by ear and by numbers, `make mix` performs one in seconds, and can compare it with a
+recording.
 
 ## Working on it
 

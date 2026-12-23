@@ -1,7 +1,7 @@
-use app::{Assets, DjView, OpenFolder, Parts, SMALLEST_WINDOW};
+use app::{Assets, DjView, OpenFolder, OpenMix, Parts, SMALLEST_WINDOW, USUAL_WINDOW};
 use gpui::{
     App, AppContext as _, Bounds, CursorHideMode, KeyBinding, Menu, MenuItem, TitlebarOptions,
-    WindowBounds, WindowOptions, actions, px, size,
+    WindowBounds, WindowOptions, actions,
 };
 use host::Speakers;
 use library::Library;
@@ -30,10 +30,14 @@ fn start(cx: &mut App) -> anyhow::Result<()> {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-o", OpenFolder, None),
+        KeyBinding::new("cmd-m", OpenMix, None),
     ]);
     cx.set_menus([
         Menu::new("Open DJ").items([MenuItem::action("Quit Open DJ", Quit)]),
-        Menu::new("File").items([MenuItem::action("Open Folder…", OpenFolder)]),
+        Menu::new("File").items([
+            MenuItem::action("Open Folder…", OpenFolder),
+            MenuItem::action("Perform Mix…", OpenMix),
+        ]),
     ]);
     cx.on_window_closed(|cx, _| cx.quit()).detach();
 
@@ -47,7 +51,9 @@ fn start(cx: &mut App) -> anyhow::Result<()> {
         settings_path: support.join("settings.json"),
     };
 
-    let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+    let screen = cx.primary_display().map(|display| display.bounds().size);
+    let screen = screen.unwrap_or(USUAL_WINDOW);
+    let bounds = Bounds::centered(None, USUAL_WINDOW.min(&screen), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(SMALLEST_WINDOW),
@@ -62,6 +68,9 @@ fn start(cx: &mut App) -> anyhow::Result<()> {
             let mut view = DjView::new(parts, window, cx);
             if let Some(folder) = env::args_os().nth(1) {
                 view.open_folder(PathBuf::from(folder), cx);
+            }
+            if let Some(mix) = env::args_os().nth(2) {
+                view.open_mix(PathBuf::from(mix), cx);
             }
             view
         })

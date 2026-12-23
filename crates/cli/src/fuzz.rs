@@ -64,6 +64,10 @@ fn check(script: &Script) -> anyhow::Result<()> {
     let synced = DeckId::ALL.map(|id| state.deck(id).synced);
     ensure!(synced != [true, true], "both decks follow each other");
     for control in Control::all() {
+        // These scroll away with the row they are on.
+        if matches!(control, Control::Deck(_, DeckControl::Load)) {
+            continue;
+        }
         if session.read(|view| view.is_closed(control))? {
             continue;
         }
@@ -80,7 +84,7 @@ const RARE: [&str; 6] = [
     "unplug Speakers\nwait 2.1\nplug Speakers",
     "hover a.overview",
     "restart",
-    "resize 1024 640",
+    "resize 1116 640",
     "resize 1280 800",
     "resize 1728 1080",
 ];

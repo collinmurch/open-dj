@@ -1,17 +1,27 @@
 use crate::Audio;
 use engine::BeatGrid;
+use std::f64::consts::TAU;
 
 /// Onset-strength samples per second.
 const RATE: f64 = 400.0;
 const SLOWEST_BPM: f64 = 60.0;
 const FASTEST_BPM: f64 = 200.0;
 const USUAL_BPM: f64 = 125.0;
+/// A kick drum is deeper than nearly everything else.
+const KICK_HZ: f64 = 100.0;
 
 /// Fits one steady tempo to the whole track. `None` when nothing repeats.
 pub fn find_beats(audio: &Audio) -> Option<BeatGrid> {
     let onsets = onsets(audio);
     let coarse = coarse_period(&onsets)?;
-    let (first, period) = fit(&onsets, coarse, clearest_beat(&onsets, coarse));
+    let (mut first, mut period) = fit(&onsets, coarse, clearest_beat(&onsets, coarse));
+
+    // What is loudest may be between the beats, but the kick is on them.
+    let kicks = onsets_of_kicks(audio);
+    let off_beat = first + period / 2.0;
+    if strength(&kicks, period, off_beat) > strength(&kicks, period, first) {
+        (first, period) = fit(&onsets, period, off_beat);
+    }
 
     let frames_per_onset = audio.sample_rate / RATE;
     let first = first - (first / period).floor() * period;
@@ -20,6 +30,38 @@ pub fn find_beats(audio: &Audio) -> Option<BeatGrid> {
         .take_while(|&frame| frame < audio.frames.len() as f64)
         .collect::<Vec<_>>();
     BeatGrid::new(beats)
+}
+
+fn onsets_of_kicks(audio: &Audio) -> Vec<f32> {
+    /// So deep a sound is as clear in this fraction of the samples.
+    const FEWER: usize = 16;
+    let sample_rate = audio.sample_rate / FEWER as f64;
+    let follow = (1.0 - (-TAU * KICK_HZ / sample_rate).exp()) as f32;
+    let mut stages = [0.0f32; 2];
+    let frames = audio.frames.as_chunks::<FEWER>().0.iter().map(|chunk| {
+        let mean = chunk.iter().map(|frame| frame[0] + frame[1]).sum::<f32>() / FEWER as f32;
+        let deep = stages.iter_mut().fold(mean, |sample, stage| {
+            *stage += (sample - *stage) * follow;
+            *stage
+        });
+        [deep / 2.0; 2]
+    });
+    let frames = frames.collect();
+    onsets(&Audio {
+        sample_rate,
+        frames,
+    })
+}
+
+/// How strong the onsets are around every beat of the track.
+fn strength(onsets: &[f32], period: f64, first: f64) -> f32 {
+    let reach = period * 0.12;
+    let first = first - (first / period).floor() * period;
+    (0..)
+        .map(|beat| first + f64::from(beat) * period)
+        .take_while(|time| time + reach < onsets.len() as f64)
+        .flat_map(|time| &onsets[(time - reach).max(0.0) as usize..(time + reach) as usize])
+        .sum()
 }
 
 /// How sharply loudness rises at each moment.

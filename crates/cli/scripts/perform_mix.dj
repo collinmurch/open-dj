@@ -1,0 +1,64 @@
+# A mix written down is performed by itself, and shows what it is doing.
+library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
+perform mixes/bass_swap.dj
+expect performing == true
+wait 1
+expect a.deck == "Glass Harbour"
+expect b.deck == "Night Bus"
+expect a.play == true
+expect b.play == false
+expect b.low == 0
+
+# Beside the next moment is how long is left until it comes.
+expect line.9 == "-0:02"
+expect line.8 == none
+
+# Both start on the beat. A slider on its way says so.
+wait 5
+expect b.play == true
+expect phase_error ~ 0 0.0001
+expect b.bpm ~ 124 0.02
+expect b.fader > 0.3
+expect b.fader < 0.7
+shot moving
+wait 3
+expect a.filter < 0.5
+expect a.low < 0.5
+expect b.low > 0.3
+wait 1.2
+expect a.loop == 1
+shot looping
+wait 4
+expect performing == false
+expect a.play == false
+expect b.play == true
+expect b.fader == 1
+expect main.gap_ms < 5
+expect message == "3 tracks"
+
+# A hand on a control has the last word, and the mix goes on with the rest.
+perform mixes/bass_swap.dj
+wait 6
+drag b.fader 0.2
+wait 2.5
+expect b.fader ~ 0.2 0.02
+expect b.low > 0
+expect performing == true
+
+# Put away, it leaves everything as it is, even what was on its way.
+click stop_mix
+expect performing == false
+expect a.filter ~ 0.405 0.01
+expect row.0 == "Glass Harbour"
+wait 6
+expect a.filter ~ 0.405 0.01
+expect a.play == true
+expect b.play == true
+
+# What cannot be performed says why, before anything plays.
+library Low_Tide:120:20
+perform mixes/bass_swap.dj
+expect message == "No track in the library is called Glass Harbour"
+expect performing == false
+perform mixes/missing.dj
+expect message == "missing.dj: No such file or directory (os error 2)"

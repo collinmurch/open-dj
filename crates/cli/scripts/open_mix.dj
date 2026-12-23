@@ -1,0 +1,29 @@
+# A mix begins the same however the decks were left.
+library Glass_Harbour:120:40 Night_Bus:120:40 Low_Tide:131:40
+click row.0
+click a.load
+drag a.tempo 0.9
+click row.2
+click b.load
+click b.sync
+click a.play
+click b.play
+drag crossfader 0
+click b.monitor
+wait 1
+perform mixes/late_song.dj
+wait 1
+expect a.deck == "Glass Harbour"
+expect a.bpm ~ 120 0.01
+expect b.sync == false
+expect b.play == false
+expect crossfader == 0.5
+# Which decks are in the headphones is not up to the mix.
+expect b.monitor == true
+
+# A song prepared while another plays comes in on its beat.
+wait 4
+expect b.play == true
+expect phase_error ~ 0 0.004
+wait 4
+expect performing == false

@@ -8,17 +8,108 @@ pub struct TrackId(pub u64);
 pub struct Track {
     pub id: TrackId,
     pub sample_rate: f64,
-    pub frames: Box<[Frame]>,
     pub grid: Option<BeatGrid>,
+    /// None, in an outline.
+    frames: Box<[Frame]>,
+    length: usize,
 }
 
 impl Track {
+    pub fn new(
+        id: TrackId,
+        sample_rate: f64,
+        frames: impl Into<Box<[Frame]>>,
+        grid: Option<BeatGrid>,
+    ) -> Self {
+        let frames = frames.into();
+        Self {
+            id,
+            sample_rate,
+            grid,
+            length: frames.len(),
+            frames,
+        }
+    }
+
+    /// The same track without its sound, which is nearly all of its size. It is enough to know where
+    /// playing it leads.
+    pub fn outline(&self) -> Self {
+        Self::remembered(self.id, self.sample_rate, self.length, self.grid.clone())
+    }
+
+    /// An outline of what is known from before.
+    pub fn remembered(
+        id: TrackId,
+        sample_rate: f64,
+        length: usize,
+        grid: Option<BeatGrid>,
+    ) -> Self {
+        Self {
+            id,
+            sample_rate,
+            grid,
+            length,
+            frames: Box::default(),
+        }
+    }
+
+    pub fn is_outline(&self) -> bool {
+        self.frames.len() < self.length
+    }
+
     pub fn len(&self) -> f64 {
-        self.frames.len() as f64
+        self.length as f64
     }
 
     pub fn is_empty(&self) -> bool {
-        self.frames.is_empty()
+        self.length == 0
+    }
+
+    /// The place near `to` from which the track sounds most as it does from `from`, for `length`
+    /// frames. Changing from one to the other is then hard to hear. If something is struck just
+    /// after, that hides the change, and being on time matters more.
+    pub(crate) fn most_alike(&self, from: f64, to: f64, length: f64) -> f64 {
+        /// Enough to tell the shape of a wave.
+        const STRIDE: usize = 4;
+        /// How much more alike somewhere has to be to be worth going `reach` away for.
+        const FAR: f32 = 0.3;
+        let (from, middle) = (libm::floor(from) as i64, libm::floor(to) as i64);
+        let at = |index: i64| {
+            let index = usize::try_from(index).ok();
+            let frame = index.and_then(|index| self.frames.get(index));
+            frame.map_or(0.0, |frame| frame[0] + frame[1])
+        };
+        let energy = |from: i64, length: i64| {
+            let frames = (from..from + length).step_by(STRIDE);
+            frames.map(|index| at(index) * at(index)).sum::<f32>() / length as f32
+        };
+        let length = length as i64;
+        let is_struck = energy(middle + length, 3 * length) > 2.0 * energy(middle, length);
+        let reach = if is_struck {
+            length / 20
+        } else {
+            length * 3 / 5
+        };
+        let likeness = |offset: i64| {
+            let (mut both, mut ours, mut theirs) = (0.0f32, 1e-9f32, 1e-9f32);
+            for index in (0..length).step_by(STRIDE) {
+                let (a, b) = (at(from + index), at(middle + offset + index));
+                both += a * b;
+                ours += a * a;
+                theirs += b * b;
+            }
+            let far = offset as f32 / reach as f32;
+            both / libm::sqrtf(ours * theirs) - FAR * far * far
+        };
+        let best = |offsets: &mut dyn Iterator<Item = i64>| {
+            offsets
+                .map(|offset| (offset, likeness(offset)))
+                .max_by(|(_, a), (_, b)| a.total_cmp(b))
+                .map_or(0, |(offset, _)| offset)
+        };
+        let stride = STRIDE as i64;
+        let near = best(&mut (-reach..=reach).step_by(STRIDE));
+        to + best(&mut (near - stride + 1..near + stride)) as f64
     }
 
     /// Silent outside the track.

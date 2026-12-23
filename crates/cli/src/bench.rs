@@ -1,6 +1,9 @@
 use crate::{Script, session::Session};
 use analysis::{analyze, decode, find_beats};
-use engine::{Command, DeckCommand, DeckId, Engine, Frame, Output, TrackId};
+use anyhow::Context as _;
+use engine::{
+    Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Track, TrackId,
+};
 use std::{
     path::PathBuf,
     sync::Arc,
@@ -50,6 +53,11 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     }
     report("mix 10.7 ms of two synced decks", start.elapsed() / blocks);
 
+    let steps = long_mix(&analyzed.track);
+    let start = Instant::now();
+    Engine::rehearse(48_000.0, &steps, steps.len(), 0.0).context("it never ends")?;
+    report("go to the end of a 13 minute mix", start.elapsed());
+
     for line in ["click row.0", "click a.load", "click row.1", "click b.load"] {
         script.line(line)?;
     }
@@ -64,6 +72,25 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
         script.line(line)?;
     }
     time(script.session_mut(), "  with the mixer closed")
+}
+
+/// Two songs always playing, and always something moving.
+fn long_mix(track: &Arc<Track>) -> Vec<Step> {
+    let songs = (0..4).flat_map(|song| {
+        let deck = [DeckId::A, DeckId::B][song % 2];
+        let load = DeckCommand::Load(Arc::clone(track));
+        let start = [load, DeckCommand::Sync(true), DeckCommand::Play(true)];
+        let moves = (0..25).flat_map(move |bar| {
+            let level = DeckCommand::Fader(f32::from(bar % 2 == 0), Pace::Beats(16.0));
+            [
+                Step::Deck(deck, level),
+                Step::Wait(Moment::Seconds(780.0 / 100.0)),
+            ]
+        });
+        let start = start.map(|command| Step::Deck(deck, command));
+        start.into_iter().chain(moves)
+    });
+    songs.collect()
 }
 
 fn time(session: &mut Session, what: &str) -> anyhow::Result<()> {

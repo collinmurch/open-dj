@@ -4,8 +4,8 @@ use crate::{
     raster::SoftwareRenderer,
     stage::Stage,
 };
-use anyhow::{Context as _, ensure};
-use app::{Assets, Control, DjView, KEYMAP, Parts};
+use anyhow::{Context as _, bail, ensure};
+use app::{Assets, Control, DjView, KEYMAP, Line, Parts};
 use engine::{Frame, Output};
 use gpui::{
     AppContext as _, Bounds, HeadlessAppContext, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
@@ -113,6 +113,53 @@ impl Session {
             view.open_folder(folder.to_owned(), cx);
         })?;
         self.settle()
+    }
+
+    /// Opens a mix and starts it.
+    pub fn open_mix(&mut self, path: &Path) -> anyhow::Result<()> {
+        self.window.update(&mut self.cx, |view, _, cx| {
+            view.open_mix(path.to_owned(), cx);
+        })?;
+        self.settle()
+    }
+
+    /// Performs lines of a mix, letting time pass until they are done.
+    pub fn perform(&mut self, lines: Vec<Line>) -> anyhow::Result<()> {
+        ensure!(
+            !self.read(DjView::is_performing)?,
+            "a mix is being performed, which this would end"
+        );
+        self.window
+            .update(&mut self.cx, |view, _, cx| view.perform(lines, cx))?;
+        self.finish_performing(false)
+    }
+
+    /// Lets time pass until nothing is left to perform. `unseen`, nothing is drawn meanwhile, as when
+    /// the window is hidden: the sound is the same, and sooner ready.
+    pub fn finish_performing(&mut self, unseen: bool) -> anyhow::Result<()> {
+        /// Nothing changing for this long, it is waiting for what will not come.
+        const STUCK_SECONDS: u32 = 30;
+        self.recent = self.main.len();
+        let mut quiet = 0;
+        while self.read(DjView::is_performing)? {
+            if unseen {
+                self.pass_time();
+            } else {
+                self.frame()?;
+            }
+            let sounding = self.main[self.main.len() - AUDIO_PER_FRAME..]
+                .iter()
+                .any(|frame| *frame != Frame::default());
+            quiet = if sounding { 0 } else { quiet + 1 };
+            ensure!(
+                quiet < STUCK_SECONDS * FRAMES_PER_SECOND,
+                "it goes on waiting, but nothing is to be heard"
+            );
+        }
+        match self.read(|view| view.problem())? {
+            Some(problem) => bail!("{problem}"),
+            None => Ok(()),
+        }
     }
 
     pub fn stage(&self) -> &Stage {
@@ -340,12 +387,30 @@ impl Session {
     /// Finishes background work and shows its effect.
     fn settle(&mut self) -> anyhow::Result<()> {
         self.cx.run_until_parked();
+        // The engine has yet to hear of any of it, and what is on screen has to be right even so.
+        ensure!(
+            self.read(DjView::shows_every_track)?,
+            "a deck has a track, but its waveform is not shown"
+        );
         self.frame()?;
         Ok(())
     }
 
     /// One screen's worth of time. Returns how long the screen took to draw on this machine.
     fn frame(&mut self) -> anyhow::Result<Duration> {
+        self.pass_time();
+        let started = Instant::now();
+        let window = self.window.into();
+        let callbacks = self
+            .cx
+            .update_window(window, |_, window, cx| window.simulate_next_frame(cx))?;
+        self.is_redrawing = callbacks > 0;
+        self.cx.run_until_parked();
+        Ok(started.elapsed())
+    }
+
+    /// As long as a screen lasts, in which sound is played.
+    fn pass_time(&mut self) {
         let start = self.main.len();
         let end = start + AUDIO_PER_FRAME;
         self.main.resize(end, Frame::default());
@@ -359,14 +424,7 @@ impl Session {
         }
         self.cx
             .advance_clock(Duration::from_secs(1) / FRAMES_PER_SECOND);
-        let started = Instant::now();
-        let window = self.window.into();
-        let callbacks = self
-            .cx
-            .update_window(window, |_, window, cx| window.simulate_next_frame(cx))?;
-        self.is_redrawing = callbacks > 0;
         self.cx.run_until_parked();
-        Ok(started.elapsed())
     }
 
     /// How long each of the next `count` screens takes to draw.
@@ -414,6 +472,8 @@ fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
         "3" => Some("#"),
         "4" => Some("$"),
         "5" => Some("%"),
+        "6" => Some("^"),
+        "7" => Some("&"),
         _ => None,
     };
     let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;

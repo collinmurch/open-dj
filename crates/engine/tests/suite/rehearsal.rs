@@ -1,0 +1,207 @@
+use crate::rig::{Rig, peak, steady, tone, track};
+use engine::{
+    Band, Command, DeckCommand::*, DeckId::*, Engine, Moment::*, Output, Pace, Snapshot, Step,
+    Track,
+};
+use std::sync::Arc;
+
+const RATE: f64 = 48_000.0;
+
+/// A bit of everything a mix can do. Both songs are at their own speed, so that only what matters
+/// here can make a difference to the sound.
+fn mix() -> Vec<Step> {
+    let song = |beats| track(RATE, 60.0, steady(120.0, beats, 60.0), tone);
+    vec![
+        Step::Deck(A, Load(song(0.0))),
+        Step::Deck(B, Load(song(0.1))),
+        Step::Deck(B, Sync(true)),
+        Step::Deck(B, EqDb(Band::Low, -26.0, Pace::AT_ONCE)),
+        Step::Deck(A, Play(true)),
+        Step::Wait(Beats(5.0)),
+        Step::Deck(B, Play(true)),
+        Step::Deck(B, Fader(0.3, Pace::Beats(20.0))),
+        Step::Wait(Beats(4.0)),
+        Step::Deck(A, Loop(Some(0.75))),
+        Step::Wait(Beats(7.0)),
+        Step::Deck(A, Loop(None)),
+        Step::Deck(B, Roll(Some(0.5))),
+        Step::Wait(Beats(3.0)),
+        Step::Deck(B, Roll(None)),
+        Step::Crossfader(0.8, Pace::Beats(6.0)),
+        Step::Deck(A, Filter(0.4, Pace::Beats(4.0))),
+        Step::Wait(Reaches(A, 12.0)),
+        Step::Deck(A, Echo(0.6, Pace::AT_ONCE)),
+        Step::Deck(A, Play(false)),
+        Step::Wait(Beats(3.0)),
+        Step::Deck(B, SeekBeat(30.0)),
+        Step::Wait(Beats(8.0)),
+        Step::Deck(B, Play(false)),
+    ]
+}
+
+/// Performs from the top, until `count` steps are done.
+fn played(steps: &[Step], count: usize) -> Rig {
+    let mut rig = Rig::new(RATE);
+    let later = steps.iter().cloned().map(Command::Later);
+    let (main, cue) = (&mut [][..], &mut [][..]);
+    rig.engine.render(later, Output { main, cue });
+    while rig.engine.snapshot().performed < count as u64 {
+        rig.run(64.0 / RATE);
+    }
+    rig
+}
+
+fn rehearsed(steps: &[Step], count: usize) -> Rig {
+    let engine = Engine::rehearse(RATE, steps, count, 0.0).expect("it gets there");
+    Rig { engine, rate: RATE }
+}
+
+/// What does not depend on how long an engine has been going.
+fn place(rig: &Rig) -> Snapshot {
+    let mut snapshot = rig.engine.snapshot();
+    (snapshot.frames, snapshot.commands) = (0, 0);
+    for deck in &mut snapshot.decks {
+        deck.peak = 0.0;
+    }
+    snapshot
+}
+
+#[test]
+fn a_rehearsed_mix_goes_on_as_if_it_had_been_played() {
+    let steps = mix();
+    for count in 1..=steps.len() {
+        let (mut played, mut rehearsed) = (played(&steps, count), rehearsed(&steps, count));
+        // One has gone on for a chunk from where the other is.
+        let chunk = 64.0 / RATE;
+        rehearsed.run(chunk);
+        assert_eq!(place(&rehearsed), place(&played), "after {count} steps");
+        let ((one, _), (other, _)) = (rehearsed.run(6.0), played.run(6.0));
+        let apart = one.iter().zip(&other);
+        let apart = apart.map(|(one, other)| (one[0] - other[0]).abs());
+        let apart = apart.fold(0.0, f32::max);
+        assert!(apart < 2e-3, "after {count} steps the sound is {apart} off");
+        assert_eq!(place(&rehearsed), place(&played), "later, from {count}");
+    }
+}
+
+#[test]
+fn a_rehearsal_can_stop_a_little_before() {
+    let steps = mix();
+    for count in [18, 20, 23] {
+        let mut early = Engine::rehearse(RATE, &steps, count, 5.0)
+            .map(|engine| Rig { engine, rate: RATE })
+            .unwrap();
+        assert!(early.engine.snapshot().performed < count as u64);
+        early.run(5.0 + 64.0 / RATE);
+        let mut there = rehearsed(&steps, count);
+        there.run(64.0 / RATE);
+        assert_eq!(place(&early), place(&there), "{count}");
+    }
+    let start = Engine::rehearse(RATE, &steps, 6, 5.0).unwrap();
+    assert_eq!(start.snapshot().decks[0].position, 0.0);
+}
+
+#[test]
+fn songs_that_are_over_need_no_sound() {
+    let mut steps = mix();
+    let whole = rehearsed(&steps, 23);
+    let Step::Deck(_, Load(track)) = &mut steps[0] else {
+        unreachable!()
+    };
+    let outline: Track = track.outline();
+    assert_eq!((outline.len(), &outline.grid), (track.len(), &track.grid));
+    *track = Arc::new(outline);
+    assert_eq!(place(&rehearsed(&steps, 23)), place(&whole));
+}
+
+#[test]
+fn what_never_comes_is_not_waited_for() {
+    let song = track(RATE, 10.0, steady(120.0, 0.0, 10.0), tone);
+    let steps = [
+        Step::Deck(A, Load(song)),
+        Step::Wait(Reaches(A, 5.0)),
+        Step::Deck(A, Play(true)),
+    ];
+    assert!(Engine::rehearse(RATE, &steps, 3, 0.0).is_none());
+}
+
+#[test]
+fn one_engine_takes_over_from_another_without_a_click() {
+    let steps = mix();
+    let mut rig = played(&steps, 7);
+    // Not a whole number of chunks.
+    rig.run(1.0 + 10.0 / RATE);
+    let commands = rig.engine.snapshot().commands;
+    let next = rehearsed(&steps, 9);
+    let place = next.engine.snapshot().decks[0].position;
+    let (main, cue) = (&mut [][..], &mut [][..]);
+    let change = Command::Become(Box::new(next.engine));
+    rig.engine.render([change], Output { main, cue });
+    assert!(rig.engine.take_left().is_none());
+    let (main, _) = rig.run(0.1);
+    let steepest = main.windows(2).map(|pair| (pair[1][0] - pair[0][0]).abs());
+    // A tone of 220 Hz, as loud as this one is on both decks, climbs by 0.03.
+    assert!(steepest.fold(0.0, f32::max) < 0.04);
+    assert!(peak(&main) > 0.1);
+    let now = rig.engine.snapshot();
+    assert!((now.decks[0].position - place - 0.1).abs() < 0.01);
+    assert_eq!(now.commands, commands + 1);
+    assert!(rig.engine.take_left().is_some());
+    assert!(rig.engine.take_left().is_none());
+}
+
+#[test]
+fn going_elsewhere_in_a_mix_leaves_the_headphones_alone() {
+    let steps = mix();
+    let mut rig = played(&steps, 7);
+    let next = rehearsed(&steps, 9);
+    let commands = [
+        Command::Deck(A, Monitor(true)),
+        Command::Become(Box::new(next.engine)),
+    ];
+    let (main, cue) = (&mut [][..], &mut [][..]);
+    rig.engine.render(commands, Output { main, cue });
+    let monitors = rig.engine.snapshot().decks.map(|deck| deck.monitor);
+    assert_eq!(monitors, [true, false]);
+    assert!(peak(&rig.run(0.5).1) > 0.1);
+}
+
+#[test]
+fn an_echo_from_long_before_is_still_there() {
+    let song = |bpm| track(RATE, 60.0, steady(bpm, 0.0, 60.0), tone);
+    let steps = [
+        Step::Deck(A, Load(song(120.0))),
+        Step::Deck(B, Load(song(100.0))),
+        Step::Deck(A, Play(true)),
+        Step::Wait(Seconds(3.0)),
+        Step::Deck(A, Echo(1.0, Pace::AT_ONCE)),
+        Step::Wait(Seconds(0.5)),
+        // Its beat is not the one the echo keeps.
+        Step::Deck(A, Play(false)),
+        Step::Deck(B, Fader(0.0, Pace::AT_ONCE)),
+        Step::Deck(B, Play(true)),
+        Step::Wait(Seconds(12.0)),
+    ];
+    let (mut played, mut rehearsed) = (played(&steps, 10), rehearsed(&steps, 10));
+    rehearsed.run(64.0 / RATE);
+    let ((one, _), (other, _)) = (rehearsed.run(2.0), played.run(2.0));
+    assert!(peak(&other) > 0.1);
+    let apart = one.iter().zip(&other);
+    let apart = apart.map(|(one, other)| (one[0] - other[0]).abs());
+    assert!(apart.fold(0.0, f32::max) < 2e-3);
+}
+
+#[test]
+fn a_rehearsal_tells_when_everything_happens() {
+    let steps = mix();
+    let times = Engine::times(RATE, &steps);
+    assert_eq!(times.len(), steps.len());
+    // Beats last half a second here.
+    for (index, expected) in [(0, 0.0), (5, 2.5), (8, 4.5), (13, 9.5), (23, 21.0)] {
+        assert!((times[index] - expected).abs() < 0.01, "{index}: {times:?}");
+    }
+    let endless = [Step::Deck(A, Play(false)), Step::Wait(Reaches(A, 5.0))];
+    let song = track(RATE, 10.0, steady(120.0, 0.0, 10.0), tone);
+    let endless = [&[Step::Deck(A, Load(song))][..], &endless].concat();
+    assert_eq!(Engine::times(RATE, &endless), [0.0, 0.0]);
+}

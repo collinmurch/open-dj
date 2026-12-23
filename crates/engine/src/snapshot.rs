@@ -7,10 +7,18 @@ pub struct Snapshot {
     pub crossfader: f32,
     /// A control is still on its way to where it was eased.
     pub easing: bool,
+    /// How long a beat lasts, on the deck that sets the tempo.
+    pub beat: f64,
     /// Output frames rendered since the engine started.
     pub frames: u64,
     /// Commands applied since the engine started.
     pub commands: u64,
+    /// Steps of the score finished.
+    pub performed: u64,
+    /// How many seconds ago the last moment was that the score waited for.
+    pub waited: f64,
+    /// Steps of the score still to come.
+    pub to_perform: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,8 +41,22 @@ pub struct DeckSnapshot {
     pub monitor: bool,
     pub trim_db: f32,
     pub eq_db: [f32; 3],
+    /// From -1, only the lowest lows, to 1, only the highest highs.
+    pub filter: f32,
+    pub looping: Option<LoopSnapshot>,
+    /// In semitones.
+    pub key: f64,
+    pub echo: f32,
     pub fader: f32,
     pub peak: f32,
+}
+
+/// The stretch of a track that is repeating.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LoopSnapshot {
+    pub start: f64,
+    pub end: f64,
+    pub beats: f64,
 }
 
 impl Snapshot {
@@ -59,6 +81,12 @@ impl Snapshot {
                 .beat
                 .zip(deck.bpm)
                 .map(|(beat, bpm)| beat + seconds * bpm * (1.0 + deck.nudge) / 60.0);
+            if let Some(looping) = deck.looping.filter(|looping| deck.position >= looping.end) {
+                let length = looping.end - looping.start;
+                let rounds = libm::floor((deck.position - looping.start) / length);
+                deck.position -= rounds * length;
+                deck.beat = deck.beat.map(|beat| beat - rounds * looping.beats);
+            }
         }
         self
     }

@@ -4,13 +4,9 @@ use std::sync::Arc;
 pub fn track(rate: f64, seconds: f64, beats: Vec<f64>, wave: impl Fn(f64) -> Frame) -> Arc<Track> {
     let frames = (0..(rate * seconds) as usize)
         .map(|index| wave(index as f64 / rate))
-        .collect();
-    Arc::new(Track {
-        id: TrackId(1),
-        sample_rate: rate,
-        frames,
-        grid: BeatGrid::new(beats.iter().map(|beat| beat * rate).collect::<Vec<_>>()),
-    })
+        .collect::<Vec<_>>();
+    let grid = BeatGrid::new(beats.iter().map(|beat| beat * rate).collect::<Vec<_>>());
+    Arc::new(Track::new(TrackId(1), rate, frames, grid))
 }
 
 pub fn steady(bpm: f64, first: f64, seconds: f64) -> Vec<f64> {

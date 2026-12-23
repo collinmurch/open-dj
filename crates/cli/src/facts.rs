@@ -1,7 +1,7 @@
 //! What a script can observe, by name.
 
 use anyhow::{Context as _, bail};
-use app::{Control, DjView};
+use app::{Control, DeckControl, DjView};
 use engine::{DeckId, Frame};
 use std::{collections::BTreeMap, fmt};
 
@@ -86,13 +86,16 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         add(format!("{name}.speed"), deck.tempo.into());
     }
     for control in view.controls() {
-        let fraction = control.fraction(state).map(f64::from);
-        let shown = match (view.label(control), control.is_on(state)) {
-            (Some(words), _) => words.as_ref().into(),
-            (None, Some(on)) => on.into(),
-            (None, None) => match control {
-                Control::Edge(edge) => f64::from(view.panels().size_at(edge)).into(),
-                _ => fraction.into(),
+        let shown = match control {
+            Control::Deck(id, DeckControl::Loop) => {
+                let looping = state.deck(id).looping;
+                looping.map(|looping| looping.beats).into()
+            }
+            Control::Edge(edge) => f64::from(view.panels().size_at(edge)).into(),
+            _ => match (view.label(control), control.is_on(state)) {
+                (Some(words), _) => words.as_ref().into(),
+                (None, Some(on)) => on.into(),
+                (None, None) => control.fraction(state).map(f64::from).into(),
             },
         };
         add(control.to_string(), shown);
@@ -100,6 +103,11 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     add("phase_error".into(), state.phase_error().into());
     let selected = view.selected().map(|entry| entry.title.as_str());
     add("selected".into(), selected.into());
+    add("performing".into(), view.is_performing().into());
+    add(
+        "line".into(),
+        view.line_now().map(|line| line as f64).into(),
+    );
     add("message".into(), view.message().as_ref().into());
     add("main.peak".into(), peak(heard.main).into());
     add("main.gap_ms".into(), gap(heard).into());

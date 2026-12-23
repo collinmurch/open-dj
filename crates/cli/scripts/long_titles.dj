@@ -16,7 +16,7 @@ click b.play
 shot decks
 
 # The smallest window the app allows.
-resize 1024 640
+resize 1116 640
 click b.play
 drag a.overview 0.4
 drag b.tempo 0.6

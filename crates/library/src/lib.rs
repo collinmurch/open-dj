@@ -1,11 +1,12 @@
 //! The track collection: what is in it, and what has been learned about each track.
 
 use analysis::EXTENSIONS;
-use anyhow::Context as _;
-use engine::TrackId;
-use rusqlite::{Connection, params};
+use anyhow::{Context as _, bail};
+use engine::{BeatGrid, Track, TrackId};
+use rusqlite::{Connection, OptionalExtension as _, params};
 use std::{
     fs,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -22,6 +23,16 @@ pub struct Entry {
 pub struct Summary {
     pub seconds: f64,
     pub bpm: Option<f64>,
+}
+
+impl Summary {
+    pub fn of(track: &Track) -> Self {
+        let beats = track.grid.as_ref();
+        Self {
+            seconds: track.len() / track.sample_rate,
+            bpm: beats.map(|beats| beats.bpm(track.sample_rate)),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -41,32 +52,37 @@ impl Library {
                 modified INTEGER NOT NULL,
                 seconds REAL,
                 bpm REAL
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS outline (
+                track INTEGER PRIMARY KEY REFERENCES track ON DELETE CASCADE,
+                sample_rate REAL NOT NULL,
+                length INTEGER NOT NULL,
+                beats BLOB NOT NULL
             ) STRICT",
         )?;
         Ok(Self(connection))
     }
 
-    /// Makes the library hold exactly `files`. Unchanged ones keep their analysis.
+    /// Makes the library hold exactly `files`. Unchanged ones keep their analysis. One that has
+    /// changed is another track.
     pub fn replace(&mut self, files: &[File]) -> anyhow::Result<()> {
         let transaction = self.0.transaction()?;
         transaction.execute_batch(
-            "CREATE TEMP TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY); DELETE FROM seen",
+            "CREATE TEMP TABLE IF NOT EXISTS seen (id INTEGER, path TEXT, title TEXT, modified INTEGER);
+             DELETE FROM seen",
         )?;
-        for File { path, modified } in files {
+        for file in files {
+            let File { path, modified } = file;
             let title = path.file_stem().unwrap_or_default().to_string_lossy();
             let path = path.to_str().context("file name is not UTF-8")?;
-            transaction.execute("INSERT INTO seen VALUES (?1)", [path])?;
             transaction.execute(
-                "INSERT INTO track (path, title, modified) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (path) DO UPDATE
-                 SET modified = excluded.modified, seconds = NULL, bpm = NULL
-                 WHERE modified <> excluded.modified",
-                params![path, title, modified],
+                "INSERT INTO seen VALUES (?1, ?2, ?3, ?4)",
+                params![file.id(), path, title, modified],
             )?;
         }
-        transaction.execute(
-            "DELETE FROM track WHERE path NOT IN (SELECT path FROM seen)",
-            [],
+        transaction.execute_batch(
+            "DELETE FROM track WHERE (path, modified) NOT IN (SELECT path, modified FROM seen);
+             INSERT OR IGNORE INTO track (id, path, title, modified) SELECT * FROM seen",
         )?;
         transaction.commit()?;
         Ok(())
@@ -89,21 +105,81 @@ impl Library {
         Ok(entries.collect::<Result<_, _>>()?)
     }
 
-    pub fn record(&self, id: TrackId, summary: Summary) -> anyhow::Result<()> {
-        self.0.execute(
+    /// Remembers all there is to know about a track besides its sound. Does nothing if it is no
+    /// longer in the library.
+    pub fn record(&mut self, track: &Track) -> anyhow::Result<()> {
+        let Summary { seconds, bpm } = Summary::of(track);
+        let beats = track.grid.as_ref().map_or(&[][..], BeatGrid::beats);
+        let beats = beats.iter().flat_map(|beat| beat.to_le_bytes());
+        let id = track.id.0 as i64;
+        let transaction = self.0.transaction()?;
+        let known = transaction.execute(
             "UPDATE track SET seconds = ?2, bpm = ?3 WHERE id = ?1",
-            params![id.0 as i64, summary.seconds, summary.bpm],
+            params![id, seconds, bpm],
         )?;
+        if known > 0 {
+            transaction.execute(
+                "INSERT OR REPLACE INTO outline VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    id,
+                    track.sample_rate,
+                    track.len() as i64,
+                    beats.collect::<Vec<_>>()
+                ],
+            )?;
+        }
+        transaction.commit()?;
         Ok(())
+    }
+
+    /// A track without its sound. `None` if it has not been read.
+    pub fn outline(&self, id: TrackId) -> anyhow::Result<Option<Track>> {
+        let mut query = self
+            .0
+            .prepare("SELECT sample_rate, length, beats FROM outline WHERE track = ?1")?;
+        let outline = query.query_row([id.0 as i64], |row| {
+            let beats = row.get::<_, Vec<u8>>(2)?;
+            let beats = beats.as_chunks().0.iter().copied().map(f64::from_le_bytes);
+            let grid = BeatGrid::new(beats.collect::<Vec<_>>());
+            let length = row.get::<_, i64>(1)? as usize;
+            Ok(Track::remembered(id, row.get(0)?, length, grid))
+        });
+        Ok(outline.optional()?)
+    }
+}
+
+/// The track with this title, or the only one with it as a part of its title.
+pub fn titled<'a>(entries: &'a [Entry], title: &str) -> anyhow::Result<&'a Entry> {
+    let wanted = title.to_lowercase();
+    let titled = |entry: &&Entry| entry.title.to_lowercase() == wanted;
+    if let Some(entry) = entries.iter().find(titled) {
+        return Ok(entry);
+    }
+    let like = |entry: &&Entry| entry.title.to_lowercase().contains(&wanted);
+    let mut entries = entries.iter().filter(like);
+    match (entries.next(), entries.next()) {
+        (Some(entry), None) => Ok(entry),
+        (None, _) => bail!("No track in the library is called {title}"),
+        (Some(one), Some(two)) => bail!("{title} could be {} or {}", one.title, two.title),
     }
 }
 
 /// A music file, as it was when found.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Hash, PartialEq)]
 pub struct File {
     path: PathBuf,
     /// Milliseconds since 1970.
     modified: i64,
+}
+
+impl File {
+    /// Of the track in the file as it is now, and of no other ever, as an engine or a mix may still
+    /// have one that has gone from the library.
+    fn id(&self) -> i64 {
+        let mut hasher = DefaultHasher::new();
+        self.hash(&mut hasher);
+        hasher.finish() as i64
+    }
 }
 
 /// Every music file in `folder` and the folders within it. Slow for large collections.

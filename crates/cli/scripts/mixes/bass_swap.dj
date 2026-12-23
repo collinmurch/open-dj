@@ -1,0 +1,22 @@
+# Bring the night bus in without its bass.
+prepare glass "Glass Harbour" on deck a
+  cue at 0:02
+prepare night "Night Bus" on deck b
+  sync on
+  low to off
+  fader to off
+glass.play on
+at glass 0:06
+  night.play on
+  night.fader to full over 8 beats
+after 2 bars
+
+# Trade the bass, and close the filter on what is leaving.
+glass.low to off over 1 bar
+night.low to flat over 1 bar
+glass.filter to -80% over 2 bars
+after 1 bar
+  glass.loop 1 beat
+after 1 bar
+  glass.play off
+after 2 beats

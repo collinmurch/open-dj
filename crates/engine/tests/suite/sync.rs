@@ -1,5 +1,5 @@
 use crate::rig::{Rig, steady, track};
-use engine::{DeckCommand::*, DeckId::*};
+use engine::{DeckCommand::*, DeckId::*, Pace};
 
 const ONE_SAMPLE: f64 = 1.0 / 48_000.0;
 /// Playheads advance a whole chunk at a time.
@@ -65,7 +65,7 @@ fn follows_a_leader_whose_tempo_wanders() {
 #[test]
 fn follows_the_leaders_tempo_control() {
     let mut rig = synced(steady(120.0, 0.0, 90.0), steady(125.0, 0.0, 90.0), 90.0);
-    rig.send(A, [Tempo(1.06)]);
+    rig.send(A, [Tempo(1.06, Pace::AT_ONCE)]);
     rig.run(10.0);
     let snapshot = rig.engine.snapshot();
     assert!((snapshot.decks[1].bpm.unwrap() - 127.2).abs() < 1e-3);
@@ -156,7 +156,7 @@ fn half_and_double_time_meet() {
 #[test]
 fn changing_the_followers_tempo_releases_it() {
     let mut rig = synced(steady(120.0, 0.0, 90.0), steady(125.0, 0.0, 90.0), 90.0);
-    rig.send(B, [Tempo(1.1)]);
+    rig.send(B, [Tempo(1.1, Pace::AT_ONCE)]);
     rig.run(1.0);
     let deck = rig.engine.snapshot().decks[1];
     assert!(!deck.synced);

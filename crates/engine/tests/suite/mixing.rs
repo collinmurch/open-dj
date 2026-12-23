@@ -1,5 +1,5 @@
 use crate::rig::{Rig, peak, steady, tone, track};
-use engine::{Band, Command, DeckCommand::*, DeckId::*, Engine, Frame, Output};
+use engine::{Band, Command, DeckCommand::*, DeckId::*, Engine, Frame, Output, Pace};
 
 const RATE: f64 = 48_000.0;
 
@@ -12,14 +12,14 @@ fn playing(wave: fn(f64) -> Frame) -> Rig {
             TogglePlay,
         ],
     );
-    rig.send(B, [Fader(0.0)]);
+    rig.send(B, [Fader(0.0, Pace::AT_ONCE)]);
     rig
 }
 
 #[test]
 fn headphones_hear_a_deck_whose_fader_is_down() {
     let mut rig = playing(tone);
-    rig.send(A, [Fader(0.0), ToggleMonitor]);
+    rig.send(A, [Fader(0.0, Pace::AT_ONCE), ToggleMonitor]);
     rig.run(0.2);
     let (main, cue) = rig.run(0.5);
     assert_eq!(peak(&main), 0.0);
@@ -54,12 +54,17 @@ fn every_discontinuity_is_click_free() {
         Cue,
         Cue,
         ReleaseCue,
-        Fader(0.2),
-        EaseFader(1.0),
-        EaseTrimDb(-12.0),
-        EaseTempo(0.9),
+        Fader(0.2, Pace::AT_ONCE),
+        Fader(1.0, Pace::Gentle),
+        TrimDb(-12.0, Pace::Gentle),
+        Tempo(0.9, Pace::Gentle),
         Bend(0.005),
-        EaseEqDb(Band::Low, -26.0),
+        EqDb(Band::Low, -26.0, Pace::Gentle),
+        Filter(-0.5, Pace::AT_ONCE),
+        Loop(Some(0.25)),
+        Filter(0.5, Pace::Beats(0.1)),
+        Loop(None),
+        Filter(0.0, Pace::AT_ONCE),
     ] {
         rig.send(A, [command]);
         output.extend(rig.run(0.1).0);
@@ -72,11 +77,11 @@ fn every_discontinuity_is_click_free() {
 }
 
 #[test]
-fn crossfader_keeps_constant_power() {
+fn the_crossfader_leaves_the_other_deck_alone_until_past_the_middle() {
     let level = |position| {
         let mut rig = playing(tone);
         rig.engine.render(
-            [Command::Crossfader(position)],
+            [Command::Crossfader(position, Pace::AT_ONCE)],
             Output {
                 main: &mut [],
                 cue: &mut [],
@@ -85,8 +90,10 @@ fn crossfader_keeps_constant_power() {
         rig.run(0.2);
         peak(&rig.run(0.5).0)
     };
-    assert!((level(0.0) - 0.5).abs() < 0.01);
-    assert!((level(0.5) - 0.3536).abs() < 0.01);
+    let full = level(0.5);
+    assert!((full - 0.3536).abs() < 0.01);
+    assert!((level(0.0) - full).abs() < 1e-3);
+    assert!((level(0.75) - full * 0.707).abs() < 0.01);
     assert!(level(1.0) < 1e-3);
 }
 
@@ -99,12 +106,12 @@ fn low_band_cuts_bass_and_spares_treble() {
             A,
             [
                 Load(track(RATE, 3.0, vec![], wave)),
-                EqDb(Band::Low, -26.0),
+                EqDb(Band::Low, -26.0, Pace::AT_ONCE),
                 TogglePlay,
             ],
         );
         rig.engine.render(
-            [Command::Crossfader(0.0)],
+            [Command::Deck(A, TrimDb(3.0103, Pace::AT_ONCE))],
             Output {
                 main: &mut [],
                 cue: &mut [],
@@ -126,7 +133,7 @@ fn block_size_does_not_change_the_mix() {
             Command::Deck(A, load(120.0)),
             Command::Deck(B, load(127.0)),
             Command::Deck(B, ToggleSync),
-            Command::Deck(B, EqDb(Band::Mid, -12.0)),
+            Command::Deck(B, EqDb(Band::Mid, -12.0, Pace::AT_ONCE)),
             Command::Deck(A, TogglePlay),
             Command::Deck(B, TogglePlay),
         ];
@@ -181,4 +188,34 @@ fn changing_the_output_rate_keeps_the_mix() {
     let (main, _) = rig.run(1.0);
     assert!((rig.engine.snapshot().decks[0].position - 2.0).abs() < 0.003);
     assert!((peak(&main) - 0.3536).abs() < 0.01);
+}
+
+#[test]
+fn filter_cuts_one_end_or_the_other() {
+    let level = |frequency: f64, amount: f32| {
+        let mut rig = Rig::new(RATE);
+        let wave = move |time: f64| [(time * frequency * std::f64::consts::TAU).sin() as f32; 2];
+        rig.send(
+            A,
+            [
+                Load(track(RATE, 3.0, vec![], wave)),
+                Filter(amount, Pace::AT_ONCE),
+                TogglePlay,
+            ],
+        );
+        rig.engine.render(
+            [Command::Deck(A, TrimDb(3.0103, Pace::AT_ONCE))],
+            Output {
+                main: &mut [],
+                cue: &mut [],
+            },
+        );
+        rig.run(0.5);
+        peak(&rig.run(0.5).0)
+    };
+    assert!(level(100.0, -0.6) > 0.9);
+    assert!(level(7_900.0, -0.6) < 0.02);
+    assert!(level(100.0, 0.6) < 0.05);
+    assert!(level(7_900.0, 0.6) > 0.9);
+    assert!((level(7_900.0, 0.0) - 1.0).abs() < 0.01);
 }

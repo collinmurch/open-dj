@@ -54,6 +54,8 @@ impl DjView {
             (DeckControl::Eq(Band::High), "HIGH"),
             (DeckControl::Eq(Band::Mid), "MID"),
             (DeckControl::Eq(Band::Low), "LOW"),
+            (DeckControl::Filter, "FILT"),
+            (DeckControl::Echo, "ECHO"),
             (DeckControl::Fader, "LEVEL"),
         ]
         .map(|(control, label)| {
