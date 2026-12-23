@@ -14,15 +14,18 @@ Each crate does one job:
 - **cli** drives the real app without a window, for testing.
 
 The engine owns everything about the mix. The app sends it commands and draws what it reports back.
-Slow work, such as reading files, never happens while drawing or playing sound.
+A mix (`mixes/*.dj`) is parsed by the app and performed by the engine, so it keeps time whatever the
+interface is doing. Slow work, such as reading files, never happens while drawing or playing sound.
 
 ## Working on it
 
 - Every behaviour a user would notice has an end-to-end script, written as the user would do it. To
   fix a bug, first write the script that shows it.
 - Check what is heard and seen, not internal state.
-- Scripts, random use and `dj repl`, for trying things by hand, all speak one language. A new control
+- Scripts, mixes, random use and `dj repl`, for trying things by hand, all speak one language. Mixes
+  have only its musical half; hands, devices and checks are for scripts. A new control
   works in it as soon as the app defines the control and what it shows. Extend the language only for
   a new kind of gesture, device or measurement.
+- To make a mix like a recording of one, change it and repeat `make mix` until they agree.
 - Look at a changed screenshot before approving it.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.

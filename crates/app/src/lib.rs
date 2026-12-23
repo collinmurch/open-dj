@@ -4,8 +4,10 @@ mod control;
 mod deck;
 mod keys;
 mod layout;
+mod mix;
 mod mixer;
 mod outputs;
+mod performance;
 mod settings;
 mod theme;
 mod view;
@@ -16,9 +18,12 @@ pub use assets::{Assets, load_fonts};
 pub use control::{Bus, Control, DeckControl};
 pub use keys::{CHORDS, KEYMAP, KeyAction};
 pub use layout::Edge;
-pub use view::{DjView, OpenFolder, Parts};
+pub use mix::{Line, Mix, Parser, without_comment};
+pub use view::{DjView, OpenFolder, OpenMix, Parts};
 
 use gpui::{Pixels, Size, px, size};
 
 /// The smallest window that shows every control.
-pub const SMALLEST_WINDOW: Size<Pixels> = size(px(1024.0), px(640.0));
+/// Unless the screen is smaller.
+pub const USUAL_WINDOW: Size<Pixels> = size(px(1440.0), px(860.0));
+pub const SMALLEST_WINDOW: Size<Pixels> = size(px(1116.0), px(640.0));

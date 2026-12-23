@@ -1,5 +1,5 @@
-use crate::Track;
-use alloc::sync::Arc;
+use crate::{Engine, Track};
+use alloc::{boxed::Box, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeckId {
@@ -40,13 +40,58 @@ pub enum CueAction {
     Set,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum Command {
     Deck(DeckId, DeckCommand),
     /// 0 is fully deck A, 1 is fully deck B.
     Crossfader(f32),
-    /// As `Crossfader`, but gently.
-    EaseCrossfader(f32),
+    /// As `Crossfader`, but gradually.
+    EaseCrossfader(f32, Pace),
+    /// Adds to the end of the score, which the engine performs by itself, in time with the music.
+    Later(Step),
+    /// Forgets the rest of the score, if any is left, and what it was moving stays where it has got
+    /// to.
+    DropScore,
+    /// Goes over to an engine that has been somewhere else, such as one that has rehearsed.
+    Become(Box<Engine>),
+}
+
+/// Part of a score. Moves happen at once, one after another; only waiting takes time.
+#[derive(Clone, Debug)]
+pub enum Step {
+    Deck(DeckId, DeckCommand),
+    Crossfader(f32, Pace),
+    Wait(Moment),
+}
+
+/// When a score goes on. Lengths are measured from the moment before, so lateness never adds up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Moment {
+    Seconds(f64),
+    /// Of the deck that sets the tempo.
+    Beats(f64),
+    /// When a deck reaches the beat nearest to this many seconds into its track.
+    Reaches(DeckId, f64),
+}
+
+/// How long a control takes to get where it is going.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    /// Quick, but not abrupt.
+    Gentle,
+    Seconds(f64),
+    Beats(f64),
+}
+
+impl Pace {
+    /// `None` leaves it to the control.
+    pub(crate) fn seconds(self, beat: f64) -> Option<f64> {
+        match self {
+            Self::Gentle => None,
+            Self::Seconds(seconds) => Some(seconds),
+            Self::Beats(beats) => Some(beats * beat),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -54,11 +99,20 @@ pub enum DeckCommand {
     /// The sender must keep its own `Arc` until the engine has let go, so the engine never frees.
     Load(Arc<Track>),
     TogglePlay,
+    Play(bool),
     /// Does what `CueAction` says it would do now.
     Cue,
     /// Ends `CueAction::Listen`, back at the cue point. Otherwise does nothing.
     ReleaseCue,
     SeekSeconds(f64),
+    /// To the beat nearest to this many seconds in.
+    SeekBeat(f64),
+    /// Repeats this many beats, from the one nearest the playhead, or changes how much of a loop
+    /// repeats. `None` plays on. Moving the playhead also ends it.
+    Loop(Option<f64>),
+    /// As `Loop`, but the track goes on unheard underneath: `None` returns to where it would have
+    /// been by now. Without a roll, `None` does nothing.
+    Roll(Option<f64>),
     /// Takes hold of the track, like a hand on a record. It then moves, audibly, only by `Drag`.
     Grab,
     /// Moves a held track by this many seconds of its own time.
@@ -67,21 +121,36 @@ pub enum DeckCommand {
     JumpBeats(f64),
     /// Also stops this deck following the other.
     Tempo(f64),
-    /// As `Tempo`, but gently.
-    EaseTempo(f64),
+    /// As `Tempo`, but gradually.
+    EaseTempo(f64, Pace),
+    /// As `EaseTempo`, but says what the beats per minute should become.
+    EaseBpm(f64, Pace),
+    /// How many semitones higher the track sounds, to the nearest one. Its speed stays the same.
+    Key(f64),
     /// Shifts a playing track by this many seconds, by briefly bending its speed. Asked for faster
     /// than that can go, the rest is forgotten.
     Bend(f64),
     /// Follow the other deck's beats, or stop. Whenever one deck plays alone, it leads.
     ToggleSync,
+    Sync(bool),
     ToggleMonitor,
+    Monitor(bool),
     TrimDb(f32),
-    /// As `TrimDb`, but gently.
-    EaseTrimDb(f32),
+    /// As `TrimDb`, but gradually.
+    EaseTrimDb(f32, Pace),
     EqDb(Band, f32),
-    /// As `EqDb`, but gently.
-    EaseEqDb(Band, f32),
+    /// As `EqDb`, but gradually.
+    EaseEqDb(Band, f32, Pace),
     Fader(f32),
-    /// As `Fader`, but gently.
-    EaseFader(f32),
+    /// As `Fader`, but gradually.
+    EaseFader(f32, Pace),
+    /// Below 0 takes away the highs, more and more towards -1. Above 0 takes away the lows.
+    Filter(f32),
+    /// As `Filter`, but gradually.
+    EaseFilter(f32, Pace),
+    /// How loud each repeat of the last beat is, against the one before. It comes after the fader
+    /// and crossfader, so it goes on when they close.
+    Echo(f32),
+    /// As `Echo`, but gradually.
+    EaseEcho(f32, Pace),
 }

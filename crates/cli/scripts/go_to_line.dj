@@ -1,0 +1,77 @@
+# Clicking a line of a mix goes on from there, as if it had been played that far.
+library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
+perform mixes/bass_swap.dj
+wait 2
+expect line == 9
+expect b.play == false
+
+# Scrolled to somewhere else, the text stays there while the mix goes on.
+hover line.9
+swipe 0 200 0.3
+wait 2.5
+expect line == 12
+
+# Ahead, to the bass being traded. What came before has been done, and the beat is kept.
+hover line.18
+shot pointing
+click line.18
+wait 0.5
+expect line == 18
+expect a.play == true
+expect b.play == true
+expect b.fader == 1
+expect b.bpm ~ 124 0.02
+expect phase_error ~ 0 0.0001
+expect a.position ~ 10.1 0.4
+expect a.low < 1
+expect a.low > 0
+expect a.filter < 0.5
+expect main.gap_ms < 5
+wait 2
+expect a.loop == 1
+
+# Back, to before the other song came in. Loops and sliders are as they were.
+swipe 0 -200 0.3
+click line.9
+wait 0.5
+expect line == 9
+expect a.loop == none
+expect a.position ~ 2.6 0.3
+expect a.filter == 0.5
+expect a.low > 0.5
+expect b.play == false
+expect b.fader == 0
+
+# A note leads to what it is about, and the last of several clicks is the one that counts.
+hover line.9
+swipe 0 100 0.3
+click line.12
+click line.10
+click line.14
+wait 0.3
+expect line == 18
+expect b.fader == 1
+expect a.position ~ 9.9 0.4
+
+# A hand on a control does not outlast going somewhere else.
+drag b.fader 0.2
+click line.12
+wait 2
+expect line == 12
+expect b.fader ~ 0.5 0.1
+
+# The top is the start.
+swipe 0 -300 0.3
+click line.1
+wait 0.5
+expect a.position ~ 2.6 0.3
+expect b.play == false
+
+# And it goes on to the end from wherever that was.
+hover line.9
+swipe 0 300 0.3
+click line.20
+wait 4
+expect performing == false
+expect a.play == false
+expect b.play == true

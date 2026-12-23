@@ -18,8 +18,8 @@ pub const BETWEEN_STRIPS: f32 = 2.0;
 const LEAST_STRIP: f32 = 32.0;
 const LEAST_DECK_HEIGHT: f32 = 180.0;
 /// Any narrower, and the words on its buttons meet their keys.
-const LEAST_DECK_WIDTH: f32 = 275.0;
-const LEAST_MIXER: f32 = 380.0;
+const LEAST_DECK_WIDTH: f32 = 311.0;
+const LEAST_MIXER: f32 = 462.0;
 /// Its heading always shows, as that is where problems are reported and outputs are chosen.
 const CLOSED_LIBRARY: f32 = HEADING + 2.0 * PANEL_INSET;
 /// Room for one row.
@@ -91,7 +91,7 @@ impl Default for Layout {
         Self {
             strip: 110.0,
             decks: 270.0,
-            mixer: 442.0,
+            mixer: 500.0,
             library_open: true,
         }
     }

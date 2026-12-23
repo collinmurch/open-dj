@@ -11,6 +11,10 @@ pub struct Snapshot {
     pub frames: u64,
     /// Commands applied since the engine started.
     pub commands: u64,
+    /// Steps finished since the score was last dropped.
+    pub performed: u64,
+    /// Steps of the score still to come.
+    pub to_perform: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +37,15 @@ pub struct DeckSnapshot {
     pub monitor: bool,
     pub trim_db: f32,
     pub eq_db: [f32; 3],
+    /// From -1, only the lowest lows, to 1, only the highest highs.
+    pub filter: f32,
+    /// How many beats are repeating.
+    pub looping: Option<f64>,
+    /// The loop is a roll, over which the track goes on unheard.
+    pub rolling: bool,
+    /// In semitones.
+    pub key: f64,
+    pub echo: f32,
     pub fader: f32,
     pub peak: f32,
 }

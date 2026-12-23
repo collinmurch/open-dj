@@ -1,6 +1,6 @@
 use crate::{
     BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, Track,
-    dsp::{Dial, EASE_SECONDS, Eq, Smooth, db_to_gain},
+    dsp::{Dial, EASE_SECONDS, Echo, Eq, Filter, Smooth, db_to_gain},
     range,
 };
 use alloc::sync::Arc;
@@ -13,6 +13,10 @@ const TEMPO_EASE: f64 = 0.2;
 const DECLICK_SECONDS: f64 = 0.004;
 /// How closely a held track follows the hand: smooth between screen frames, but not sluggish.
 const HAND_SECONDS: f64 = 0.015;
+/// How long it takes to come back into step with the playhead, which has to be over by the beat.
+const SPLICE_SECONDS: f64 = 0.01;
+/// The furthest the sound is from the playhead before it comes back without waiting for a beat.
+const MOST_DRIFT_SECONDS: f64 = 0.015;
 
 /// What a deck was playing before a discontinuity, fading out under what replaced it.
 #[derive(Debug)]
@@ -21,6 +25,18 @@ struct Ghost {
     position: f64,
     step: f64,
     gain: f32,
+    /// How long it takes to fade out.
+    seconds: f64,
+}
+
+/// A stretch of the track that repeats, in source frames.
+#[derive(Clone, Copy, Debug)]
+struct Loop {
+    start: f64,
+    beats: f64,
+    end: f64,
+    /// Of a roll, how much of the track has gone by unheard.
+    missed: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -28,9 +44,19 @@ pub struct Deck {
     pub track: Option<Arc<Track>>,
     /// Playhead in source frames. Negative before the track starts.
     pub position: f64,
+    /// How many source frames the sound is ahead of the playhead. It goes at the speed that puts it
+    /// in the wanted key, while the playhead goes at the tempo.
+    drift: f64,
+    /// In semitones.
+    key: f64,
+    /// How fast the sound goes, against how it was recorded.
+    pitch: f64,
     pub playing: bool,
     pub tempo: f64,
     tempo_goal: Option<f64>,
+    /// How far tempo eases in a second.
+    tempo_speed: f64,
+    looping: Option<Loop>,
     /// Seconds still to be made up by bending.
     bend: f64,
     /// The change of speed that is making them up.
@@ -50,7 +76,9 @@ pub struct Deck {
     trim_db: Dial,
     trim: Smooth,
     eq: Eq,
+    filter: Filter,
     fader: Dial,
+    echo: Echo,
     level: Smooth,
     monitor: Smooth,
     peak: f32,
@@ -61,9 +89,14 @@ impl Deck {
         Self {
             track: None,
             position: 0.0,
+            drift: 0.0,
+            key: 0.0,
+            pitch: 1.0,
             playing: false,
             tempo: 1.0,
             tempo_goal: None,
+            tempo_speed: 0.0,
+            looping: None,
             bend: 0.0,
             nudge: 0.0,
             held: None,
@@ -77,21 +110,27 @@ impl Deck {
             trim_db: Dial::new(0.0),
             trim: Smooth::new(1.0),
             eq: Eq::new(output_rate),
+            filter: Filter::new(output_rate),
             fader: Dial::new(1.0),
+            echo: Echo::new(output_rate),
             level: Smooth::new(1.0),
             monitor: Smooth::new(0.0),
             peak: 0.0,
         }
     }
 
-    pub fn apply(&mut self, command: DeckCommand) {
+    /// `beat` is how many seconds one lasts, for moves measured in them.
+    pub fn apply(&mut self, command: DeckCommand, beat: f64) {
         match command {
             DeckCommand::Load(track) => {
                 self.leave_ghost();
                 self.track = Some(track);
                 self.position = 0.0;
                 self.cue = 0.0;
+                self.looping = None;
                 self.tempo = 1.0;
+                self.key = 0.0;
+                self.pitch = 1.0;
                 self.tempo_goal = None;
                 self.playing = false;
                 self.listening = false;
@@ -109,6 +148,11 @@ impl Deck {
                 self.playing = !self.playing;
                 self.fade = 0.0;
             }
+            DeckCommand::Play(playing) => {
+                if playing != (self.playing && !self.listening) {
+                    self.apply(DeckCommand::TogglePlay, beat);
+                }
+            }
             DeckCommand::Cue => match self.cue_action() {
                 CueAction::Return => self.return_to_cue(),
                 CueAction::Listen => {
@@ -123,11 +167,26 @@ impl Deck {
             DeckCommand::SeekSeconds(seconds) => {
                 if let Some(track) = &self.track {
                     let target = (seconds * track.sample_rate).clamp(0.0, track.len());
-                    self.jump(target);
+                    self.seek(target);
                 }
+            }
+            DeckCommand::SeekBeat(seconds) => {
+                if let Some(target) = self.nearest_beat(seconds) {
+                    self.seek(target);
+                }
+            }
+            DeckCommand::Loop(None) => self.looping = None,
+            DeckCommand::Loop(Some(beats)) => self.start_loop(beats, false),
+            DeckCommand::Roll(Some(beats)) => self.start_loop(beats, true),
+            DeckCommand::Roll(None) => {
+                self.end_roll();
             }
             DeckCommand::Grab => {
                 if self.track.is_some() && self.held.is_none() {
+                    if self.drift != 0.0 {
+                        self.leave_ghost();
+                    }
+                    self.looping = None;
                     self.held = Some(self.position);
                     if !self.playing {
                         self.motion.set(0.0);
@@ -151,35 +210,66 @@ impl Deck {
                 {
                     let target = grid.frame_at(grid.beat_at(self.position) + beats);
                     let target = target.clamp(0.0, track.len());
-                    self.jump(target);
+                    self.seek(target);
                 }
             }
             DeckCommand::Tempo(tempo) => {
                 self.tempo = tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end());
                 self.tempo_goal = None;
             }
-            DeckCommand::EaseTempo(tempo) => {
-                self.tempo_goal = Some(tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end()));
+            DeckCommand::EaseTempo(tempo, pace) => {
+                let goal = tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end());
+                self.tempo_speed = match pace.seconds(beat) {
+                    Some(seconds) => (goal - self.tempo).abs() / seconds.max(1e-3),
+                    None => TEMPO_EASE / EASE_SECONDS,
+                };
+                self.tempo_goal = Some(goal);
+            }
+            DeckCommand::EaseBpm(bpm, pace) => {
+                if let Some(native) = self.native_bpm() {
+                    self.apply(DeckCommand::EaseTempo(bpm / native, pace), beat);
+                }
+            }
+            DeckCommand::Key(semitones) => {
+                let semitones = semitones.clamp(*range::KEY.start(), *range::KEY.end());
+                self.key = libm::round(semitones);
+                self.pitch = libm::exp2(self.key / 12.0);
             }
             DeckCommand::Bend(seconds) => {
                 let most = STEEPEST_BEND * BEND_SECONDS;
                 self.bend = (self.bend + seconds).clamp(-most, most);
             }
             DeckCommand::ToggleMonitor => self.monitor.target = 1.0 - self.monitor.target,
+            DeckCommand::Monitor(on) => self.monitor.target = f32::from(u8::from(on)),
             DeckCommand::TrimDb(db) => {
                 self.trim_db
                     .set(db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end()));
             }
-            DeckCommand::EaseTrimDb(db) => {
-                self.trim_db
-                    .ease(db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end()));
+            DeckCommand::EaseTrimDb(db, pace) => {
+                let db = db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end());
+                self.trim_db.ease(db, pace.seconds(beat));
             }
             DeckCommand::EqDb(band, db) => self.eq.set(band, db),
-            DeckCommand::EaseEqDb(band, db) => self.eq.ease(band, db),
+            DeckCommand::EaseEqDb(band, db, pace) => {
+                self.eq.ease(band, db, pace.seconds(beat));
+            }
             DeckCommand::Fader(level) => self.fader.set(level.clamp(0.0, 1.0)),
-            DeckCommand::EaseFader(level) => self.fader.ease(level.clamp(0.0, 1.0)),
+            DeckCommand::EaseFader(level, pace) => {
+                self.fader.ease(level.clamp(0.0, 1.0), pace.seconds(beat));
+            }
+            DeckCommand::Filter(amount) => self.filter.dial.set(amount.clamp(-1.0, 1.0)),
+            DeckCommand::EaseFilter(amount, pace) => {
+                let amount = amount.clamp(-1.0, 1.0);
+                self.filter.dial.ease(amount, pace.seconds(beat));
+            }
+            DeckCommand::Echo(amount) => self.echo.dial.set(amount.clamp(0.0, 1.0)),
+            DeckCommand::EaseEcho(amount, pace) => {
+                self.echo
+                    .dial
+                    .ease(amount.clamp(0.0, 1.0), pace.seconds(beat));
+            }
             // Sync sets the tempo from here on.
-            DeckCommand::ToggleSync => self.tempo_goal = None,
+            DeckCommand::ToggleSync | DeckCommand::Sync(_) => self.tempo_goal = None,
         }
     }
 
@@ -197,8 +287,105 @@ impl Deck {
         }
     }
 
+    /// Stops everything the score was moving.
+    pub fn settle(&mut self) {
+        self.tempo_goal = None;
+        for dial in [
+            &mut self.trim_db,
+            &mut self.fader,
+            &mut self.filter.dial,
+            &mut self.echo.dial,
+        ] {
+            dial.set(dial.value);
+        }
+        self.eq.settle();
+    }
+
+    /// The source frame of the beat nearest to `seconds` in, or of `seconds` if there are no beats.
+    pub fn nearest_beat(&self, seconds: f64) -> Option<f64> {
+        let track = self.track.as_ref()?;
+        let frame = seconds * track.sample_rate;
+        let nearest = track.grid.as_ref().map_or(frame, |grid| {
+            let beat = grid.frame_at(libm::round(grid.beat_at(frame)));
+            // The beats go on before the track does.
+            if beat < 0.0 { grid.frame_at(0.0) } else { beat }
+        });
+        Some(nearest.clamp(0.0, track.len()))
+    }
+
+    fn start_loop(&mut self, beats: f64, rolling: bool) {
+        let Some(grid) = self.grid() else { return };
+        let beats = beats.clamp(1.0 / 32.0, 64.0);
+        let start = match self.looping {
+            Some(looping) => grid.beat_at(looping.start),
+            // A short loop starts from a part of a beat as long as it is.
+            None => {
+                let part = beats.min(1.0);
+                libm::round(grid.beat_at(self.position) / part) * part
+            }
+        };
+        self.looping = Some(Loop {
+            start: grid.frame_at(start),
+            beats,
+            end: grid.frame_at(start + beats),
+            missed: rolling.then(|| {
+                self.looping
+                    .and_then(|looping| looping.missed)
+                    .unwrap_or(0.0)
+            }),
+        });
+    }
+
+    /// Goes back to the start of a loop that has come to its end. Returns by how many beats.
+    pub fn go_round(&mut self) -> f64 {
+        let Some(Loop {
+            start, beats, end, ..
+        }) = self.looping
+        else {
+            return 0.0;
+        };
+        if !self.playing || self.is_held() || self.position < end {
+            return 0.0;
+        }
+        let rounds = libm::floor((self.position - start) / (end - start));
+        self.jump(self.position - rounds * (end - start));
+        if let Some(missed) = self
+            .looping
+            .as_mut()
+            .and_then(|looping| looping.missed.as_mut())
+        {
+            *missed += rounds * (end - start);
+        }
+        rounds * beats
+    }
+
+    /// Goes to where the track would be without its roll. Returns by how many beats.
+    pub fn end_roll(&mut self) -> f64 {
+        let Some(missed) = self.looping.and_then(|looping| looping.missed) else {
+            return 0.0;
+        };
+        self.looping = None;
+        if missed == 0.0 {
+            return 0.0;
+        }
+        let before = self.beat();
+        self.jump(
+            (self.position + missed).min(self.track.as_ref().map_or(0.0, |track| track.len())),
+        );
+        let after = self.beat();
+        after
+            .zip(before)
+            .map_or(0.0, |(after, before)| after - before)
+    }
+
+    /// Where the user, or a score, sends the playhead.
+    fn seek(&mut self, position: f64) {
+        self.looping = None;
+        self.jump(position);
+    }
+
     fn return_to_cue(&mut self) {
-        self.jump(self.cue);
+        self.seek(self.cue);
         self.playing = false;
         self.listening = false;
     }
@@ -209,22 +396,58 @@ impl Deck {
         self.held = self.held.map(|_| position);
     }
 
+    /// Leaves the sound with the playhead.
     fn leave_ghost(&mut self) {
         self.ghost = match &self.track {
             Some(track) if self.is_sounding() => Some(Ghost {
                 track: track.clone(),
-                position: self.position,
+                position: self.position + self.drift,
                 step: self.step,
                 gain: self.fade as f32 * self.motion.current(),
+                seconds: DECLICK_SECONDS,
             }),
             _ => None,
         };
         self.fade = 0.0;
+        self.drift = 0.0;
+    }
+
+    /// Brings the sound back to the playhead just before a beat, so that beats are heard whole and
+    /// on time.
+    fn keep_in_step(&mut self, chunk: f64, step: f64) {
+        /// Too little to hear.
+        const IN_STEP_SECONDS: f64 = 0.001;
+        let Some(track) = self.track.clone() else {
+            return;
+        };
+        let drift = self.drift.abs() / track.sample_rate;
+        if drift < IN_STEP_SECONDS || self.fade < 1.0 {
+            return;
+        }
+        let beat_is_near = track.grid.as_ref().is_some_and(|grid| {
+            let next = grid.frame_at(libm::ceil(grid.beat_at(self.position)));
+            // Whichever of the two gets there first.
+            let ahead = self.position + self.drift.max(0.0);
+            let seconds = (next - ahead) / (step * self.output_rate);
+            seconds < SPLICE_SECONDS + 2.0 * chunk
+        });
+        if beat_is_near || drift > MOST_DRIFT_SECONDS {
+            let heard = self.position + self.drift;
+            let length = SPLICE_SECONDS * track.sample_rate;
+            let drift = track.most_alike(heard, self.position, length) - self.position;
+            self.leave_ghost();
+            self.drift = drift;
+            if let Some(ghost) = &mut self.ghost {
+                ghost.seconds = SPLICE_SECONDS;
+            }
+        }
     }
 
     pub fn set_output_rate(&mut self, output_rate: f64) {
         self.output_rate = output_rate;
         self.eq.set_sample_rate(output_rate);
+        self.filter.set_sample_rate(output_rate);
+        self.echo.set_sample_rate(output_rate);
     }
 
     pub fn is_held(&self) -> bool {
@@ -235,6 +458,8 @@ impl Deck {
         self.eq.is_easing()
             || self.trim_db.is_easing()
             || self.fader.is_easing()
+            || self.filter.dial.is_easing()
+            || self.echo.dial.is_easing()
             || self.tempo_goal.is_some()
     }
 
@@ -285,31 +510,86 @@ impl Deck {
         Some(self.grid()?.beat_at(self.position))
     }
 
-    /// Mixes one chunk into the buses while the playhead moves to `end`.
-    pub fn render(&mut self, end: f64, crossfade: f32, main: &mut [Frame], cue: &mut [Frame]) {
-        let frames = main.len();
-        let per_frame = Smooth::coefficient(self.output_rate, 1);
+    /// Moves every control that is on its way somewhere. `beat` is how many seconds one lasts.
+    fn move_controls(&mut self, frames: usize, crossfade: f32, beat: f64) {
         let seconds = frames as f64 / self.output_rate;
         self.eq.glide(frames);
+        self.filter.glide(frames);
+        self.echo.glide(frames, beat);
         self.trim_db.advance(seconds, range::TRIM_DB);
         self.trim.target = db_to_gain(self.trim_db.value);
         self.fader.advance(seconds, 0.0..=1.0);
         if let Some(goal) = self.tempo_goal {
-            let step = TEMPO_EASE * seconds / EASE_SECONDS;
+            let step = self.tempo_speed * seconds;
             self.tempo += (goal - self.tempo).clamp(-step, step);
             self.tempo_goal.take_if(|goal| *goal == self.tempo);
         }
         self.level.target = self.fader.value * crossfade;
+    }
 
-        let start = self.position;
-        let step = (end - start) / frames as f64;
+    /// Goes to the end of a chunk, and stops at the end of the track.
+    fn arrive(&mut self, end: f64) {
+        self.position = end;
+        if let Some(track) = &self.track
+            && self.playing
+            && self.held.is_none()
+            && end >= track.len()
+        {
+            self.position = track.len();
+            self.playing = false;
+        }
+    }
+
+    pub fn is_echoing(&self) -> bool {
+        self.echo.dial.value > 0.0
+    }
+
+    /// As `render`, but nothing is heard, which is most of the work.
+    pub fn pass(&mut self, end: f64, crossfade: f32, beat: f64, frames: usize) {
+        self.move_controls(frames, crossfade, beat);
+        self.echo.pass();
+        self.ghost = None;
+        self.fade = 1.0;
+        self.drift = 0.0;
+        self.arrive(end);
+    }
+
+    /// Mixes one chunk into the buses while the playhead moves to `end`. `beat` is how many seconds
+    /// one lasts.
+    pub fn render(
+        &mut self,
+        end: f64,
+        crossfade: f32,
+        beat: f64,
+        main: &mut [Frame],
+        cue: &mut [Frame],
+    ) {
+        let frames = main.len();
+        let per_frame = Smooth::coefficient(self.output_rate, 1);
+        let seconds = frames as f64 / self.output_rate;
+        self.move_controls(frames, crossfade, beat);
+
+        let mut step = (end - self.position) / frames as f64;
+        let in_key = self.playing && !self.is_held() && step > 0.0;
+        if in_key {
+            self.keep_in_step(seconds, step);
+        }
+        let start = self.position + self.drift;
+        if in_key {
+            let sound = self.source_frames(1) * self.pitch;
+            let behind = (sound - step) * frames as f64;
+            step = sound;
+            self.drift += behind;
+        }
         self.step = step;
         if self.is_held() {
             let speed = step.abs() / self.source_frames(1);
             self.motion.target = (4.0 * speed).min(1.0) as f32;
         }
         let sounding = self.is_sounding();
-        let fade_step = 1.0 / (DECLICK_SECONDS * self.output_rate);
+        let ghost = self.ghost.as_ref();
+        let fade_seconds = ghost.map_or(DECLICK_SECONDS, |ghost| ghost.seconds);
+        let fade_step = 1.0 / (fade_seconds * self.output_rate);
         let mut peak = 0.0f32;
 
         for (index, (main, cue)) in main.iter_mut().zip(cue).enumerate() {
@@ -333,10 +613,13 @@ impl Deck {
             let level = self.level.step(per_frame);
             let monitor = self.monitor.step(per_frame);
             let channel = self.eq.run(frame.map(|sample| sample * trim));
+            let channel = self.filter.run(channel);
+            let heard = channel.map(|sample| sample * level);
+            let heard = self.echo.run(heard, per_frame);
             for ch in 0..2 {
-                main[ch] += channel[ch] * level;
+                main[ch] += heard[ch];
                 cue[ch] += channel[ch] * monitor;
-                peak = peak.max((channel[ch] * level).abs());
+                peak = peak.max(heard[ch].abs());
             }
         }
 
@@ -345,15 +628,7 @@ impl Deck {
         }
         let release = libm::expf(-(frames as f32) / (0.3 * self.output_rate as f32));
         self.peak = peak.max(self.peak * release);
-        self.position = end;
-        if let Some(track) = &self.track
-            && self.playing
-            && self.held.is_none()
-            && end >= track.len()
-        {
-            self.position = track.len();
-            self.playing = false;
-        }
+        self.arrive(end);
     }
 
     pub fn snapshot(&self, synced: bool) -> DeckSnapshot {
@@ -375,6 +650,11 @@ impl Deck {
             monitor: self.monitor.target > 0.5,
             trim_db: self.trim_db.value,
             eq_db: self.eq.settings(),
+            filter: self.filter.dial.value,
+            looping: self.looping.map(|looping| looping.beats),
+            rolling: self.looping.is_some_and(|looping| looping.missed.is_some()),
+            key: self.key,
+            echo: self.echo.dial.value,
             fader: self.fader.value,
             peak: self.peak,
         }

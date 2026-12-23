@@ -6,8 +6,8 @@ use crate::{
 };
 use engine::{CueAction, DeckId};
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Stateful, div,
-    prelude::*, px,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Stateful,
+    div, prelude::*, px,
 };
 
 const ENDING_SECONDS: f64 = 30.0;
@@ -135,11 +135,14 @@ impl DjView {
         } else {
             "play"
         };
-        let buttons = div().flex().gap_2().children([
-            button(DeckControl::Load, Face::Icon("load")),
-            button(DeckControl::Cue, Face::Text(cue_label(deck.cue_action))),
+        let buttons = div().flex().gap_1().children([
+            button(
+                DeckControl::Cue,
+                Face::Text(cue_label(deck.cue_action).into()),
+            ),
             button(DeckControl::Play, Face::Icon(play)),
-            button(DeckControl::Sync, Face::Text("SYNC")),
+            button(DeckControl::Sync, Face::Text("SYNC".into())),
+            button(DeckControl::Loop, Face::Text(loop_label(deck.looping))),
         ]);
 
         let body = self
@@ -149,7 +152,10 @@ impl DjView {
             .p_3()
             .rounded_lg()
             .border_1()
-            .border_color(theme::panel())
+            .border_color(match self.is_shown_by_mix(at(DeckControl::Panel)) {
+                true => accent,
+                false => theme::panel(),
+            })
             .bg(theme::panel())
             .flex()
             .gap_3()
@@ -165,8 +171,22 @@ impl DjView {
                     .child(times)
                     .child(buttons),
             )
-            .child(self.slider(at(DeckControl::Tempo), "TEMPO", accent, cx));
+            .child(
+                div()
+                    .flex()
+                    .child(self.slider(at(DeckControl::Key), "KEY", accent, cx))
+                    .child(self.slider(at(DeckControl::Tempo), "TEMPO", accent, cx)),
+            );
         self.accepts_tracks(id, body, cx)
+    }
+}
+
+/// What repeats, in beats.
+pub fn loop_label(beats: Option<f64>) -> SharedString {
+    match beats {
+        None => "LOOP".into(),
+        Some(beats) if beats < 1.0 => format!("1/{:.0}", 1.0 / beats).into(),
+        Some(beats) => format!("{beats}").into(),
     }
 }
 

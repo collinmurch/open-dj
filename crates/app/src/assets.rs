@@ -14,7 +14,6 @@ macro_rules! icons {
 icons!(
     "play",
     "pause",
-    "load",
     "headphones",
     "speaker",
     "folder",

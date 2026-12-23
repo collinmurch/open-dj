@@ -1,4 +1,5 @@
 use analysis::{Audio, find_beats};
+use std::f64::consts::TAU;
 
 const RATE: f64 = 44_100.0;
 
@@ -77,6 +78,20 @@ fn an_intro_without_kicks_does_not_move_the_grid() {
         let resting = time < 60.0 || (150.0..180.0).contains(&time);
         let rest = if resting { 0.0 } else { frame[0] };
         *frame = [rest + bass as f32; 2];
+    }
+    let error = worst_error(&audio, bpm, 0.5);
+    assert!(error < 5.0, "{error:.1} ms out");
+}
+
+#[test]
+fn a_loud_off_beat_is_not_the_beat() {
+    // The song goes on between the kicks, louder than they are, but not as deep.
+    let (bpm, beat) = (124.0, 60.0 / 124.0);
+    let mut audio = house(bpm, 0.5, 120.0, None);
+    for (index, frame) in audio.frames.iter_mut().enumerate() {
+        let since = (index as f64 / RATE - 0.5 - beat / 2.0).rem_euclid(beat);
+        let stab = 1.2 * (-since * 15.0).exp() * (TAU * 330.0 * since).sin();
+        *frame = [frame[0] + stab as f32; 2];
     }
     let error = worst_error(&audio, bpm, 0.5);
     assert!(error < 5.0, "{error:.1} ms out");

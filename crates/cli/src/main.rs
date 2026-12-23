@@ -1,5 +1,5 @@
-use app::{CHORDS, Control, KEYMAP};
-use cli::{Script, bench, fuzz, run_all};
+use app::{CHORDS, Control, KEYMAP, Parser};
+use cli::{Script, bench, compare, fuzz, run_all};
 use std::{
     env, io,
     path::{Path, PathBuf},
@@ -14,6 +14,9 @@ dj check SCRIPT...   the same, comparing screenshots with the approved ones
 dj bless SCRIPT...   the same, approving the screenshots
 dj repl              run lines from standard input as they arrive
 dj fuzz SEED STEPS   use the interface at random
+dj mix MIX FOLDER [RECORDING START]
+                     perform a mix with real music, saving what was heard in target/dj/mix, and
+                     compare it with a recording of the same mix that begins at START
 dj bench             time what matters
 dj map               list every control and key";
 
@@ -39,12 +42,28 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             let output = output(&format!("fuzz-{seed}"));
             fuzz(output, seed.parse()?, steps.parse()?)
         }
+        ["mix", mix, folder, recording @ ..] => {
+            let mut script = Script::new(output("mix"), None)?;
+            script.line(&format!("folder {folder}"))?;
+            script.line(&format!("perform {mix}"))?;
+            script.session_mut().finish_performing(true)?;
+            script.session().save_recordings()?;
+            match recording {
+                [] => Ok(()),
+                [recording, start] => {
+                    let ours = script.session().output().join("main.wav");
+                    print!("{}", compare(&ours, recording.as_ref(), start.parse()?)?);
+                    Ok(())
+                }
+                _ => anyhow::bail!("{USAGE}"),
+            }
+        }
         ["bench"] => bench(output("bench")),
         ["map"] => {
             for control in Control::all() {
                 println!("control {control}");
             }
-            println!("control row.N\ncontrol choice.N");
+            println!("control row.N\ncontrol line.N\ncontrol choice.N");
             for (key, action) in KEYMAP {
                 println!("key {key:6} {action:?}");
             }
@@ -54,7 +73,11 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             Ok(())
         }
         _ => {
-            println!("{USAGE}\n\nScripts:\n{}", Script::LANGUAGE);
+            println!(
+                "{USAGE}\n\nMixes, and scripts:\n{}\n\nOnly scripts:\n{}",
+                Parser::LANGUAGE,
+                Script::LANGUAGE
+            );
             Ok(())
         }
     }

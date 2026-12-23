@@ -1,0 +1,58 @@
+# The lines a mix is made of work in a script too, among hands and checks.
+library house:120:60 techno:126:60
+load h house
+load t techno
+expect a.deck == house
+expect b.deck == techno
+h.bpm 124
+expect a.bpm ~ 124 0.01
+h.tempo +1.5%
+expect a.speed ~ 1.015 0.0001
+h.tempo rest
+
+# A place is the beat nearest it. This song has them every half second, from 0:00.25.
+h.position 0:10.1
+expect a.position ~ 10.25 0.03
+h.play on
+t.sync on
+wait until h 0:12
+t.position 0:05
+t.play on
+wait 4 beats
+expect phase_error ~ 0 0.0001
+expect a.position ~ 14.25 0.1
+
+# Only waiting takes time, so these move together.
+h.fader off over 8 beats
+t.low -10db over 4 beats
+crossfader 80% over 2 bars
+wait 1 bar
+expect a.fader ~ 0.5 0.02
+expect b.low ~ 0.5 0.001
+expect crossfader ~ 0.65 0.02
+wait 1 bar
+expect a.fader == 0
+expect crossfader ~ 0.8 0.001
+h.fader rest
+expect a.fader == 1
+
+# A loop can shrink to part of a beat, and comes out of it in time.
+t.loop 1
+wait 5 beats
+expect b.loop == 1
+t.loop 1/4
+wait 1 beat
+expect b.loop == 0.25
+expect main.gap_ms < 5
+t.loop off
+wait 1 beat
+expect b.loop == none
+expect phase_error ~ 0 0.0001
+
+# Loaded again without a deck, songs go to each in turn.
+load next house
+expect a.deck == house
+load last techno
+expect b.deck == techno
+next.monitor on
+expect a.monitor == true

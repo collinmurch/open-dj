@@ -1,5 +1,5 @@
 use crate::rig::{Rig, peak, steady, tone, track};
-use engine::{Band, Command, DeckCommand::*, DeckId::*, Engine, Frame, Output};
+use engine::{Band, Command, DeckCommand::*, DeckId::*, Engine, Frame, Output, Pace};
 
 const RATE: f64 = 48_000.0;
 
@@ -55,11 +55,16 @@ fn every_discontinuity_is_click_free() {
         Cue,
         ReleaseCue,
         Fader(0.2),
-        EaseFader(1.0),
-        EaseTrimDb(-12.0),
-        EaseTempo(0.9),
+        EaseFader(1.0, Pace::Gentle),
+        EaseTrimDb(-12.0, Pace::Gentle),
+        EaseTempo(0.9, Pace::Gentle),
         Bend(0.005),
-        EaseEqDb(Band::Low, -26.0),
+        EaseEqDb(Band::Low, -26.0, Pace::Gentle),
+        Filter(-0.5),
+        Loop(Some(0.25)),
+        EaseFilter(0.5, Pace::Beats(0.1)),
+        Loop(None),
+        Filter(0.0),
     ] {
         rig.send(A, [command]);
         output.extend(rig.run(0.1).0);
@@ -181,4 +186,34 @@ fn changing_the_output_rate_keeps_the_mix() {
     let (main, _) = rig.run(1.0);
     assert!((rig.engine.snapshot().decks[0].position - 2.0).abs() < 0.003);
     assert!((peak(&main) - 0.3536).abs() < 0.01);
+}
+
+#[test]
+fn filter_cuts_one_end_or_the_other() {
+    let level = |frequency: f64, amount: f32| {
+        let mut rig = Rig::new(RATE);
+        let wave = move |time: f64| [(time * frequency * std::f64::consts::TAU).sin() as f32; 2];
+        rig.send(
+            A,
+            [
+                Load(track(RATE, 3.0, vec![], wave)),
+                Filter(amount),
+                TogglePlay,
+            ],
+        );
+        rig.engine.render(
+            [Command::Crossfader(0.0)],
+            Output {
+                main: &mut [],
+                cue: &mut [],
+            },
+        );
+        rig.run(0.5);
+        peak(&rig.run(0.5).0)
+    };
+    assert!(level(100.0, -0.6) > 0.9);
+    assert!(level(7_900.0, -0.6) < 0.02);
+    assert!(level(100.0, 0.6) < 0.05);
+    assert!(level(7_900.0, 0.6) > 0.9);
+    assert!((level(7_900.0, 0.0) - 1.0).abs() < 0.01);
 }

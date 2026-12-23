@@ -28,12 +28,7 @@ pub fn analyze(id: TrackId, path: &Path) -> anyhow::Result<Analyzed> {
         (grid.join(), waveform)
     });
     let grid = grid.map_err(|_| anyhow!("finding beats failed"))?;
-    let track = Arc::new(Track {
-        id,
-        sample_rate: audio.sample_rate,
-        grid,
-        frames: audio.frames.into(),
-    });
+    let track = Arc::new(Track::new(id, audio.sample_rate, audio.frames, grid));
     let waveform = Arc::new(waveform);
     Ok(Analyzed { track, waveform })
 }

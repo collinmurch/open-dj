@@ -1,5 +1,6 @@
 use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
+use app::{Line, Parser, without_comment};
 use image::RgbaImage;
 use std::{
     fs,
@@ -12,13 +13,22 @@ pub struct Script {
     session: Session,
     /// Approved screenshots to compare against, and whether to replace them.
     golden: Option<(PathBuf, bool)>,
+    /// Where the mixes it performs are looked for.
+    folder: PathBuf,
+    /// Reads the lines that a mix may have too.
+    parser: Parser,
+    /// Those not yet performed. They are performed together, as in the app, to keep time.
+    pending: Vec<Line>,
 }
 
 impl Script {
+    /// What scripts have besides the language of mixes: hands, devices and checks.
     pub const LANGUAGE: &str = "\
 library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, a damaged file
                                 _ in a name is a space
 folder PATH                     fill the library from real music
+perform PATH                    open a mix, as from the menu, and go on while it plays; PATH is from
+                                where the script is
 key KEY                         tap a key; `dj map` lists them; shift-KEY holds shift too
 hold KEY SECONDS                hold a key down
 press KEY                       press a key, and keep it down
@@ -35,7 +45,6 @@ plug NAME[:CHANNELS]            connect a sound device
 unplug NAME                     disconnect a sound device
 resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina display
 restart                         quit and open again
-wait SECONDS                    let time pass
 expect FACT OP VALUE            OP is == != < > or ~ with a tolerance: expect a.bpm ~ 128 0.1
 state                           print every fact
 shot NAME                       save a screenshot";
@@ -44,6 +53,9 @@ shot NAME                       save a screenshot";
         Ok(Self {
             session: Session::new(output)?,
             golden,
+            folder: PathBuf::new(),
+            parser: Parser::default(),
+            pending: Vec::new(),
         })
     }
 
@@ -58,9 +70,10 @@ shot NAME                       save a screenshot";
     /// Runs every line, then saves the recordings. A failure also saves the final screen and state.
     pub fn run(&mut self, name: &str, source: &str) -> anyhow::Result<()> {
         let result = source.lines().enumerate().try_for_each(|(index, line)| {
-            self.line(line)
+            self.add_line(line)
                 .with_context(|| format!("{name}:{}: {line}", index + 1))
         });
+        let result = result.and_then(|()| self.catch_up());
         self.session.save_recordings()?;
         if let Err(error) = result {
             let output = self.session.output().to_owned();
@@ -72,12 +85,28 @@ shot NAME                       save a screenshot";
         Ok(())
     }
 
+    /// Runs one line, to its end.
     pub fn line(&mut self, line: &str) -> anyhow::Result<()> {
-        let line = line.split('#').next().unwrap_or_default().trim();
+        self.add_line(line)?;
+        self.catch_up()
+    }
+
+    /// Performs the lines that were waiting for the rest of theirs.
+    fn catch_up(&mut self) -> anyhow::Result<()> {
+        match std::mem::take(&mut self.pending) {
+            lines if lines.is_empty() => Ok(()),
+            lines => self.session.perform(lines),
+        }
+    }
+
+    fn add_line(&mut self, line: &str) -> anyhow::Result<()> {
+        let line = without_comment(line).trim();
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
         let words = rest.split_whitespace().collect::<Vec<_>>();
+        if Self::is_own(verb) {
+            self.catch_up()?;
+        }
         match (verb, words.as_slice()) {
-            ("", _) => Ok(()),
             ("library", fixtures @ [_, ..]) => {
                 let fixtures = fixtures.iter().map(|text| Fixture::parse(text));
                 self.session
@@ -123,7 +152,9 @@ shot NAME                       save a screenshot";
                 let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
                 self.session.resize(width.parse()?, height.parse()?, scale)
             }
-            ("wait", [seconds]) => self.session.wait(seconds.parse()?),
+            ("perform", [_, ..]) => self.session.open_mix(&self.folder.join(rest)),
+            // Nothing else to keep in time with.
+            ("wait", [seconds]) if self.pending.is_empty() => self.session.wait(seconds.parse()?),
             ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
             ("state", []) => {
                 for (name, fact) in self.session.facts()? {
@@ -132,8 +163,19 @@ shot NAME                       save a screenshot";
                 Ok(())
             }
             ("shot", [name]) => self.shot(name),
-            _ => bail!("not understood; the language is:\n{}", Self::LANGUAGE),
+            _ if Self::is_own(verb) => {
+                bail!("not understood; the language is:\n{}", Self::LANGUAGE)
+            }
+            _ => {
+                self.pending.extend(self.parser.line(line)?);
+                Ok(())
+            }
         }
+    }
+
+    fn is_own(verb: &str) -> bool {
+        let mut own = Self::LANGUAGE.lines();
+        own.any(|line| line.split(' ').next() == Some(verb) && !verb.is_empty())
     }
 
     fn shot(&mut self, name: &str) -> anyhow::Result<()> {
@@ -178,7 +220,9 @@ pub fn run_all(
         let source =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let golden = bless.map(|bless| (path.with_extension("golden"), bless));
-        Script::new(output.join(name), golden)?.run(&path.to_string_lossy(), &source)?;
+        let mut script = Script::new(output.join(name), golden)?;
+        script.folder = path.parent().unwrap_or(Path::new("")).to_owned();
+        script.run(&path.to_string_lossy(), &source)?;
         println!("ok {}", name.display());
         anyhow::Ok(())
     };

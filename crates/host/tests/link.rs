@@ -1,15 +1,10 @@
-use engine::{Command, DeckCommand, DeckId, Frame, Output, Track, TrackId};
+use engine::{Command, DeckCommand, DeckId, Engine, Frame, Output, Track, TrackId};
 use host::{Renderer, Unresponsive, link};
 use std::sync::Arc;
 
 fn track(id: u64) -> Arc<Track> {
-    let frames = vec![[0.1; 2]; 48_000].into();
-    Arc::new(Track {
-        id: TrackId(id),
-        sample_rate: 48_000.0,
-        frames,
-        grid: None,
-    })
+    let frames = vec![[0.1; 2]; 48_000];
+    Arc::new(Track::new(TrackId(id), 48_000.0, frames, None))
 }
 
 fn render(renderer: &mut Renderer) {
@@ -43,6 +38,26 @@ fn replaced_tracks_are_freed_on_the_interface_side() {
     render(&mut renderer);
     assert!(watch.upgrade().is_some());
     remote.send(load(track(3))).unwrap();
+    assert!(watch.upgrade().is_none());
+}
+
+#[test]
+fn engines_that_were_taken_over_from_are_freed_on_the_interface_side() {
+    let (mut remote, mut renderer) = link(48_000.0);
+    let song = track(1);
+    let watch = Arc::downgrade(&song);
+    let load = Command::Deck(DeckId::A, DeckCommand::Load(song));
+    remote.send(load).unwrap();
+    render(&mut renderer);
+    let next = Engine::new(remote.sample_rate());
+    remote.send(Command::Become(Box::new(next))).unwrap();
+    for _ in 0..4 {
+        render(&mut renderer);
+    }
+    assert!(remote.is_settled());
+    assert_eq!(remote.snapshot().decks[0].track, None);
+    assert!(watch.upgrade().is_some());
+    remote.send(Command::Crossfader(0.5)).unwrap();
     assert!(watch.upgrade().is_none());
 }
 

@@ -42,6 +42,16 @@ impl Sync {
         self.moved = deck;
     }
 
+    /// A loop on `deck` went back by this many beats, or a roll forward if negative, which is not a change of place in the music.
+    pub fn went_round(&mut self, deck: DeckId, beats: f64) {
+        if let Some(lock) = &mut self.lock {
+            lock.lead += match deck == self.follower {
+                true => -beats,
+                false => beats * lock.octave,
+            };
+        }
+    }
+
     /// Where each playhead must be after `count` output frames.
     pub fn advance(&mut self, decks: &mut [Deck; 2], count: usize) -> [f64; 2] {
         let leader = self.follower.other();

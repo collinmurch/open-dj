@@ -1,4 +1,5 @@
 use crate::{Band, Frame, range};
+use alloc::{boxed::Box, vec};
 use core::{f32::consts::PI, ops::RangeInclusive};
 
 const SMOOTHING_SECONDS: f32 = 0.005;
@@ -55,19 +56,26 @@ impl Smooth {
 pub struct Dial {
     pub value: f32,
     goal: f32,
+    /// How far it moves in a second, if that is not left to `EASE_SECONDS`.
+    speed: Option<f32>,
 }
 
 impl Dial {
     pub fn new(value: f32) -> Self {
-        Self { value, goal: value }
+        Self {
+            value,
+            goal: value,
+            speed: None,
+        }
     }
 
     pub fn set(&mut self, value: f32) {
         *self = Self::new(value);
     }
 
-    pub fn ease(&mut self, goal: f32) {
+    pub fn ease(&mut self, goal: f32, seconds: Option<f64>) {
         self.goal = goal;
+        self.speed = seconds.map(|seconds| (goal - self.value).abs() / seconds.max(1e-3) as f32);
     }
 
     pub fn is_easing(&self) -> bool {
@@ -75,7 +83,8 @@ impl Dial {
     }
 
     pub fn advance(&mut self, seconds: f64, range: RangeInclusive<f32>) {
-        let step = (range.end() - range.start()) * (seconds / EASE_SECONDS) as f32;
+        let usual = (range.end() - range.start()) / EASE_SECONDS as f32;
+        let step = self.speed.unwrap_or(usual) * seconds as f32;
         let left = self.goal - self.value;
         self.value = if left.abs() <= step {
             self.goal
@@ -131,6 +140,19 @@ impl Biquad {
         self.a = [a[1] / a[0], a[2] / a[0]];
     }
 
+    /// Audio EQ Cookbook low pass, or high pass.
+    fn cut(&mut self, frequency: f32, keep_lows: bool, sample_rate: f32) {
+        const Q: f32 = 0.9;
+        let omega = 2.0 * PI * (frequency / sample_rate).min(0.45);
+        let (sin, cos) = (libm::sinf(omega), libm::cosf(omega));
+        let alpha = sin / (2.0 * Q);
+        let edge = if keep_lows { 1.0 - cos } else { -1.0 - cos };
+        let scale = 1.0 / (1.0 + alpha);
+        let side = edge.abs() / 2.0;
+        self.b = [side, edge, side].map(|value| value * scale);
+        self.a = [-2.0 * cos * scale, (1.0 - alpha) * scale];
+    }
+
     fn run(&mut self, input: Frame) -> Frame {
         let mut output = input;
         for (sample, state) in output.iter_mut().zip(&mut self.state) {
@@ -176,8 +198,14 @@ impl Eq {
         self.dials[band as usize].set(db.clamp(*range::EQ_DB.start(), *range::EQ_DB.end()));
     }
 
-    pub fn ease(&mut self, band: Band, db: f32) {
-        self.dials[band as usize].ease(db.clamp(*range::EQ_DB.start(), *range::EQ_DB.end()));
+    pub fn ease(&mut self, band: Band, db: f32, seconds: Option<f64>) {
+        let db = db.clamp(*range::EQ_DB.start(), *range::EQ_DB.end());
+        self.dials[band as usize].ease(db, seconds);
+    }
+
+    /// Leaves every band where it has got to.
+    pub fn settle(&mut self) {
+        self.dials = self.dials.map(|dial| Dial::new(dial.value));
     }
 
     pub fn is_easing(&self) -> bool {
@@ -209,5 +237,139 @@ impl Eq {
         self.bands
             .iter_mut()
             .fold(frame, |frame, (_, filter)| filter.run(frame))
+    }
+}
+
+/// Repeats the last beat, each time quieter.
+#[derive(Debug)]
+pub struct Echo {
+    sample_rate: f64,
+    pub dial: Dial,
+    amount: Smooth,
+    /// Always recording, so that turning it up repeats what was heard before.
+    memory: Box<[Frame]>,
+    at: usize,
+    /// How many frames ago it repeats.
+    length: usize,
+}
+
+impl Echo {
+    /// More than any beat, at usual sample rates.
+    const MOST: usize = 1 << 17;
+
+    pub fn new(sample_rate: f64) -> Self {
+        Self {
+            sample_rate,
+            dial: Dial::new(0.0),
+            amount: Smooth::new(0.0),
+            memory: vec![Frame::default(); Self::MOST].into(),
+            at: 0,
+            length: 1,
+        }
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.sample_rate = sample_rate;
+    }
+
+    /// Moves the knob. Call once per chunk. The beat, in seconds, is taken when it is turned up, as
+    /// it may be another track's before the last repeat.
+    pub fn glide(&mut self, frames: usize, beat: f64) {
+        self.dial
+            .advance(frames as f64 / self.sample_rate, range::ECHO);
+        if self.amount.current() == 0.0 {
+            let length = libm::round(beat * self.sample_rate) as usize;
+            self.length = length.clamp(1, Self::MOST);
+        }
+        self.amount.target = self.dial.value;
+    }
+
+    /// For a chunk that is not heard.
+    pub fn pass(&mut self) {
+        self.amount = Smooth::new(self.dial.value);
+    }
+
+    pub fn run(&mut self, frame: Frame, coefficient: f32) -> Frame {
+        let amount = self.amount.step(coefficient);
+        let mut remembered = frame;
+        let mut output = frame;
+        if amount > 0.0 {
+            let before = self.memory[(self.at + Self::MOST - self.length) % Self::MOST];
+            for ch in 0..2 {
+                output[ch] += before[ch] * amount;
+                // Never louder than what was put in, however long it goes on.
+                remembered[ch] += (before[ch] - frame[ch]) * amount;
+            }
+        }
+        self.memory[self.at] = remembered;
+        self.at = (self.at + 1) % Self::MOST;
+        output
+    }
+}
+
+/// One knob that takes away the highs one way, and the lows the other.
+#[derive(Debug)]
+pub struct Filter {
+    sample_rate: f32,
+    pub dial: Dial,
+    amount: Smooth,
+    /// One after the other, for a steeper cut.
+    stages: [Biquad; 2],
+}
+
+impl Filter {
+    /// Fades in over this much of the knob, so passing the middle is silent.
+    const FADE: f32 = 0.05;
+
+    pub fn new(sample_rate: f64) -> Self {
+        Self {
+            sample_rate: sample_rate as f32,
+            dial: Dial::new(0.0),
+            amount: Smooth::new(0.0),
+            stages: [Biquad::default(); 2],
+        }
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.sample_rate = sample_rate as f32;
+        self.tune();
+    }
+
+    fn tune(&mut self) {
+        let amount = self.amount.current();
+        let keep_lows = amount < 0.0;
+        let (open, closed) = if keep_lows {
+            (20_000.0, 60.0)
+        } else {
+            (20.0, 10_000.0)
+        };
+        let frequency = open * libm::powf(closed / open, amount.abs());
+        for stage in &mut self.stages {
+            stage.cut(frequency, keep_lows, self.sample_rate);
+        }
+    }
+
+    /// Moves the knob and retunes. Call once per chunk.
+    pub fn glide(&mut self, frames: usize) {
+        let rate = f64::from(self.sample_rate);
+        self.dial.advance(frames as f64 / rate, range::FILTER);
+        self.amount.target = self.dial.value;
+        if !self.amount.is_settled() {
+            self.amount.step(Smooth::coefficient(rate, frames));
+            self.tune();
+        }
+    }
+
+    pub fn run(&mut self, frame: Frame) -> Frame {
+        let wet = (self.amount.current().abs() / Self::FADE).min(1.0);
+        if wet == 0.0 {
+            self.stages = [Biquad::default(); 2];
+            return frame;
+        }
+        let cut = self
+            .stages
+            .iter_mut()
+            .fold(frame, |frame, stage| stage.run(frame));
+        core::array::from_fn(|ch| frame[ch] + (cut[ch] - frame[ch]) * wet)
     }
 }

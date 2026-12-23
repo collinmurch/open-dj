@@ -1,0 +1,71 @@
+use crate::Step;
+use alloc::collections::VecDeque;
+
+/// Steps waiting to be performed, and the time since the last moment among them.
+#[derive(Debug)]
+pub struct Score {
+    steps: VecDeque<Step>,
+    pub seconds: f64,
+    pub beats: f64,
+    /// Since the score was last dropped.
+    pub performed: u64,
+}
+
+impl Default for Score {
+    fn default() -> Self {
+        Self {
+            steps: VecDeque::with_capacity(Self::CAPACITY),
+            seconds: 0.0,
+            beats: 0.0,
+            performed: 0,
+        }
+    }
+}
+
+impl Score {
+    /// All allocated at the start, as nothing may be while playing.
+    const CAPACITY: usize = 1024;
+
+    pub fn is_full(&self) -> bool {
+        self.steps.len() == Self::CAPACITY
+    }
+
+    pub fn len(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// Forgets the step if there is no room, which whoever sends them must see to.
+    pub fn add(&mut self, step: Step) {
+        if self.steps.is_empty() {
+            (self.seconds, self.beats) = (0.0, 0.0);
+        }
+        if !self.is_full() {
+            self.steps.push_back(step);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.steps.clear();
+        self.performed = 0;
+    }
+
+    pub fn next(&self) -> Option<&Step> {
+        self.steps.front()
+    }
+
+    pub fn take(&mut self) -> Option<Step> {
+        let step = self.steps.pop_front()?;
+        self.performed += 1;
+        Some(step)
+    }
+
+    pub fn advance(&mut self, seconds: f64, beat: f64) {
+        self.seconds += seconds;
+        self.beats += seconds / beat;
+    }
+
+    /// Counts from now on from a moment that was `late` seconds ago.
+    pub fn moment_passed(&mut self, late: f64, beat: f64) {
+        (self.seconds, self.beats) = (late, late / beat);
+    }
+}

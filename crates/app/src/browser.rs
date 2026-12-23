@@ -1,13 +1,13 @@
 use crate::{
-    Bus, Control, DjView,
+    Bus, Control, DeckControl, DjView,
     keys::{self, KeyAction},
     theme,
     widgets::{HEADING, clock, icon, key_hint, number, panel},
 };
 use engine::DeckId;
 use gpui::{
-    Anchor, AnyElement, ClickEvent, Context, MouseButton, SharedString, Window, anchored, deferred,
-    div, prelude::*, px, uniform_list,
+    Anchor, AnyElement, ClickEvent, Context, FontWeight, MouseButton, SharedString, Window,
+    anchored, deferred, div, prelude::*, px, uniform_list,
 };
 use library::Entry;
 use std::ops::Range;
@@ -72,7 +72,7 @@ impl DjView {
             })
     }
 
-    fn browser_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn browser_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // Without its rows, the library still shows which track would be loaded.
         let selected = self.selected().filter(|_| !self.panels().library_open);
         let (words, color) = match (&self.status, selected) {
@@ -83,11 +83,16 @@ impl DjView {
         let open = self
             .toolbar_button(Control::OpenFolder, "folder", "Open folder".into(), cx)
             .on_click(cx.listener(|view, _, _, cx| view.choose_folder(cx)));
+        let stop = self.is_showing_mix().then(|| {
+            self.toolbar_button(Control::StopMix, "pause", "Stop mix".into(), cx)
+                .on_click(cx.listener(|view, _, _, cx| view.stop_performing(cx)))
+        });
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(open)
+            .children(stop)
             .child(
                 div()
                     .flex_1()
@@ -205,10 +210,18 @@ impl DjView {
             None if self.unread > 0 => ("…".into(), "…".into()),
             None => ("–".into(), "–".into()),
         };
-        let decks = DeckId::ALL
-            .into_iter()
-            .filter(|&id| self.snapshot.deck(id).track == Some(entry.id))
-            .map(|id| div().size(px(8.0)).rounded_full().bg(theme::accent(id)));
+        let on = |id| self.snapshot.deck(id).track == Some(entry.id);
+        let decks = if index == self.pointed_row.unwrap_or(self.selected) {
+            DeckId::ALL
+                .map(|id| self.load_button(id, index, on(id), cx).into_any_element())
+                .into()
+        } else {
+            let dot = |id| div().size(px(8.0)).rounded_full().bg(theme::accent(id));
+            let decks = DeckId::ALL.into_iter().filter(|&id| on(id));
+            decks
+                .map(|id| dot(id).into_any_element())
+                .collect::<Vec<_>>()
+        };
         let selected = index == self.selected;
         // The key is on the part it moves.
         let browse = keys::key_that(self.chord, |action| action == KeyAction::Browse)
@@ -248,5 +261,46 @@ impl DjView {
                 cx.new(|_| carried.clone())
             })
             .into_any_element()
+    }
+
+    /// Lit if the track in that row is on the deck already.
+    fn load_button(
+        &self,
+        id: DeckId,
+        index: usize,
+        lit: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let control = Control::Deck(id, DeckControl::Load);
+        let accent = theme::accent(id);
+        let (background, ink) = match lit {
+            true => (accent, theme::background()),
+            false => (accent.opacity(0.2), accent),
+        };
+        let key = keys::key_for(control, self.chord).filter(|_| index == self.selected);
+        let name = ["Load A", "Load B"][id as usize];
+        self.area(control, cx)
+            .h(px(22.0))
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .rounded_md()
+            .text_size(px(11.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(background)
+            .text_color(ink)
+            .hover(|style| style.bg(accent).text_color(theme::background()))
+            .child(name)
+            .children(key.map(|key| key_hint(key, ink)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, _, cx| {
+                    // Not also a press on the row, which a second one would load elsewhere.
+                    cx.stop_propagation();
+                    view.press(Control::Row(index), cx);
+                    view.press(control, cx);
+                }),
+            )
     }
 }

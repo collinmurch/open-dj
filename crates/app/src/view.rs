@@ -4,12 +4,13 @@ use crate::{
     keys::{self, KeyAction},
     layout::{BETWEEN_STRIPS, Edge, GAP, Layout},
     outputs::Outputs,
+    performance::Performance,
     settings::Settings,
     theme, waveform,
     widgets::HANDLE,
 };
 use analysis::Analyzed;
-use engine::{Command, DeckCommand, DeckId, Snapshot, TrackId};
+use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, Step, TrackId};
 use gpui::{
     Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent,
     MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollEvent, ScrollStrategy,
@@ -27,9 +28,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-actions!(open_dj, [OpenFolder]);
+actions!(open_dj, [OpenFolder, OpenMix]);
 
 const JUMP_BEATS: f64 = 4.0;
+const LOOP_BEATS: f64 = 4.0;
+const ROLL_BEATS: f64 = 0.5;
 const SILENT: f32 = 1e-3;
 const STATUS_SECONDS: u64 = 8;
 /// How many tracks are read at once. Each is held in memory, decoded, while it is.
@@ -110,18 +113,22 @@ impl Touch {
 /// The whole window. Mixing state lives only in the engine: this sends commands and draws the
 /// latest `Snapshot`.
 pub struct DjView {
-    remote: Remote,
+    pub(crate) remote: Remote,
     pub(crate) snapshot: Snapshot,
     /// Used only on background threads.
-    library: Arc<Mutex<Library>>,
+    pub(crate) library: Arc<Mutex<Library>>,
     pub(crate) entries: Vec<Entry>,
     pub(crate) selected: usize,
     /// How many tracks are still to be read.
     pub(crate) unread: usize,
-    loaded: [Option<Analyzed>; 2],
+    pub(crate) loaded: [Option<Analyzed>; 2],
     loading: [Option<Task<()>>; 2],
     /// Replacing these cancels whatever the library was still working through.
     library_jobs: Vec<Task<()>>,
+    /// Looking for what is in a folder, so `entries` are out of date.
+    pub(crate) is_scanning: bool,
+    /// The mix being performed.
+    pub(crate) performance: Option<Performance>,
     pub(crate) outputs: Outputs,
     settings_path: PathBuf,
     saving: Task<()>,
@@ -130,6 +137,8 @@ pub struct DjView {
     pub(crate) window_size: Size<Pixels>,
     pub(crate) menu: Option<Bus>,
     pub(crate) hovered: Option<Control>,
+    /// The library row under the pointer.
+    pub(crate) pointed_row: Option<usize>,
     pub(crate) grip: Option<Grip>,
     pub(crate) rides: Vec<Ride>,
     /// The key being held that changes what others do.
@@ -200,16 +209,30 @@ impl DjView {
         }
     }
 
+    /// What went wrong lately.
+    pub fn problem(&self) -> Option<SharedString> {
+        self.status.clone()
+    }
+
     /// Whether a control is out of sight because its panel is closed.
     pub fn is_closed(&self, control: Control) -> bool {
         let panels = self.panels();
         match control {
-            Control::Row(_) => !panels.library_open,
+            Control::StopMix => self.performance.is_none(),
+            Control::Line(_) => !panels.library_open || !self.is_showing_mix(),
+            Control::Row(_) | Control::Deck(_, DeckControl::Load) => {
+                !panels.library_open || self.is_showing_mix()
+            }
             Control::Deck(_, DeckControl::Waveform) => panels.strip == 0.0,
             Control::Crossfader
             | Control::Deck(
                 _,
-                DeckControl::Monitor | DeckControl::Trim | DeckControl::Eq(_) | DeckControl::Fader,
+                DeckControl::Monitor
+                | DeckControl::Trim
+                | DeckControl::Eq(_)
+                | DeckControl::Filter
+                | DeckControl::Echo
+                | DeckControl::Fader,
             ) => panels.mixer == 0.0,
             _ => false,
         }
@@ -243,6 +266,8 @@ impl DjView {
             loaded: [None, None],
             loading: [None, None],
             library_jobs: Vec::new(),
+            is_scanning: false,
+            performance: None,
             outputs: Outputs::new(audio, settings.outputs),
             settings_path,
             saving: Task::ready(()),
@@ -250,6 +275,7 @@ impl DjView {
             window_size: window.viewport_size(),
             menu: None,
             hovered: None,
+            pointed_row: None,
             grip: None,
             rides: Vec::new(),
             chord: None,
@@ -336,6 +362,7 @@ impl DjView {
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.status = None;
         self.unread = 0;
+        self.is_scanning = true;
         let library = self.library.clone();
         let scan = cx.background_spawn(async move {
             let files = library::find(&folder)?;
@@ -345,9 +372,13 @@ impl DjView {
         });
         self.library_jobs = vec![cx.spawn(async move |view, cx| {
             let entries = scan.await;
-            view.update(cx, |view, cx| match entries {
-                Ok(entries) => view.show_entries(entries, cx),
-                Err(error) => view.report(error, cx),
+            view.update(cx, |view, cx| {
+                view.is_scanning = false;
+                match entries {
+                    Ok(entries) => view.show_entries(entries, cx),
+                    Err(error) => view.report(error, cx),
+                }
+                view.advance_performance(cx);
             })
             .ok();
         })];
@@ -389,7 +420,12 @@ impl DjView {
         cx.notify();
     }
 
-    fn show_summary(&mut self, track: TrackId, summary: Summary, cx: &mut Context<Self>) {
+    pub(crate) fn show_summary(
+        &mut self,
+        track: TrackId,
+        summary: Summary,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == track) {
             entry.summary = Some(summary);
         }
@@ -398,12 +434,7 @@ impl DjView {
 
     pub(crate) fn load(&mut self, id: DeckId, entry: Entry, cx: &mut Context<Self>) {
         self.status = None;
-        let library = self.library.clone();
-        let read = cx.background_spawn(async move {
-            let analyzed = analysis::analyze(entry.id, &entry.path)?;
-            let (track, summary) = record(&library, &analyzed)?;
-            anyhow::Ok((analyzed, track, summary))
-        });
+        let read = self.read_track(entry, cx);
         self.loading[id as usize] = Some(cx.spawn(async move |view, cx| {
             let read = read.await;
             view.update(cx, |view, cx| {
@@ -421,6 +452,20 @@ impl DjView {
             .ok();
         }));
         cx.notify();
+    }
+
+    /// Decodes a track, and learns what there is to know about it.
+    pub(crate) fn read_track(
+        &self,
+        entry: Entry,
+        cx: &mut Context<Self>,
+    ) -> Task<anyhow::Result<(Analyzed, TrackId, Summary)>> {
+        let library = self.library.clone();
+        cx.background_spawn(async move {
+            let analyzed = analysis::analyze(entry.id, &entry.path)?;
+            let (track, summary) = record(&library, &analyzed)?;
+            Ok((analyzed, track, summary))
+        })
     }
 
     fn load_selected(&mut self, id: DeckId, cx: &mut Context<Self>) {
@@ -460,7 +505,7 @@ impl DjView {
         entry.map_or_else(SharedString::default, |entry| entry.title.clone().into())
     }
 
-    fn send(&mut self, command: Command, cx: &mut Context<Self>) {
+    pub(crate) fn send(&mut self, command: Command, cx: &mut Context<Self>) {
         match self.remote.send(command) {
             Ok(()) => cx.notify(),
             Err(error) => self.report(error, cx),
@@ -489,6 +534,12 @@ impl DjView {
                 }
                 self.send_deck(id, DeckCommand::ToggleMonitor, cx);
             }
+            Control::Deck(id, DeckControl::Loop) => {
+                let looping = self.snapshot.deck(id).looping.is_some();
+                let beats = (!looping).then_some(LOOP_BEATS);
+                self.send_deck(id, DeckCommand::Loop(beats), cx);
+            }
+            Control::Line(number) => self.go_to_line(number, cx),
             Control::Row(index) => {
                 self.selected = index;
                 cx.notify();
@@ -499,8 +550,10 @@ impl DjView {
 
     /// Ends a press, by mouse or key.
     fn lift(&mut self, control: Control, cx: &mut Context<Self>) {
-        if let Control::Deck(id, DeckControl::Cue) = control {
-            self.send_deck(id, DeckCommand::ReleaseCue, cx);
+        match control {
+            Control::Deck(id, DeckControl::Cue) => self.send_deck(id, DeckCommand::ReleaseCue, cx),
+            Control::Deck(id, DeckControl::Loop) => self.send_deck(id, DeckCommand::Roll(None), cx),
+            _ => {}
         }
     }
 
@@ -844,9 +897,16 @@ impl DjView {
     /// Eases a slider back to where it rests.
     fn rest(&mut self, control: Control, cx: &mut Context<Self>) {
         if let Some(rest) = control.resting_fraction()
-            && let Some(command) = control.ease(rest, &self.snapshot)
+            && let Some(step) = control.ease(rest, Pace::Gentle)
         {
-            self.send(command, cx);
+            self.send(
+                match step {
+                    Step::Deck(id, command) => Command::Deck(id, command),
+                    Step::Crossfader(position, pace) => Command::EaseCrossfader(position, pace),
+                    Step::Wait(_) => return,
+                },
+                cx,
+            );
         }
     }
 
@@ -866,7 +926,7 @@ impl DjView {
         if stroke.modifiers.platform || stroke.modifiers.control || stroke.modifiers.alt {
             return;
         }
-        let (key, _) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
+        let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
         let Some(action) = keys::action_for(key, self.chord) else {
             return;
         };
@@ -875,6 +935,9 @@ impl DjView {
         }
         self.chord = keys::chord_of(key).or(self.chord);
         match action {
+            KeyAction::Press(Control::Deck(id, DeckControl::Loop)) if shift => {
+                self.send_deck(id, DeckCommand::Roll(Some(ROLL_BEATS)), cx);
+            }
             KeyAction::Press(control) => self.press(control, cx),
             KeyAction::Ride(control) => {
                 self.ride(control, cx);
@@ -930,6 +993,8 @@ impl DjView {
 impl Render for DjView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.snapshot = self.remote.snapshot();
+        self.notice_scrolling();
+        self.advance_performance(cx);
         self.bounds.borrow_mut().clear();
         self.window_size = window.viewport_size();
         let panels = self.panels();
@@ -938,7 +1003,8 @@ impl Render for DjView {
             .decks
             .iter()
             .any(|deck| deck.playing || deck.held || deck.peak > SILENT);
-        if moving || self.snapshot.easing || !self.remote.is_settled() {
+        if moving || self.performance.is_some() || self.snapshot.easing || !self.remote.is_settled()
+        {
             window.request_animation_frame();
         }
 
@@ -965,6 +1031,7 @@ impl Render for DjView {
             .id("dj")
             .track_focus(&self.focus)
             .on_action(cx.listener(|view, _: &OpenFolder, _, cx| view.choose_folder(cx)))
+            .on_action(cx.listener(|view, _: &OpenMix, _, cx| view.choose_mix(cx)))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_mouse_move(cx.listener(Self::mouse_moved))
@@ -994,7 +1061,10 @@ impl Render for DjView {
                     .child(self.deck_panel(DeckId::B, cx)),
             )
             .child(self.edge(Edge::Decks, cx))
-            .child(self.browser_panel(cx))
+            .map(|root| match self.is_showing_mix() {
+                true => root.child(self.mix_panel(cx)),
+                false => root.child(self.browser_panel(cx)),
+            })
     }
 }
 
