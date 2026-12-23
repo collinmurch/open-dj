@@ -1,3 +1,4 @@
+use crate::layout::Layout;
 use host::Route;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
@@ -7,6 +8,7 @@ use std::{fs, path::Path};
 #[serde(default)]
 pub struct Settings {
     pub outputs: Route,
+    pub layout: Layout,
 }
 
 impl Settings {

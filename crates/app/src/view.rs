@@ -2,6 +2,7 @@ use crate::{
     Bus, Control, DeckControl,
     deck::cue_label,
     keys::{self, KeyAction},
+    layout::{BETWEEN_STRIPS, Edge, GAP, Layout},
     outputs::Outputs,
     settings::Settings,
     theme, waveform,
@@ -12,8 +13,8 @@ use engine::{Command, DeckCommand, DeckId, Snapshot, TrackId};
 use gpui::{
     Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent,
     MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollEvent, ScrollStrategy,
-    SharedString, Subscription, Task, TouchPhase, UniformListScrollHandle, Window, actions, canvas,
-    div, point, prelude::*, px,
+    SharedString, Size, Subscription, Task, TouchPhase, UniformListScrollHandle, Window, actions,
+    canvas, div, point, prelude::*, px,
 };
 use host::{Audio, Remote};
 use library::{Entry, Library, Summary};
@@ -56,6 +57,11 @@ pub(crate) enum Grip {
         at: Pixels,
         /// Until the pointer moves this may only be a click, and the music goes on.
         moving: bool,
+    },
+    Edge {
+        edge: Edge,
+        /// From the pointer to the middle of the edge.
+        offset: f32,
     },
 }
 
@@ -117,7 +123,11 @@ pub struct DjView {
     /// Replacing these cancels whatever the library was still working through.
     library_jobs: Vec<Task<()>>,
     pub(crate) outputs: Outputs,
-    pub(crate) settings_path: PathBuf,
+    settings_path: PathBuf,
+    saving: Task<()>,
+    pub(crate) layout: Layout,
+    /// As last drawn.
+    pub(crate) window_size: Size<Pixels>,
     pub(crate) menu: Option<Bus>,
     pub(crate) hovered: Option<Control>,
     pub(crate) grip: Option<Grip>,
@@ -190,6 +200,21 @@ impl DjView {
         }
     }
 
+    /// Whether a control is out of sight because its panel is closed.
+    pub fn is_closed(&self, control: Control) -> bool {
+        let panels = self.panels();
+        match control {
+            Control::Row(_) => !panels.library_open,
+            Control::Deck(_, DeckControl::Waveform) => panels.strip == 0.0,
+            Control::Crossfader
+            | Control::Deck(
+                _,
+                DeckControl::Monitor | DeckControl::Trim | DeckControl::Eq(_) | DeckControl::Fader,
+            ) => panels.mixer == 0.0,
+            _ => false,
+        }
+    }
+
     /// Where a control was last drawn.
     pub fn bounds_of(&self, control: Control) -> Option<Bounds<Pixels>> {
         self.bounds.borrow().get(&control).copied()
@@ -207,6 +232,7 @@ impl DjView {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let entries = library.entries();
+        let settings = Settings::load(&settings_path);
         let mut view = Self {
             snapshot: remote.snapshot(),
             remote,
@@ -217,8 +243,11 @@ impl DjView {
             loaded: [None, None],
             loading: [None, None],
             library_jobs: Vec::new(),
-            outputs: Outputs::new(audio, Settings::load(&settings_path).outputs),
+            outputs: Outputs::new(audio, settings.outputs),
             settings_path,
+            saving: Task::ready(()),
+            layout: settings.layout,
+            window_size: window.viewport_size(),
             menu: None,
             hovered: None,
             grip: None,
@@ -269,6 +298,20 @@ impl DjView {
             .ok();
         });
         cx.notify();
+    }
+
+    /// One save at a time, so that the latest is the one that lasts.
+    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = Settings {
+            outputs: self.outputs.wanted().clone(),
+            layout: self.layout,
+        };
+        let path = self.settings_path.clone();
+        let before = std::mem::replace(&mut self.saving, Task::ready(()));
+        self.saving = cx.background_spawn(async move {
+            before.await;
+            settings.save(&path).ok();
+        });
     }
 
     pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {
@@ -548,8 +591,8 @@ impl DjView {
     }
 
     fn seconds_per_pixel(&self, id: DeckId) -> f64 {
-        let bounds = self.bounds_of(Control::Deck(id, DeckControl::Waveform));
-        let width = bounds.map_or(px(1.0), |bounds| bounds.size.width);
+        // As wide as the waveform is inside its border, even while it is closed.
+        let width = self.window_size.width - px(2.0 * GAP + 2.0);
         waveform::visible_seconds(self.snapshot.deck(id)) / f64::from(width)
     }
 
@@ -580,6 +623,9 @@ impl DjView {
                     moving: true,
                 });
             }
+            Some(Grip::Edge { edge, offset }) => {
+                self.pull_edge(edge, offset, event.position, cx);
+            }
             Some(Grip::Button(_)) | None => {}
         }
     }
@@ -603,6 +649,7 @@ impl DjView {
                 id, moving: true, ..
             }) => self.send_deck(id, DeckCommand::Release, cx),
             Some(Grip::Button(control)) => self.lift(control, cx),
+            Some(Grip::Edge { .. }) => self.save_settings(cx),
             _ => {}
         }
         if self.grip.take().is_some() {
@@ -884,6 +931,8 @@ impl Render for DjView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.snapshot = self.remote.snapshot();
         self.bounds.borrow_mut().clear();
+        self.window_size = window.viewport_size();
+        let panels = self.panels();
         let moving = self
             .snapshot
             .decks
@@ -893,7 +942,12 @@ impl Render for DjView {
             window.request_animation_frame();
         }
 
-        let strips = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
+        let strips = (panels.strip > 0.0).then(|| {
+            let strips = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
+            let column = div().flex_none().flex().flex_col();
+            column.gap(px(BETWEEN_STRIPS)).children(strips)
+        });
+        let mixer = (panels.mixer > 0.0).then(|| self.mixer_panel(cx));
         // Hears the trackpad before whatever is under the pointer does.
         let view = cx.entity();
         let trackpad = canvas(
@@ -920,23 +974,26 @@ impl Render for DjView {
             .size_full()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_2()
+            .p(px(GAP))
             .bg(theme::background())
             .text_color(theme::text())
             .text_size(px(14.0))
             .font_family(theme::TEXT_FONT)
             .child(trackpad.absolute().size_0())
-            .child(div().flex().flex_col().gap(px(2.0)).children(strips))
+            .children(strips)
+            .child(self.edge(Edge::Waveforms, cx))
             .child(
                 div()
-                    .h(px(270.0))
+                    .flex_none()
+                    .h(px(panels.decks))
                     .flex()
-                    .gap_2()
                     .child(self.deck_panel(DeckId::A, cx))
-                    .child(self.mixer_panel(cx))
+                    .child(self.edge(Edge::MixerLeft, cx))
+                    .children(mixer)
+                    .child(self.edge(Edge::MixerRight, cx))
                     .child(self.deck_panel(DeckId::B, cx)),
             )
+            .child(self.edge(Edge::Decks, cx))
             .child(self.browser_panel(cx))
     }
 }

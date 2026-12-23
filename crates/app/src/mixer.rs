@@ -20,6 +20,8 @@ impl DjView {
             div().absolute().bottom(px(4.0)).children(hint)
         };
         panel()
+            .flex_none()
+            .w(px(self.panels().mixer))
             .flex()
             .flex_col()
             .gap_3()
@@ -54,7 +56,11 @@ impl DjView {
             (DeckControl::Eq(Band::Low), "LOW"),
             (DeckControl::Fader, "LEVEL"),
         ]
-        .map(|(control, label)| self.slider(at(control), label, accent, cx));
+        .map(|(control, label)| {
+            self.slider(at(control), label, accent, cx)
+                .flex_1()
+                .min_w_0()
+        });
         let too_loud = deck.peak > 1.0;
         let level = div()
             .w_full()
@@ -81,6 +87,7 @@ impl DjView {
             .child(div().text_size(px(10.0)).invisible().child("0"));
         div()
             .flex_1()
+            .min_w_0()
             .flex()
             .gap(px(2.0))
             .children(sliders)

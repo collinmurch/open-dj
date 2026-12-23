@@ -90,7 +90,10 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         let shown = match (view.label(control), control.is_on(state)) {
             (Some(words), _) => words.as_ref().into(),
             (None, Some(on)) => on.into(),
-            (None, None) => fraction.into(),
+            (None, None) => match control {
+                Control::Edge(edge) => f64::from(view.panels().size_at(edge)).into(),
+                _ => fraction.into(),
+            },
         };
         add(control.to_string(), shown);
     }

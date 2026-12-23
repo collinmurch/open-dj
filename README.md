@@ -45,6 +45,10 @@ place. Stopped anywhere else, the button reads SET CUE and moves the mark. A lit
 means you hear that deck in your headphones, whatever its level in the room; light both to hear them
 together. Choose speakers and headphones at the top right of the library.
 
+**The window.** Drag the gap between two panels to resize them, or far enough to close the waveforms,
+the mixer or the library. It catches at its original place, and a double click returns it there. Keys
+go on working for whatever is closed.
+
 ## Working on it
 
 `make help` lists the commands and [AGENTS.md](AGENTS.md) describes the design. The end-to-end tests

@@ -1,0 +1,139 @@
+# The gaps between panels can be dragged, to give room to what matters now.
+library house:124 techno:131 trance:138
+double row.0
+double row.1
+click a.play
+click b.play
+click b.sync
+expect edge.waveforms == 110
+expect edge.decks == 270
+expect edge.mixer_left == 442
+
+# Taller waveforms push the decks down, and the library gives up the room.
+hover edge.waveforms
+shot pointing
+grab edge.waveforms
+move 0 -100 0.2
+expect edge.waveforms == 160
+expect edge.decks == 270
+shot holding
+release
+
+# Near where it began, an edge jumps to exactly there.
+grab edge.waveforms
+move 0 93 0.2
+expect edge.waveforms == 110
+move 0 -13 0.2
+expect edge.waveforms == 120
+release
+double edge.waveforms
+expect edge.waveforms == 110
+
+# The library closes to its heading, which still says what would be loaded.
+grab edge.decks
+move 0 -400 0.3
+release
+expect row.0 == none
+key down
+expect selected == trance
+shot library_closed
+grab edge.decks
+move 0 100 0.2
+release
+expect row.0 == house
+double edge.decks
+expect edge.decks == 270
+
+# The mixer's sides move together: narrower, wider, then closed.
+grab edge.mixer_left
+move -40 0 0.2
+release
+expect edge.mixer_right == 522
+shot mixer_wide
+grab edge.mixer_right
+move -75 0 0.2
+release
+expect edge.mixer_left == 380
+shot mixer_narrow
+grab edge.mixer_left
+move 150 0 0.2
+release
+expect edge.mixer_left == 0
+expect crossfader == none
+shot mixer_closed
+
+# What is closed still answers to its keys.
+press space
+swipe 100 0 0.2
+lift space
+grab edge.mixer_right
+move 218 0 0.2
+release
+expect edge.mixer_left == 442
+expect crossfader ~ 0.75 0.001
+double crossfader
+
+# A closed waveform can still be pulled, as far as an open one would be.
+click a.cue
+grab edge.waveforms
+move 0 300 0.3
+release
+expect edge.waveforms == 0
+expect a.waveform == none
+press 5
+swipe -316 0 0.5
+lift 5
+expect a.position ~ 2 0.05
+shot waveforms_closed
+
+# The arrangement is there next time.
+restart
+wait 0.2
+expect edge.waveforms == 0
+double edge.waveforms
+expect edge.waveforms == 110
+restart
+wait 0.2
+expect edge.waveforms == 110
+
+double row.0
+double row.1
+click b.play
+
+# In a smaller window everything still fits, and comes back when the window grows.
+grab edge.decks
+move 0 -120 0.2
+release
+grab edge.mixer_left
+move -100 0 0.2
+release
+expect edge.decks == 390
+expect edge.mixer_left == 642
+resize 1024 640
+expect edge.decks < 390
+expect edge.mixer_left == 442
+shot smallest
+grab edge.waveforms
+move 0 -300 0.2
+release
+shot smallest_waveforms
+double edge.waveforms
+resize 1280 800
+expect edge.decks == 390
+expect edge.mixer_left == 642
+
+# Every panel closed, on a big screen.
+resize 1728 1080 2
+double edge.mixer_left
+shot large
+grab edge.waveforms
+move 0 300 0.2
+release
+grab edge.mixer_left
+move 200 0 0.2
+release
+grab edge.decks
+move 0 -900 0.2
+release
+key 4
+shot all_closed

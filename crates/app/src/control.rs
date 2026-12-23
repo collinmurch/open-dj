@@ -1,5 +1,6 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
+use crate::Edge;
 use engine::{Band, Command, DeckCommand, DeckId, Snapshot, range};
 use std::{fmt, ops::RangeInclusive, str::FromStr};
 
@@ -8,6 +9,8 @@ pub enum Control {
     Deck(DeckId, DeckControl),
     Crossfader,
     OpenFolder,
+    /// The boundary between two panels.
+    Edge(Edge),
     /// Opens the list of places a bus can play.
     Output(Bus),
     /// An entry in that list, counted from its top.
@@ -103,6 +106,7 @@ impl Control {
                 Self::Output(Bus::Main),
                 Self::Output(Bus::Headphones),
             ])
+            .chain(Edge::ALL.map(Self::Edge))
     }
 
     /// Whether a button that switches something is lit. `None` for every other control.
@@ -232,6 +236,7 @@ impl fmt::Display for Control {
             Self::Deck(DeckId::B, control) => write!(formatter, "b.{}", control.name()),
             Self::Crossfader => formatter.write_str("crossfader"),
             Self::OpenFolder => formatter.write_str("open_folder"),
+            Self::Edge(edge) => formatter.write_str(edge.name()),
             Self::Output(Bus::Main) => formatter.write_str("output.main"),
             Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),
             Self::Choice(index) => write!(formatter, "choice.{index}"),
