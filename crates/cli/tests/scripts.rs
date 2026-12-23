@@ -58,58 +58,161 @@ fn perform(path: &Path) -> anyhow::Result<()> {
 
 #[test]
 fn a_mistake_in_a_mix_is_found_before_it_starts() {
-    let one = "prepare one Song on deck a\n";
+    let one = "prepare one \"Song\" on deck a\n";
     let mistakes = [
-        ("one.lwo to off", "a track has no lwo, only play"),
-        ("two.low to off", "no track called two"),
-        ("prepare one Other on deck b", "called one too"),
-        ("prepare two Other", "on deck a"),
-        ("prepare two Other on deck c", "the decks are a and b"),
-        ("prepare b Other on deck b", "cannot be a name"),
+        ("prepare one \"Other\" on deck b", "called one too"),
+        ("prepare two \"Other\"", "on deck a"),
+        (
+            "prepare two Other on deck b",
+            "prepare future \"Future Avenue\"",
+        ),
+        ("prepare two \"Other\" on deck c", "the decks are a and b"),
+        ("prepare b \"Other\" on deck b", "cannot be a name"),
         (
             "prepare two \"Other #2\" on deck c",
             "the decks are a and b",
         ),
-        ("one.low to 3", "one.low to -6db"),
-        ("one.low to -99db", "cannot go to -99db"),
-        ("one.low -6db", "needs `to`"),
-        ("one.fader to flat", "to 80% over 2 bars, or off, or full"),
-        ("one.key to +5 over 1 bar", "at once"),
-        ("one.key to 2.5", "one.key to +5"),
-        ("one.bpm to nan", "not a tempo"),
-        ("one.bpm to 1000", "not a tempo"),
-        ("one.play on over 3 beats", "one.play on, or off"),
-        ("one.fader to off for 3 beats", "`over`"),
-        ("one.loop 4", "one.loop 4 beats"),
-        ("one.loop 100 bars", "16 bars"),
-        ("one.cue at 2:-5", "not a place"),
-        ("after 3 blinks", "blinks"),
-        ("after 3", "8 bars"),
-        ("at two 0:30", "no track called two"),
-        ("every 2 bars", "every 2 bars, 8 times"),
-        ("every 2 seconds, 3 times", "every 2 bars, 8 times"),
-        (
-            "every 2 bars, 3 times\n  every 1 bar, 3 times",
-            "longer than",
-        ),
-        ("every 2 beats, 3 times\n  after 1 bar", "longer than"),
-        (
-            "one.play on\nevery 2 bars, 3 times\n  at one 0:30",
-            "only wait for bars",
-        ),
-        ("click a.play", "a line starts with prepare"),
-        ("low to off", "a line starts with prepare"),
         ("  lwo to off", "a track has no lwo"),
-        // What can be read, but would go wrong.
-        ("one.jump to 1:00", "`cue at`"),
-        ("one.play on\none.cue at 1:00", "`jump to`"),
-        ("one.play on\nprepare two Other on deck a", "still playing"),
-        ("at one 0:30", "not playing"),
-        ("one.play on\none.loop 1 bar\nat one 0:30", "going round"),
-        ("one.loop 1 bar\none.roll off", "no roll"),
+        ("  low snap to off", "nothing else"),
+        ("  low to off over 1 bar", "nothing else"),
+        ("  play on", "play is a move"),
+        ("  cue at 2:-5", "not a place"),
+        ("  sync to two", "no track called two"),
+        ("section Loud", "such as: section \"Trade"),
+        ("one.play on", "is indented under the moment"),
+        ("low to off", "is indented under the moment"),
         (
-            "one.low to off over 2 bars\nafter 1 bar\none.low to flat",
-            "still on its way, from line 2",
+            "after 2 bars",
+            "starts with section, prepare, at, then or every",
+        ),
+        ("click a.play", "a line at the left starts with"),
+        ("at start", "nothing happens then"),
+        (
+            "at start\n  one.lwo snap to off",
+            "a track has no lwo, only play",
+        ),
+        ("at start\n  two.low snap to off", "no track called two"),
+        ("at start\n  a.low snap to off", "no track called a"),
+        ("at start\n  one.low snap to 3", "one.low to -6db"),
+        ("at start\n  one.low snap to -99db", "cannot go to -99db"),
+        ("at start\n  one.low -6db", "needs `to`"),
+        (
+            "at start\n  one.low to off",
+            "say `over` how long, or `snap to`",
+        ),
+        ("at start\n  one.low snap to 0db", "0db is called flat"),
+        ("at start\n  crossfader snap to 50%", "50% is called center"),
+        ("at start\n  one.low snap to off over 1 bar", "needs `to`"),
+        ("at start\n  one.low to off over 0 bars", "not a length"),
+        (
+            "at start\n  one.low to off for 2 seconds",
+            "in bars or beats",
+        ),
+        ("at start\n  one.fader snap to flat", "or snap to full"),
+        ("at start\n  one.key to +5", "one.key to +5 semitones"),
+        ("at start\n  one.key to +5 semitones over 1 bar", "at once"),
+        ("at start\n  one.key to 2.5 semitones", "one.key to +5"),
+        ("at start\n  one.bpm snap to nan", "not a tempo"),
+        ("at start\n  one.bpm snap to 1000", "not a tempo"),
+        ("at start\n  one.bpm to 120 for 1 bar", "cannot be held"),
+        (
+            "at start\n  one.play on over 3 beats",
+            "one.play on, or off",
+        ),
+        ("at start\n  one.loop 4", "one.loop 4 beats"),
+        ("at start\n  one.loop 100 bars", "16 bars"),
+        ("at start\n  one.roll 1 beat", "1/2 beat for 1 bar"),
+        ("at start\n  one.sync on", "to somebody, or off"),
+        ("at start\n  one.sync to one", "on the other deck"),
+        (
+            "at start\n  one.cue at 1:00",
+            "under `prepare`, such as: cue at",
+        ),
+        (
+            "at start\n  low snap to off",
+            "a move starts with crossfader",
+        ),
+        (
+            "at start\n  then after 1 bar",
+            "a move starts with crossfader",
+        ),
+        // With the song playing.
+        ("at start\n  one.play on\nat start", "only starts once"),
+        ("at start\n  one.play on\nthen after 3 blinks", "blinks"),
+        ("at start\n  one.play on\nthen after 3", "8 bars"),
+        (
+            "at start\n  one.play on\nthen",
+            "only an `every` has an end",
+        ),
+        (
+            "at start\n  one.play on\nat two 0:30",
+            "no track called two",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 bars",
+            "every 2 bars, 8 times",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 seconds, 3 times",
+            "every 2 bars, 8 times",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 bars, 3 times",
+            "nothing happens then",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 bars, 3 times\n  one.play off",
+            "only beats go under",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 bars, 3 times\n  on beat 9",
+            "8 beats",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 bars, 3 times\n  on beat 0",
+            "the first is beat 1",
+        ),
+        (
+            "at start\n  one.play on\nevery 2 bars, 3 times\n  on beat 3\n    one.play off\n  on beat 2",
+            "before the beat above",
+        ),
+        (
+            "at start\n  one.play on\n  one.low snap to off\n    one.mid snap to off",
+            "nothing goes under a move",
+        ),
+        (
+            "at start\n  one.play on\n  one.low snap to off\n one.mid snap to off",
+            "not indented like",
+        ),
+        (
+            "at start\n  one.play on\nprepare two \"Other\" on deck a",
+            "still playing",
+        ),
+        (
+            "at start\n  one.play on\n  one.loop 1 bar\nat one 0:30\n  one.play off",
+            "going round",
+        ),
+        (
+            "at start\n  one.play on\n  one.low to off over 2 bars\nthen after 1 bar\n  one.low snap to flat",
+            "line 4 is not done with it",
+        ),
+        (
+            "at start\n  one.play on\n  one.low to off for 2 bars\nthen after 1 bar\n  one.low snap to flat",
+            "line 4 is not done with it",
+        ),
+        (
+            "at start\n  one.play on\n  one.loop 1 bar\n  one.roll 1 beat for 1 bar",
+            "going round a loop already",
+        ),
+        (
+            "at start\n  one.play on\n  one.low to off for 2 bars\nthen after 1 second\n  one.play off",
+            "in bars or beats",
+        ),
+        // What can be read, but would go wrong.
+        ("at start\n  one.jump to 1:00", "`cue at`"),
+        (
+            "at one 0:30\n  one.play on",
+            "the first moment of a mix is `at start`",
         ),
     ];
     for (text, expected) in mistakes {
@@ -117,8 +220,9 @@ fn a_mistake_in_a_mix_is_found_before_it_starts() {
         let error = Mix::parse(&text).expect_err(&text);
         let message = format!("{error:#}");
         assert!(message.contains(expected), "{text}: {message}");
-        let last = format!("line {}:", text.lines().count());
-        assert!(message.contains(&last), "{text}: {message}");
+        let found = (1..=text.lines().count()).rev().take(2);
+        let is_found = found.map(|line| message.contains(&format!("line {line}:")));
+        assert!(is_found.into_iter().any(|is| is), "{text}: {message}");
     }
 }
 

@@ -61,9 +61,11 @@ A mix can be written down, performed by the app, and followed on screen as it ha
 Perform Mix, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
 
 ```
-# The next song will come in without its bass.
+section "Trade the bass"
+
+# It will come in without its bass.
 prepare future "Future Avenue" on deck b
-  sync on
+  sync to somebody
   low to off
   cue at 4:05.8
 
@@ -71,28 +73,46 @@ prepare future "Future Avenue" on deck b
 at somebody 3:28.4
   future.play on
   future.fader to full over 4 bars
-
-# Trade the bass.
-after 8 bars
+then after 8 bars
   somebody.low to off over 1 bar
   future.low to flat over 1 bar
 ```
 
-`prepare` puts a song on a deck, with every slider at rest, and gives it a name; what is indented
-under it is about that song. `at` waits for a place in a song, as the deck's clock shows it, and
-`after` counts on from there. `every 2 bars, 8 times` repeats what is indented under it, for sixteen
-bars. Everything else happens at once, and what moves `over` a few bars does not hold up the lines
-below it. Beside each moment the app shows when in the mix it comes, and counts down to the next.
+Lines at the left say when, and what happens then is indented under them. `at start` begins the mix,
+`at` waits for a place in a song, as the deck's clock shows it, and `then after` counts on from the
+moment before. What moves `over` a few bars does not hold up the moments below it.
+
+`prepare` puts a song on a deck and gives it a name. Nothing is left from the last song there: it
+follows no other, has no loop, key or echo, plays at its own tempo, and has every slider at rest.
+Indented under it is what should be otherwise. `section` is a heading, to find your way by.
+
+A slider goes to a value `over` a length, or it can `snap to` it at once. With `for` it goes there at
+once and then back, which is all it takes to cut a voice in on the same beats of every round:
+
+```
+every 2 bars, 7 times
+  on beat 3
+    crossfader to center for 1/2 beat
+  on beat 7
+    crossfader to b for 1/2 beat
+then
+  show.loop off
+```
+
+Beats are counted from 1, and `then` is as the last round ends. Beside each moment the app shows when
+in the mix it comes, and counts down to the next.
 
 A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
-tempo does not change its key. A mix that could not go as written, such as one that waits for a song
-that is not playing, says which line is wrong before it starts.
+tempo does not change its key. There is one way to write everything, and a mix that is written
+otherwise, or could not go as written, such as one that waits for a song that is not playing, says
+which line is wrong before it starts.
 
 Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. Click a
-line to go on from five seconds before it, forwards or back. It stays marked, counting down, until it
-happens. It sounds as it would have if the mix had been played that far, because it has been: the
-engine goes through it again from the top, silently, in about a tenth of a second. Songs that are not
-on a deck take about half a second more to read. Your headphones go on hearing the decks you chose.
+line to go on from five seconds before it, forwards or back; a section leads to the first line in it.
+It stays marked, counting down, until it happens. It sounds as it would have if the mix had been
+played that far, because it has been: the engine goes through it again from the top, silently, in
+about a tenth of a second. Songs that are not on a deck take about half a second more to read. Your
+headphones go on hearing the decks you chose.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work

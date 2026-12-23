@@ -10,8 +10,8 @@ expect b.play == false
 expect b.low == 0
 
 # Beside the next moment is how long is left until it comes.
-expect line.9 == "-0:02"
-expect line.8 == none
+expect line.11 == "-0:02"
+expect line.10 == none
 
 # Both start on the beat. A slider on its way says so.
 wait 5
@@ -28,7 +28,13 @@ expect b.low > 0.3
 wait 1.2
 expect a.loop == 1
 shot looping
-wait 4
+
+# What is held for a while says so, then goes back to where it was.
+wait 2.4
+expect b.filter ~ 0.8 0.001
+expect performing == true
+wait 2
+expect b.filter == 0.5
 expect performing == false
 expect a.play == false
 expect b.play == true

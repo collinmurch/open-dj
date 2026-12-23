@@ -1,6 +1,7 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
 use crate::Edge;
+use anyhow::Context as _;
 use engine::{Band, DeckCommand, DeckId, Pace, Snapshot, Step, range};
 use std::{fmt, ops::RangeInclusive, str::FromStr};
 
@@ -206,31 +207,50 @@ impl Control {
         Some(Step::Deck(id, command))
     }
 
-    /// The fraction at which a slider shows `text`, in its own unit, or that a word for it means.
-    pub fn fraction_showing(self, text: &str) -> Option<f32> {
-        use DeckControl::{Echo, Eq, Fader, Filter, Key, Tempo, Trim};
-        match (self, text) {
-            (Self::Deck(_, Eq(_)), "flat")
-            | (Self::Deck(_, Filter) | Self::Crossfader, "center")
-            | (Self::Deck(_, Fader), "full") => return self.resting_fraction(),
-            (Self::Deck(_, Eq(_) | Fader | Echo), "off") | (Self::Crossfader, "a") => {
-                return Some(0.0);
-            }
-            (Self::Crossfader, "b") => return Some(1.0),
-            _ => {}
+    /// Places on a slider that have a name.
+    fn named_fractions(self) -> &'static [(&'static str, f32)] {
+        use DeckControl::{Echo, Eq, Fader, Filter};
+        const FLAT: f32 = -*range::EQ_DB.start() / (*range::EQ_DB.end() - *range::EQ_DB.start());
+        match self {
+            Self::Crossfader => &[("a", 0.0), ("center", 0.5), ("b", 1.0)],
+            Self::Deck(_, Eq(_)) => &[("off", 0.0), ("flat", FLAT)],
+            Self::Deck(_, Filter) => &[("center", 0.5)],
+            Self::Deck(_, Echo) => &[("off", 0.0)],
+            Self::Deck(_, Fader) => &[("off", 0.0), ("full", 1.0)],
+            _ => &[],
         }
-        let is_unit = |character: char| character == '%' || character.is_alphabetic();
+    }
+
+    /// The fraction at which a slider shows `text`, in its own unit, or its name if it has one.
+    pub fn fraction_showing(self, text: &str) -> anyhow::Result<f32> {
+        use DeckControl::{Echo, Eq, Fader, Filter, Key, Trim};
+        let names = self.named_fractions();
+        if let Some((_, fraction)) = names.iter().find(|(name, _)| *name == text) {
+            return Ok(*fraction);
+        }
+        let is_unit = |character: char| !character.is_ascii_digit() && !"+-.".contains(character);
         let (amount, unit) = text.split_at(text.find(is_unit).unwrap_or(text.len()));
-        let amount = amount.parse::<f64>().ok()?;
-        let value = match (self, unit) {
-            (Self::Deck(_, Key), "") if amount.fract() == 0.0 => amount,
-            (Self::Deck(_, Trim | Eq(_)), "db") => amount,
-            (Self::Deck(_, Tempo), "%") => 1.0 + amount / 100.0,
-            (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
-            _ => return None,
-        };
-        let range = self.range()?;
-        range.contains(&value).then(|| to_fraction(value, &range))
+        let value = amount.parse::<f64>().ok().and_then(|amount| {
+            Some(match (self, unit) {
+                (Self::Deck(_, Key), " semitone") if amount.abs() == 1.0 => amount,
+                (Self::Deck(_, Key), " semitones") if amount.fract() == 0.0 => amount,
+                (Self::Deck(_, Trim | Eq(_)), "db") => amount,
+                (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
+                _ => return None,
+            })
+        });
+        let range = self.range().context("it does not slide")?;
+        let value = value.filter(|value| range.contains(value));
+        let value = value.with_context(|| format!("it cannot go to {text}"))?;
+        let fraction = to_fraction(value, &range);
+        // There is one way to say everything.
+        let named = names
+            .iter()
+            .find(|(_, named)| (named - fraction).abs() < 1e-6);
+        if let Some((name, _)) = named {
+            anyhow::bail!("{text} is called {name}");
+        }
+        Ok(fraction)
     }
 
     /// Whether one deck can give this to the other: the same part of the sound, on both.

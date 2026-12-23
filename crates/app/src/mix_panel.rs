@@ -2,14 +2,14 @@
 
 use crate::{
     Control, DjView,
-    language::Line,
+    language::{Line, section, without_comment},
     performance::Performance,
     theme,
     widgets::{number, panel},
 };
 use gpui::{
-    Context, MouseButton, ScrollStrategy, SharedString, Task, UniformListScrollHandle, div,
-    prelude::*, px, uniform_list,
+    Context, FontWeight, MouseButton, ScrollStrategy, SharedString, Task, UniformListScrollHandle,
+    div, prelude::*, px, uniform_list,
 };
 use std::{collections::HashMap, ops::Range};
 
@@ -32,13 +32,10 @@ pub(crate) struct Page {
 impl Page {
     pub(crate) fn new(text: Vec<String>, lines: &[Line]) -> Self {
         let mut moments = HashMap::<_, Vec<_>>::new();
-        let mut before = None;
         for (index, line) in lines.iter().enumerate() {
-            // Going back up the text, it is only what is left of a round.
-            if line.waits() && before < Some(line.row) {
+            if line.is_moment {
                 moments.entry(line.row).or_default().push(index);
             }
-            before = Some(line.row);
         }
         Self {
             text: text.into_iter().map(SharedString::from).collect(),
@@ -143,8 +140,11 @@ impl DjView {
         let text = self.page().and_then(|page| page.text.get(row));
         let text = text.cloned().unwrap_or_default();
         let is_now = self.line_now() == Some(row + 1);
+        let title =
+            section(without_comment(&text)).map(|title| SharedString::from(title.to_owned()));
+        let is_title = title.is_some();
         let is_note = text.trim_start().starts_with('#');
-        let color = match (is_now, is_note) {
+        let color = match (is_now || is_title, is_note) {
             (true, _) => theme::text(),
             (false, true) => theme::text().opacity(0.75),
             (false, false) => theme::muted(),
@@ -156,7 +156,10 @@ impl DjView {
             .rounded_sm()
             .text_size(px(12.0))
             .text_color(color)
-            .when(!is_note, |line| line.font_family(theme::NUMBER_FONT))
+            .when(!is_note && !is_title, |line| {
+                line.font_family(theme::NUMBER_FONT)
+            })
+            .when(is_title, |line| line.font_weight(FontWeight::SEMIBOLD))
             .cursor_pointer()
             .hover(|style| style.bg(theme::raised()))
             .when(is_now, |line| line.bg(theme::hovered()))
@@ -171,6 +174,6 @@ impl DjView {
                     .w(px(36.0))
                     .text_right(),
             )
-            .child(text)
+            .child(title.unwrap_or(text))
     }
 }

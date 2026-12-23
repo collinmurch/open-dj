@@ -23,7 +23,8 @@ interface is doing. Slow work, such as reading files, never happens while drawin
   fix a bug, first write the script that shows it.
 - Check what is heard and seen, not internal state.
 - Scripts, mixes, random use and `dj repl`, for trying things by hand, all speak one language. Mixes
-  have only its musical half; hands, devices and checks are for scripts. A new control
+  have only its musical half; hands, devices and checks are for scripts. In a script a move needs no
+  moment, as it happens when it is reached. There is one way to say everything. A new control
   works in it as soon as the app defines the control and what it shows. Extend the language only for
   a new kind of gesture, device or measurement.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.

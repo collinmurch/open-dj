@@ -53,7 +53,7 @@ shot NAME                       save a screenshot";
             session: Session::new(output)?,
             golden,
             folder: PathBuf::new(),
-            parser: Parser::default(),
+            parser: Parser::for_scripts(),
         })
     }
 

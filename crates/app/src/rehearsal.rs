@@ -67,13 +67,16 @@ impl Rehearsal {
         view: &WeakEntity<DjView>,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Engine> {
+        // A moment has come once the wait for it is over.
+        let waits = self.lines.get(target).is_some_and(Line::waits);
+        let count = target + usize::from(waits);
         let mut performed = target;
         loop {
             self.read(&self.heard_after(performed), view, cx).await?;
             let steps = self.steps()?;
             let sample_rate = view.update(cx, |view, _| view.remote.sample_rate())?;
             let engine = cx.background_spawn(async move {
-                Engine::rehearse(sample_rate, &steps, target, LEAD_SECONDS)
+                Engine::rehearse(sample_rate, &steps, count, LEAD_SECONDS)
             });
             let engine = engine.await.context("The mix never gets to that line")?;
             // That little before, another track may still have been on a deck.
