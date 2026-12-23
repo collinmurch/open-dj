@@ -7,11 +7,13 @@ pub struct Snapshot {
     pub crossfader: f32,
     /// A control is still on its way to where it was eased.
     pub easing: bool,
+    /// How long a beat lasts, on the deck that sets the tempo.
+    pub beat: f64,
     /// Output frames rendered since the engine started.
     pub frames: u64,
     /// Commands applied since the engine started.
     pub commands: u64,
-    /// Steps finished since the score was last dropped.
+    /// Steps of the score finished.
     pub performed: u64,
     /// How many seconds ago the last moment was that the score waited for.
     pub waited: f64,

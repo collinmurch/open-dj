@@ -387,6 +387,11 @@ impl Session {
     /// Finishes background work and shows its effect.
     fn settle(&mut self) -> anyhow::Result<()> {
         self.cx.run_until_parked();
+        // The engine has yet to hear of any of it, and what is on screen has to be right even so.
+        ensure!(
+            self.read(DjView::shows_every_track)?,
+            "a deck has a track, but its waveform is not shown"
+        );
         self.frame()?;
         Ok(())
     }

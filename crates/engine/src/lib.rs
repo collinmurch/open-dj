@@ -29,6 +29,8 @@ pub type Frame = [f32; 2];
 pub mod range {
     use core::ops::RangeInclusive;
 
+    pub const CROSSFADER: RangeInclusive<f32> = 0.0..=1.0;
+    pub const FADER: RangeInclusive<f32> = 0.0..=1.0;
     pub const EQ_DB: RangeInclusive<f32> = -26.0..=6.0;
     pub const TRIM_DB: RangeInclusive<f32> = -12.0..=12.0;
     pub const FILTER: RangeInclusive<f32> = -1.0..=1.0;

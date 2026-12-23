@@ -1,4 +1,4 @@
-use engine::{Command, DeckCommand, Engine, Output, Snapshot, Step, Track};
+use engine::{Command, DeckCommand, Engine, Output, Snapshot, Step, Track, TrackId};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{fmt, sync::Arc, time::Instant};
 
@@ -47,7 +47,8 @@ pub struct Remote {
     commands: Producer<Command>,
     published: triple_buffer::Output<Published>,
     sent: u64,
-    /// Keeps tracks alive until the engine drops its handle, so the audio thread never frees one.
+    /// Every track the engine has, once, until it has let go. Then only this holds it, and can free
+    /// it, so the audio thread never does.
     tracks: Vec<Arc<Track>>,
     left: Consumer<Box<Engine>>,
 }
@@ -74,14 +75,26 @@ impl Remote {
         match &command {
             Command::Deck(_, DeckCommand::Load(track))
             | Command::Later(Step::Deck(_, DeckCommand::Load(track))) => {
-                self.tracks.push(track.clone());
+                self.keep(track);
             }
-            Command::Become(engine) => self.tracks.extend(engine.tracks().cloned()),
+            Command::Become(engine) => engine.tracks().for_each(|track| self.keep(track)),
             _ => {}
         }
         self.commands.push(command).map_err(|_| Unresponsive)?;
         self.sent += 1;
         Ok(())
+    }
+
+    fn keep(&mut self, track: &Arc<Track>) {
+        if !self.tracks.iter().any(|kept| Arc::ptr_eq(kept, track)) {
+            self.tracks.push(track.clone());
+        }
+    }
+
+    /// A track the engine still has.
+    pub fn track(&self, id: TrackId) -> Option<Arc<Track>> {
+        let mut latest = self.tracks.iter().rev();
+        latest.find(|track| track.id == id).cloned()
     }
 
     /// The engine's state now. Between audio blocks, playheads are carried forward.

@@ -2,9 +2,9 @@
 
 use crate::{
     DjView,
-    mix::{Act, Line},
+    language::{Act, Line},
+    reading::READERS,
 };
-use analysis::Analyzed;
 use anyhow::Context as _;
 use engine::{DeckCommand, DeckId, Engine, Step, Track, TrackId};
 use gpui::{AppContext as _, AsyncApp, WeakEntity};
@@ -16,25 +16,54 @@ use std::{
 
 /// How long before a line to go on from, so that it can be seen to happen.
 const LEAD_SECONDS: f64 = 5.0;
-/// How many tracks to read at the same time. Each takes a lot of memory.
-const TRACKS_AT_ONCE: usize = 4;
+
+/// A line of a mix that loads a track.
+#[derive(Clone, Debug)]
+pub(crate) struct Load {
+    /// Which of the mix's lines it is.
+    pub(crate) line: usize,
+    deck: DeckId,
+    pub(crate) entry: Entry,
+}
+
+impl Load {
+    pub(crate) fn find_all(lines: &[Line], entries: &[Entry]) -> anyhow::Result<Arc<[Self]>> {
+        let lines = lines.iter().enumerate();
+        let loads = lines.filter_map(|(line, Line { act, .. })| match act {
+            Act::Load(deck, title) => Some((line, *deck, title)),
+            Act::Step(_) => None,
+        });
+        let found = loads.map(|(line, deck, title)| {
+            let entry = library::titled(entries, title)?.clone();
+            Ok(Self { line, deck, entry })
+        });
+        found.collect()
+    }
+}
 
 pub(crate) struct Rehearsal {
-    /// As far as the engine is to be given them.
-    pub(crate) lines: Vec<Line>,
-    /// The track for each line that loads one, and perhaps more.
-    pub(crate) entries: Vec<Entry>,
-    pub(crate) whole: HashMap<TrackId, Analyzed>,
-    /// Enough of the tracks that are over by then.
-    pub(crate) outlines: HashMap<TrackId, Arc<Track>>,
+    lines: Arc<[Line]>,
+    loads: Arc<[Load]>,
+    /// How many of `lines` to give the engine.
+    pub(crate) end: usize,
+    /// With their sound only where that is heard.
+    tracks: HashMap<TrackId, Arc<Track>>,
 }
 
 impl Rehearsal {
+    pub(crate) fn new(lines: Arc<[Line]>, loads: Arc<[Load]>) -> Self {
+        Self {
+            end: lines.len(),
+            lines,
+            loads,
+            tracks: HashMap::new(),
+        }
+    }
+
     /// An engine that is about to perform the line at `target`.
     pub(crate) async fn go_to(
         &mut self,
         target: usize,
-        sample_rate: f64,
         view: &WeakEntity<DjView>,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Engine> {
@@ -42,14 +71,14 @@ impl Rehearsal {
         loop {
             self.read(&self.heard_after(performed), view, cx).await?;
             let steps = self.steps()?;
+            let sample_rate = view.update(cx, |view, _| view.remote.sample_rate())?;
             let engine = cx.background_spawn(async move {
                 Engine::rehearse(sample_rate, &steps, target, LEAD_SECONDS)
             });
             let engine = engine.await.context("The mix never gets to that line")?;
             // That little before, another track may still have been on a deck.
             performed = engine.snapshot().performed as usize;
-            let mut heard = self.heard_after(performed).into_iter();
-            if heard.all(|track| self.whole.contains_key(&track)) {
+            if self.missing(&self.heard_after(performed)).is_empty() {
                 return Ok(engine);
             }
         }
@@ -58,78 +87,73 @@ impl Rehearsal {
     /// How many seconds in each line is performed.
     pub(crate) async fn times(
         &mut self,
-        sample_rate: f64,
         view: &WeakEntity<DjView>,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Vec<f64>> {
         self.read(&HashSet::new(), view, cx).await?;
         let steps = self.steps()?;
+        let sample_rate = view.update(cx, |view, _| view.remote.sample_rate())?;
         let times = cx.background_spawn(async move { Engine::times(sample_rate, &steps) });
         Ok(times.await)
     }
 
-    /// Each line that loads a track, onto which deck, and which track.
-    pub(crate) fn loads(&self) -> impl Iterator<Item = (usize, DeckId, &Entry)> {
-        let lines = self.lines.iter().enumerate();
-        let loads = lines.filter_map(|(index, line)| match line.act {
-            Act::Load(deck, _) => Some((index, deck)),
-            Act::Step(_) => None,
-        });
-        loads
-            .zip(&self.entries)
-            .map(|((index, deck), entry)| (index, deck, entry))
+    fn loads(&self) -> impl DoubleEndedIterator<Item = &Load> {
+        self.loads.iter().filter(|load| load.line < self.end)
     }
 
     /// The tracks on the decks once so many lines have been performed, and any loaded later.
     fn heard_after(&self, performed: usize) -> HashSet<TrackId> {
-        let (before, after) = self
-            .loads()
-            .partition::<Vec<_>, _>(|(index, ..)| *index < performed);
-        let on_decks = DeckId::ALL.into_iter().filter_map(|id| {
-            let mut loads = before.iter().rev();
-            loads.find(|(_, deck, _)| *deck == id)
+        let on_decks = DeckId::ALL.into_iter().filter_map(|deck| {
+            let mut before = self.loads().rev().filter(|load| load.line < performed);
+            before.find(|load| load.deck == deck)
         });
-        on_decks.chain(&after).map(|(.., entry)| entry.id).collect()
+        let later = self.loads().filter(|load| load.line >= performed);
+        on_decks.chain(later).map(|load| load.entry.id).collect()
     }
 
-    /// Reads the tracks nothing is known about, and those `heard` that are not at hand.
+    /// The tracks nothing is known about, and those `heard` that are known only in outline.
+    fn missing(&self, heard: &HashSet<TrackId>) -> Vec<Entry> {
+        let is_missing = |id: &TrackId| match self.tracks.get(id) {
+            Some(track) => heard.contains(id) && track.is_outline(),
+            None => true,
+        };
+        let entries = self.loads().map(|load| (load.entry.id, &load.entry));
+        let missing = entries.filter(|(id, _)| is_missing(id));
+        let missing = missing.collect::<HashMap<_, _>>();
+        missing.into_values().cloned().collect()
+    }
+
     async fn read(
         &mut self,
         heard: &HashSet<TrackId>,
         view: &WeakEntity<DjView>,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<()> {
-        let missing = self.loads().filter(|(.., entry)| {
-            let is_enough = !heard.contains(&entry.id) && self.outlines.contains_key(&entry.id);
-            !is_enough && !self.whole.contains_key(&entry.id)
-        });
-        let missing = missing.map(|(.., entry)| (entry.id, entry.clone()));
-        let missing = missing.collect::<HashMap<_, _>>().into_values();
-        for few in missing.collect::<Vec<_>>().chunks(TRACKS_AT_ONCE) {
+        for few in self.missing(heard).chunks(READERS) {
             let reading = view.update(cx, |view, cx| {
-                let reading = few.iter().map(|entry| view.read_track(entry.clone(), cx));
+                let reading = few
+                    .iter()
+                    .cloned()
+                    .map(|entry| match heard.contains(&entry.id) {
+                        true => view.track(entry, cx),
+                        false => view.outline(entry, cx),
+                    });
                 reading.collect::<Vec<_>>()
             })?;
             for reading in reading {
-                let (read, track, summary) = reading.await?;
-                view.update(cx, |view, cx| view.show_summary(track, summary, cx))?;
-                self.outlines.insert(track, Arc::new(read.track.outline()));
-                if heard.contains(&track) {
-                    self.whole.insert(track, read);
-                }
+                let track = reading.await?;
+                self.tracks.insert(track.id, track);
             }
         }
         Ok(())
     }
 
     fn steps(&self) -> anyhow::Result<Vec<Step>> {
-        let mut entries = self.entries.iter();
-        let steps = self.lines.iter().map(|line| match &line.act {
+        let mut loads = self.loads();
+        let steps = self.lines[..self.end].iter().map(|line| match &line.act {
             Act::Step(step) => Some(step.clone()),
             Act::Load(deck, _) => {
-                let id = entries.next()?.id;
-                let whole = self.whole.get(&id).map(|read| &read.track);
-                let track = whole.or_else(|| self.outlines.get(&id))?;
+                let track = self.tracks.get(&loads.next()?.entry.id)?;
                 Some(Step::Deck(*deck, DeckCommand::Load(track.clone())))
             }
         });

@@ -13,18 +13,18 @@ use analysis::Analyzed;
 use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, Step, TrackId};
 use gpui::{
     Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent,
-    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollEvent, ScrollStrategy,
-    SharedString, Size, Subscription, Task, TouchPhase, UniformListScrollHandle, Window, actions,
-    canvas, div, point, prelude::*, px,
+    MouseUpEvent, Pixels, Point, Render, ScrollEvent, ScrollStrategy, SharedString, Size,
+    Subscription, Task, TouchPhase, UniformListScrollHandle, Window, actions, canvas, div, point,
+    prelude::*, px,
 };
 use host::{Audio, Remote};
-use library::{Entry, Library, Summary};
+use library::{Entry, Library};
 use std::{
     cell::RefCell,
     collections::HashMap,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -35,8 +35,6 @@ const LOOP_BEATS: f64 = 4.0;
 const ROLL_BEATS: f64 = 0.5;
 const SILENT: f32 = 1e-3;
 const STATUS_SECONDS: u64 = 8;
-/// How many tracks are read at once. Each is held in memory, decoded, while it is.
-const READERS: usize = 3;
 
 /// What the interface stands on.
 pub struct Parts {
@@ -116,15 +114,17 @@ pub struct DjView {
     pub(crate) remote: Remote,
     pub(crate) snapshot: Snapshot,
     /// Used only on background threads.
-    library: Arc<Mutex<Library>>,
+    pub(crate) library: Arc<Mutex<Library>>,
     pub(crate) entries: Vec<Entry>,
     pub(crate) selected: usize,
     /// How many tracks are still to be read.
     pub(crate) unread: usize,
-    pub(crate) loaded: [Option<Analyzed>; 2],
-    loading: [Option<Task<()>>; 2],
+    /// How to draw every track read for a deck so far, without its sound, which is nearly all of its
+    /// size and only for the engine.
+    pub(crate) drawn: HashMap<TrackId, Analyzed>,
+    pub(crate) loading: [Option<Task<()>>; 2],
     /// Replacing these cancels whatever the library was still working through.
-    library_jobs: Vec<Task<()>>,
+    pub(crate) library_jobs: Vec<Task<()>>,
     /// Looking for what is in a folder, so `entries` are out of date.
     pub(crate) is_scanning: bool,
     /// The mix being performed.
@@ -215,6 +215,13 @@ impl DjView {
         self.status.clone()
     }
 
+    /// Whether each deck shows the waveform of the track that is on it.
+    pub fn shows_every_track(&self) -> bool {
+        DeckId::ALL
+            .into_iter()
+            .all(|id| self.snapshot.deck(id).track.is_none() || self.drawn(id).is_some())
+    }
+
     /// Whether a control is out of sight because its panel is closed.
     pub fn is_closed(&self, control: Control) -> bool {
         let panels = self.panels();
@@ -264,7 +271,7 @@ impl DjView {
             entries: Vec::new(),
             selected: 0,
             unread: 0,
-            loaded: [None, None],
+            drawn: HashMap::new(),
             loading: [None, None],
             library_jobs: Vec::new(),
             is_scanning: false,
@@ -341,171 +348,6 @@ impl DjView {
         });
     }
 
-    pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Open".into()),
-        });
-        cx.spawn(async move |view, cx| {
-            if let Ok(Ok(Some(mut folders))) = chosen.await
-                && let Some(folder) = folders.pop()
-            {
-                view.update(cx, |view, cx| view.open_folder(folder, cx))
-                    .ok();
-            }
-        })
-        .detach();
-    }
-
-    /// Shows what is in `folder` at once, then reads whatever is new.
-    pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        self.status = None;
-        self.unread = 0;
-        self.is_scanning = true;
-        let library = self.library.clone();
-        let scan = cx.background_spawn(async move {
-            let files = library::find(&folder)?;
-            let mut library = lock(&library);
-            library.replace(&files)?;
-            library.entries()
-        });
-        self.library_jobs = vec![cx.spawn(async move |view, cx| {
-            let entries = scan.await;
-            view.update(cx, |view, cx| {
-                view.is_scanning = false;
-                match entries {
-                    Ok(entries) => view.show_entries(entries, cx),
-                    Err(error) => view.report(error, cx),
-                }
-                view.advance_performance(cx);
-            })
-            .ok();
-        })];
-    }
-
-    fn show_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
-        let mut unread = entries.clone();
-        unread.retain(|entry| entry.summary.is_none());
-        self.unread = unread.len();
-        self.entries = entries;
-        self.selected = self.selected.min(self.entries.len().saturating_sub(1));
-
-        let queue = Rc::new(RefCell::new(unread.into_iter()));
-        let reader = |_| {
-            let (queue, library) = (queue.clone(), self.library.clone());
-            cx.spawn(async move |view, cx| {
-                while let Some(entry) = { queue.borrow_mut().next() } {
-                    let library = library.clone();
-                    let read = cx.background_spawn(async move {
-                        let analyzed = analysis::analyze(entry.id, &entry.path)?;
-                        record(&library, &analyzed)
-                    });
-                    let read = read.await;
-                    let shown = view.update(cx, |view, cx| {
-                        view.unread -= 1;
-                        match read {
-                            Ok((track, summary)) => view.show_summary(track, summary, cx),
-                            Err(error) => view.report(error, cx),
-                        }
-                    });
-                    if shown.is_err() {
-                        return;
-                    }
-                }
-            })
-        };
-        // The scan that led here is the first of these jobs, and is still running.
-        self.library_jobs.extend((0..READERS).map(reader));
-        cx.notify();
-    }
-
-    pub(crate) fn show_summary(
-        &mut self,
-        track: TrackId,
-        summary: Summary,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == track) {
-            entry.summary = Some(summary);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn load(&mut self, id: DeckId, entry: Entry, cx: &mut Context<Self>) {
-        self.status = None;
-        let read = self.read_track(entry, cx);
-        self.loading[id as usize] = Some(cx.spawn(async move |view, cx| {
-            let read = read.await;
-            view.update(cx, |view, cx| {
-                view.loading[id as usize] = None;
-                match read {
-                    Ok((analyzed, track, summary)) => {
-                        view.show_summary(track, summary, cx);
-                        let track = analyzed.track.clone();
-                        view.loaded[id as usize] = Some(analyzed);
-                        view.send_deck(id, DeckCommand::Load(track), cx);
-                    }
-                    Err(error) => view.report(error, cx),
-                }
-            })
-            .ok();
-        }));
-        cx.notify();
-    }
-
-    /// Decodes a track, and learns what there is to know about it.
-    pub(crate) fn read_track(
-        &self,
-        entry: Entry,
-        cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<(Analyzed, TrackId, Summary)>> {
-        let library = self.library.clone();
-        cx.background_spawn(async move {
-            let analyzed = analysis::analyze(entry.id, &entry.path)?;
-            let (track, summary) = record(&library, &analyzed)?;
-            Ok((analyzed, track, summary))
-        })
-    }
-
-    fn load_selected(&mut self, id: DeckId, cx: &mut Context<Self>) {
-        if let Some(entry) = self.selected().cloned() {
-            self.load(id, entry, cx);
-        }
-    }
-
-    pub(crate) fn load_on_free_deck(&mut self, cx: &mut Context<Self>) {
-        let free = |id: &DeckId| !self.snapshot.deck(*id).playing && !self.is_loading_deck(*id);
-        let empty = |id: &DeckId| free(id) && self.snapshot.deck(*id).track.is_none();
-        let decks = DeckId::ALL;
-        match decks
-            .into_iter()
-            .find(empty)
-            .or(decks.into_iter().find(free))
-        {
-            Some(id) => self.load_selected(id, cx),
-            None => self.report(anyhow::anyhow!("Both decks are playing"), cx),
-        }
-    }
-
-    pub(crate) fn is_loading_deck(&self, id: DeckId) -> bool {
-        self.loading[id as usize].is_some()
-    }
-
-    /// `None` until the engine has the track, so the waveform and playhead always agree.
-    pub(crate) fn loaded(&self, id: DeckId) -> Option<Analyzed> {
-        let playing = self.snapshot.deck(id).track;
-        self.loaded[id as usize]
-            .clone()
-            .filter(|loaded| Some(loaded.track.id) == playing)
-    }
-
-    pub(crate) fn title_of(&self, track: TrackId) -> SharedString {
-        let entry = self.entries.iter().find(|entry| entry.id == track);
-        entry.map_or_else(SharedString::default, |entry| entry.title.clone().into())
-    }
-
     pub(crate) fn send(&mut self, command: Command, cx: &mut Context<Self>) {
         match self.remote.send(command) {
             Ok(()) => cx.notify(),
@@ -559,7 +401,17 @@ impl DjView {
     }
 
     pub(crate) fn slide(&mut self, control: Control, fraction: f32, cx: &mut Context<Self>) {
-        if let Some(command) = control.slide(fraction, &self.snapshot) {
+        if let Control::Deck(id, DeckControl::Overview) = control {
+            let place = f64::from(fraction.clamp(0.0, 1.0)) * self.snapshot.deck(id).duration;
+            self.send_deck(id, DeckCommand::SeekSeconds(place), cx);
+        } else {
+            self.slide_at(control, fraction, Pace::AT_ONCE, cx);
+        }
+    }
+
+    fn slide_at(&mut self, control: Control, fraction: f32, pace: Pace, cx: &mut Context<Self>) {
+        let step = control.slide(fraction, pace);
+        if let Some(command) = step.and_then(Step::command) {
             self.send(command, cx);
         }
     }
@@ -897,17 +749,8 @@ impl DjView {
 
     /// Eases a slider back to where it rests.
     fn rest(&mut self, control: Control, cx: &mut Context<Self>) {
-        if let Some(rest) = control.resting_fraction()
-            && let Some(step) = control.ease(rest, Pace::Gentle)
-        {
-            self.send(
-                match step {
-                    Step::Deck(id, command) => Command::Deck(id, command),
-                    Step::Crossfader(position, pace) => Command::EaseCrossfader(position, pace),
-                    Step::Wait(_) => return,
-                },
-                cx,
-            );
+        if let Some(rest) = control.resting_fraction() {
+            self.slide_at(control, rest, Pace::Gentle, cx);
         }
     }
 
@@ -1067,19 +910,4 @@ impl Render for DjView {
                 false => root.child(self.browser_panel(cx)),
             })
     }
-}
-
-/// Saves what reading a track taught us, for next time.
-fn record(library: &Mutex<Library>, read: &Analyzed) -> anyhow::Result<(TrackId, Summary)> {
-    let track = &read.track;
-    let summary = Summary {
-        seconds: track.len() / track.sample_rate,
-        bpm: track.grid.as_ref().map(|grid| grid.bpm(track.sample_rate)),
-    };
-    lock(library).record(track.id, summary)?;
-    Ok((track.id, summary))
-}
-
-fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
-    library.lock().unwrap_or_else(PoisonError::into_inner)
 }

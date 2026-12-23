@@ -34,13 +34,27 @@ impl Track {
     /// The same track without its sound, which is nearly all of its size. It is enough to know where
     /// playing it leads.
     pub fn outline(&self) -> Self {
+        Self::remembered(self.id, self.sample_rate, self.length, self.grid.clone())
+    }
+
+    /// An outline of what is known from before.
+    pub fn remembered(
+        id: TrackId,
+        sample_rate: f64,
+        length: usize,
+        grid: Option<BeatGrid>,
+    ) -> Self {
         Self {
-            id: self.id,
-            sample_rate: self.sample_rate,
-            grid: self.grid.clone(),
-            length: self.length,
+            id,
+            sample_rate,
+            grid,
+            length,
             frames: Box::default(),
         }
+    }
+
+    pub fn is_outline(&self) -> bool {
+        self.frames.len() < self.length
     }
 
     pub fn len(&self) -> f64 {

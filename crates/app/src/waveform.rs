@@ -13,11 +13,11 @@ pub fn visible_seconds(deck: &DeckSnapshot) -> f64 {
 }
 
 /// The waveform around the playhead. Time is scaled by tempo, so synced beats line up.
-pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> impl IntoElement {
+pub fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Analyzed>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let Some(Analyzed { track, waveform }) = loaded else {
+            let Some(Analyzed { track, waveform }) = drawn else {
                 return;
             };
             let span = visible_seconds(&deck);
@@ -53,13 +53,13 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> im
 pub fn overview(
     id: DeckId,
     deck: DeckSnapshot,
-    loaded: Option<Analyzed>,
+    drawn: Option<Analyzed>,
     pointed: Option<f64>,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let Some(Analyzed { waveform, .. }) = loaded else {
+            let Some(Analyzed { waveform, .. }) = drawn else {
                 return;
             };
             paint_bands(

@@ -1,4 +1,6 @@
-use engine::{Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Step, Track, TrackId};
+use engine::{
+    Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Track, TrackId,
+};
 use host::{Renderer, Unresponsive, link};
 use std::sync::Arc;
 
@@ -19,7 +21,9 @@ fn render(renderer: &mut Renderer) {
 fn settles_once_the_engine_has_seen_every_command() {
     let (mut remote, mut renderer) = link(48_000.0);
     assert!(remote.is_settled());
-    remote.send(Command::Crossfader(0.2)).unwrap();
+    remote
+        .send(Command::Crossfader(0.2, Pace::AT_ONCE))
+        .unwrap();
     assert!(!remote.is_settled());
     render(&mut renderer);
     assert!(remote.is_settled());
@@ -57,7 +61,9 @@ fn engines_that_were_taken_over_from_are_freed_on_the_interface_side() {
     assert!(remote.is_settled());
     assert_eq!(remote.snapshot().decks[0].track, None);
     assert!(watch.upgrade().is_some());
-    remote.send(Command::Crossfader(0.5)).unwrap();
+    remote
+        .send(Command::Crossfader(0.5, Pace::AT_ONCE))
+        .unwrap();
     assert!(watch.upgrade().is_none());
 }
 
@@ -74,7 +80,9 @@ fn tracks_in_a_score_are_freed_on_the_interface_side() {
             render(&mut renderer);
         }
         assert!(watch.upgrade().is_some());
-        remote.send(Command::Crossfader(0.5)).unwrap();
+        remote
+            .send(Command::Crossfader(0.5, Pace::AT_ONCE))
+            .unwrap();
         assert!(watch.upgrade().is_none());
     };
     let song = track(1);
@@ -101,15 +109,43 @@ fn tracks_in_a_score_are_freed_on_the_interface_side() {
 }
 
 #[test]
+fn a_track_both_engines_have_is_freed_too() {
+    let (mut remote, mut renderer) = link(48_000.0);
+    let song = track(1);
+    let watch = Arc::downgrade(&song);
+    let load = |track| DeckCommand::Load(track);
+    let steps = [Step::Deck(DeckId::A, load(song.clone()))];
+    remote.send(Command::Deck(DeckId::A, load(song))).unwrap();
+    let next = Engine::rehearse(48_000.0, &steps, 1, 0.0).unwrap();
+    drop(steps);
+    remote.send(Command::Become(Box::new(next))).unwrap();
+    render(&mut renderer);
+    remote
+        .send(Command::Deck(DeckId::A, load(track(2))))
+        .unwrap();
+    for _ in 0..4 {
+        render(&mut renderer);
+    }
+    remote
+        .send(Command::Crossfader(0.5, Pace::AT_ONCE))
+        .unwrap();
+    assert!(watch.upgrade().is_none());
+}
+
+#[test]
 fn a_dropped_engine_is_reported_at_once() {
     let (mut remote, _) = link(48_000.0);
-    assert_eq!(remote.send(Command::Crossfader(0.0)), Err(Unresponsive));
+    assert_eq!(
+        remote.send(Command::Crossfader(0.0, Pace::AT_ONCE)),
+        Err(Unresponsive)
+    );
     assert!(remote.is_settled());
 }
 
 #[test]
 fn a_stalled_engine_is_reported() {
     let (mut remote, _renderer) = link(48_000.0);
-    let failure = (0..10_000).find_map(|_| remote.send(Command::Crossfader(0.0)).err());
+    let failure =
+        (0..10_000).find_map(|_| remote.send(Command::Crossfader(0.0, Pace::AT_ONCE)).err());
     assert_eq!(failure, Some(Unresponsive));
 }

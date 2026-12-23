@@ -1,0 +1,17 @@
+# A file that has changed is read again, though what it was is still on a deck.
+library Glass_Harbour:120:40
+prepare glass "Glass Harbour" on deck a
+expect a.bpm ~ 120 0.1
+library Glass_Harbour:126:40
+prepare glass "Glass Harbour" on deck a
+expect a.bpm ~ 126 0.1
+
+# A song that is gone is never taken for one that came after it.
+library Glass_Harbour:126:40 Night_Bus:120:40
+prepare night "Night Bus" on deck b
+library Glass_Harbour:126:40
+library Glass_Harbour:126:40 Low_Tide:100:40
+expect b.deck != "Low Tide"
+prepare tide "Low Tide" on deck b
+expect b.deck == "Low Tide"
+expect b.bpm ~ 100 0.1

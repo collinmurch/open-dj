@@ -1,5 +1,5 @@
 use crate::{
-    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, LoopSnapshot, Track,
+    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, LoopSnapshot, Pace, Track,
     dsp::{Dial, EASE_SECONDS, Echo, Eq, Filter, Smooth, db_to_gain},
     range,
 };
@@ -107,11 +107,11 @@ impl Deck {
             output_rate,
             ghost: None,
             fade: 1.0,
-            trim_db: Dial::new(0.0),
+            trim_db: Dial::new(0.0, range::TRIM_DB),
             trim: Smooth::new(1.0),
             eq: Eq::new(output_rate),
             filter: Filter::new(output_rate),
-            fader: Dial::new(1.0),
+            fader: Dial::new(1.0, range::FADER),
             echo: Echo::new(output_rate),
             level: Smooth::new(1.0),
             monitor: Smooth::new(0.0),
@@ -216,11 +216,11 @@ impl Deck {
                     self.seek(target);
                 }
             }
-            DeckCommand::Tempo(tempo) => {
+            DeckCommand::Tempo(tempo, Pace::AT_ONCE) => {
                 self.tempo = tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end());
                 self.tempo_goal = None;
             }
-            DeckCommand::EaseTempo(tempo, pace) => {
+            DeckCommand::Tempo(tempo, pace) => {
                 let goal = tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end());
                 self.tempo_speed = match pace.seconds(beat) {
                     Some(seconds) => (goal - self.tempo).abs() / seconds.max(1e-3),
@@ -228,9 +228,9 @@ impl Deck {
                 };
                 self.tempo_goal = Some(goal);
             }
-            DeckCommand::EaseBpm(bpm, pace) => {
+            DeckCommand::Bpm(bpm, pace) => {
                 if let Some(native) = self.native_bpm() {
-                    self.apply(DeckCommand::EaseTempo(bpm / native, pace), beat);
+                    self.apply(DeckCommand::Tempo(bpm / native, pace), beat);
                 }
             }
             DeckCommand::Key(semitones) => {
@@ -244,33 +244,13 @@ impl Deck {
             }
             DeckCommand::ToggleMonitor => self.monitor.target = 1.0 - self.monitor.target,
             DeckCommand::Monitor(on) => self.monitor.target = f32::from(u8::from(on)),
-            DeckCommand::TrimDb(db) => {
-                self.trim_db
-                    .set(db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end()));
+            DeckCommand::TrimDb(db, pace) => self.trim_db.go(db, pace.seconds(beat)),
+            DeckCommand::EqDb(band, db, pace) => self.eq.go(band, db, pace.seconds(beat)),
+            DeckCommand::Fader(level, pace) => self.fader.go(level, pace.seconds(beat)),
+            DeckCommand::Filter(amount, pace) => {
+                self.filter.dial.go(amount, pace.seconds(beat));
             }
-            DeckCommand::EaseTrimDb(db, pace) => {
-                let db = db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end());
-                self.trim_db.ease(db, pace.seconds(beat));
-            }
-            DeckCommand::EqDb(band, db) => self.eq.set(band, db),
-            DeckCommand::EaseEqDb(band, db, pace) => {
-                self.eq.ease(band, db, pace.seconds(beat));
-            }
-            DeckCommand::Fader(level) => self.fader.set(level.clamp(0.0, 1.0)),
-            DeckCommand::EaseFader(level, pace) => {
-                self.fader.ease(level.clamp(0.0, 1.0), pace.seconds(beat));
-            }
-            DeckCommand::Filter(amount) => self.filter.dial.set(amount.clamp(-1.0, 1.0)),
-            DeckCommand::EaseFilter(amount, pace) => {
-                let amount = amount.clamp(-1.0, 1.0);
-                self.filter.dial.ease(amount, pace.seconds(beat));
-            }
-            DeckCommand::Echo(amount) => self.echo.dial.set(amount.clamp(0.0, 1.0)),
-            DeckCommand::EaseEcho(amount, pace) => {
-                self.echo
-                    .dial
-                    .ease(amount.clamp(0.0, 1.0), pace.seconds(beat));
-            }
+            DeckCommand::Echo(amount, pace) => self.echo.dial.go(amount, pace.seconds(beat)),
             // Sync sets the tempo from here on.
             DeckCommand::ToggleSync | DeckCommand::Sync(_) => self.tempo_goal = None,
         }
@@ -304,7 +284,7 @@ impl Deck {
             &mut self.filter.dial,
             &mut self.echo.dial,
         ] {
-            dial.set(dial.value);
+            dial.settle();
         }
         self.eq.settle();
     }
@@ -526,9 +506,9 @@ impl Deck {
         self.eq.glide(frames);
         self.filter.glide(frames);
         self.echo.glide(frames, beat);
-        self.trim_db.advance(seconds, range::TRIM_DB);
+        self.trim_db.advance(seconds);
         self.trim.target = db_to_gain(self.trim_db.value);
-        self.fader.advance(seconds, 0.0..=1.0);
+        self.fader.advance(seconds);
         if let Some(goal) = self.tempo_goal {
             let step = self.tempo_speed * seconds;
             self.tempo += (goal - self.tempo).clamp(-step, step);

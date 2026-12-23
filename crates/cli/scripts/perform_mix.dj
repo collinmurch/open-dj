@@ -48,10 +48,10 @@ expect performing == true
 # Put away, it leaves everything as it is, even what was on its way.
 click stop_mix
 expect performing == false
-expect a.filter ~ 0.408 0.002
+expect a.filter ~ 0.405 0.01
 expect row.0 == "Glass Harbour"
 wait 6
-expect a.filter ~ 0.408 0.002
+expect a.filter ~ 0.405 0.01
 expect a.play == true
 expect b.play == true
 

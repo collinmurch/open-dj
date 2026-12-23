@@ -1,6 +1,6 @@
 use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
-use app::{Line, Parser, without_comment};
+use app::{Parser, without_comment};
 use image::RgbaImage;
 use std::{
     fs,
@@ -17,8 +17,6 @@ pub struct Script {
     folder: PathBuf,
     /// Reads the lines that a mix may have too.
     parser: Parser,
-    /// Those not yet performed. They are performed together, as in the app, to keep time.
-    pending: Vec<Line>,
 }
 
 impl Script {
@@ -56,7 +54,6 @@ shot NAME                       save a screenshot";
             golden,
             folder: PathBuf::new(),
             parser: Parser::default(),
-            pending: Vec::new(),
         })
     }
 
@@ -70,11 +67,15 @@ shot NAME                       save a screenshot";
 
     /// Runs every line, then saves the recordings. A failure also saves the final screen and state.
     pub fn run(&mut self, name: &str, source: &str) -> anyhow::Result<()> {
-        let result = source.lines().enumerate().try_for_each(|(index, line)| {
-            self.add_line(line)
-                .with_context(|| format!("{name}:{}: {line}", index + 1))
+        let lines = source.lines().enumerate().collect::<Vec<_>>();
+        // Lines of a mix are performed together, as in the app, to keep time.
+        let mut parts = lines.chunk_by(|(_, one), (_, next)| !is_own(one) && !is_own(next));
+        let result = parts.try_for_each(|part| {
+            let says = |(_, line): &&(usize, &str)| !without_comment(line).trim().is_empty();
+            let (number, line) = part.iter().find(says).unwrap_or(&part[0]);
+            self.part(part)
+                .with_context(|| format!("{name}:{}: {line}", number + 1))
         });
-        let result = result.and_then(|()| self.catch_up());
         self.session.save_recordings()?;
         if let Err(error) = result {
             let output = self.session.output().to_owned();
@@ -88,26 +89,26 @@ shot NAME                       save a screenshot";
 
     /// Runs one line, to its end.
     pub fn line(&mut self, line: &str) -> anyhow::Result<()> {
-        self.add_line(line)?;
-        self.catch_up()
+        self.part(&[(0, line)])
     }
 
-    /// Performs the lines that were waiting for the rest of theirs.
-    fn catch_up(&mut self) -> anyhow::Result<()> {
-        self.pending.extend(self.parser.finish());
-        match std::mem::take(&mut self.pending) {
-            lines if lines.is_empty() => Ok(()),
-            lines => self.session.perform(lines),
+    /// Runs a line that only scripts have, or numbered lines that mixes have too.
+    fn part(&mut self, lines: &[(usize, &str)]) -> anyhow::Result<()> {
+        if let [(_, line)] = lines
+            && is_own(line)
+        {
+            return self.act(without_comment(line).trim());
         }
+        let lines = self.parser.parse(lines.iter().copied())?;
+        if lines.is_empty() {
+            return Ok(());
+        }
+        self.session.perform(lines)
     }
 
-    fn add_line(&mut self, indented: &str) -> anyhow::Result<()> {
-        let line = without_comment(indented).trim();
+    fn act(&mut self, line: &str) -> anyhow::Result<()> {
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
         let words = rest.split_whitespace().collect::<Vec<_>>();
-        if Self::is_own(verb) {
-            self.catch_up()?;
-        }
         match (verb, words.as_slice()) {
             ("library", fixtures @ [_, ..]) => {
                 let fixtures = fixtures.iter().map(|text| Fixture::parse(text));
@@ -164,19 +165,8 @@ shot NAME                       save a screenshot";
                 Ok(())
             }
             ("shot", [name]) => self.shot(name),
-            _ if Self::is_own(verb) => {
-                bail!("not understood; the language is:\n{}", Self::LANGUAGE)
-            }
-            _ => {
-                self.pending.extend(self.parser.line(indented)?);
-                Ok(())
-            }
+            _ => bail!("not understood; the language is:\n{}", Self::LANGUAGE),
         }
-    }
-
-    fn is_own(verb: &str) -> bool {
-        let mut own = Self::LANGUAGE.lines();
-        own.any(|line| line.split(' ').next() == Some(verb) && !verb.is_empty())
     }
 
     fn shot(&mut self, name: &str) -> anyhow::Result<()> {
@@ -196,7 +186,7 @@ shot NAME                       save a screenshot";
         let golden = image::open(&approved)
             .with_context(|| format!("no approved {name}; look at the shot, then `make bless`"))?
             .into_rgba8();
-        let changed = compare(&golden, &shot)?;
+        let changed = difference(&golden, &shot)?;
         if let Some(difference) = changed {
             let path = self.session.output().join(format!("{name}.diff.png"));
             difference.save(&path)?;
@@ -207,6 +197,13 @@ shot NAME                       save a screenshot";
         }
         Ok(())
     }
+}
+
+/// Whether only scripts have such a line.
+fn is_own(line: &str) -> bool {
+    let verb = without_comment(line).split_whitespace().next();
+    let mut own = Script::LANGUAGE.lines();
+    verb.is_some() && own.any(|line| line.split(' ').next() == verb)
 }
 
 /// Runs script files side by side, each in its own folder of `output`. `bless` says whether their
@@ -246,7 +243,7 @@ pub fn run_all(
 }
 
 /// `None` when the images match, allowing for rounding between machines.
-fn compare(golden: &RgbaImage, shot: &RgbaImage) -> anyhow::Result<Option<RgbaImage>> {
+fn difference(golden: &RgbaImage, shot: &RgbaImage) -> anyhow::Result<Option<RgbaImage>> {
     const TOLERANCE: u8 = 8;
     const PIXELS: usize = 20;
     ensure!(

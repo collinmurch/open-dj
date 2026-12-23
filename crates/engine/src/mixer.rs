@@ -1,6 +1,6 @@
 use crate::{
     Command, DeckCommand, DeckId, Frame, Moment, Snapshot, Step, Track, deck::Deck, dsp::Dial,
-    score::Score, sync::Sync,
+    range, score::Score, sync::Sync,
 };
 use alloc::{boxed::Box, sync::Arc};
 use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
@@ -44,7 +44,7 @@ impl Engine {
         Self {
             decks: DeckId::ALL.map(|_| Deck::new(sample_rate)),
             sample_rate,
-            crossfader: Dial::new(0.5),
+            crossfader: Dial::new(0.5, range::CROSSFADER),
             sync: None,
             score: Score::default(),
             leaving: None,
@@ -125,6 +125,7 @@ impl Engine {
             decks: DeckId::ALL.map(|id| self.decks[id as usize].snapshot(follower == Some(id))),
             crossfader: self.crossfader.value,
             easing: self.crossfader.is_easing() || self.decks.iter().any(Deck::is_easing),
+            beat: self.beat(),
             frames: self.frames,
             commands: self.commands,
             performed: self.score.performed,
@@ -135,18 +136,15 @@ impl Engine {
 
     pub(crate) fn apply(&mut self, command: Command) {
         match command {
-            Command::Crossfader(value) => self.crossfader.set(value.clamp(0.0, 1.0)),
-            Command::EaseCrossfader(value, pace) => {
+            Command::Crossfader(value, pace) => {
                 let seconds = pace.seconds(self.beat());
-                self.crossfader.ease(value.clamp(0.0, 1.0), seconds);
+                self.crossfader.go(value, seconds);
             }
             Command::Later(step) => self.score.add(step),
             Command::Become(other) => self.become_other(other),
-            Command::DropScore => {
-                self.score.clear();
-            }
+            Command::DropScore => self.score.clear(),
             Command::Settle => {
-                self.crossfader.set(self.crossfader.value);
+                self.crossfader.settle();
                 for deck in &mut self.decks {
                     deck.settle();
                 }
@@ -175,9 +173,7 @@ impl Engine {
                     DeckCommand::Sync(false) => {
                         self.sync.take_if(|sync| sync.follower() == id);
                     }
-                    DeckCommand::Tempo(_)
-                    | DeckCommand::EaseTempo(..)
-                    | DeckCommand::EaseBpm(..) => {
+                    DeckCommand::Tempo(..) | DeckCommand::Bpm(..) => {
                         self.sync.take_if(|sync| sync.follower() == id);
                     }
                     DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
@@ -229,37 +225,35 @@ impl Engine {
     /// Does whatever in the score is due.
     pub(crate) fn perform(&mut self) {
         while let Some(step) = self.score.next() {
-            let beat = self.beat();
-            match step {
-                Step::Wait(moment) => {
-                    let late = match *moment {
-                        Moment::Seconds(length) => self.score.seconds - length,
-                        Moment::Beats(length) => (self.score.beats - length) * beat,
-                        Moment::Reaches(id, seconds) => {
-                            let deck = &self.decks[id as usize];
-                            let target = deck.nearest_beat(seconds).unwrap_or(0.0);
-                            (deck.position - target)
-                                / deck.source_frames(1).max(1e-9)
-                                / self.sample_rate
-                                / deck.tempo
-                        }
-                    };
-                    // A rounding error is not a reason to wait for another chunk.
-                    if late < -1e-6 {
-                        return;
-                    }
-                    // Passed long ago, it was a place to be beyond, not a moment to count from.
-                    let late = if late < beat { late.max(0.0) } else { 0.0 };
-                    self.score.moment_passed(late, beat);
+            if let Step::Wait(moment) = *step {
+                let late = self.late_for(moment);
+                // A rounding error is not a reason to wait for another chunk.
+                if late < -1e-6 {
+                    return;
                 }
-                Step::Deck(..) | Step::Crossfader(..) => {}
+                let beat = self.beat();
+                // Passed long ago, it was a place to be beyond, not a moment to count from.
+                let late = if late < beat { late.max(0.0) } else { 0.0 };
+                self.score.moment_passed(late, beat);
             }
-            match self.score.take() {
-                Some(Step::Deck(id, command)) => self.apply(Command::Deck(id, command)),
-                Some(Step::Crossfader(value, pace)) => {
-                    self.apply(Command::EaseCrossfader(value, pace));
-                }
-                Some(Step::Wait(_)) | None => {}
+            if let Some(command) = self.score.take().and_then(Step::command) {
+                self.apply(command);
+            }
+        }
+    }
+
+    /// How many seconds ago a moment was. Negative while it is still to come.
+    fn late_for(&self, moment: Moment) -> f64 {
+        match moment {
+            Moment::Seconds(length) => self.score.seconds - length,
+            Moment::Beats(length) => (self.score.beats - length) * self.beat(),
+            Moment::Reaches(id, seconds) => {
+                let deck = &self.decks[id as usize];
+                let target = deck.nearest_beat(seconds).unwrap_or(0.0);
+                (deck.position - target)
+                    / deck.source_frames(1).max(1e-9)
+                    / self.sample_rate
+                    / deck.tempo
             }
         }
     }
@@ -301,8 +295,7 @@ impl Engine {
             None => self.decks.each_ref().map(|deck| deck.position_after(CHUNK)),
         };
 
-        self.crossfader
-            .advance(CHUNK as f64 / self.sample_rate, 0.0..=1.0);
+        self.crossfader.advance(CHUNK as f64 / self.sample_rate);
         // In the middle both decks are as loud as they get, so that cutting one in leaves the other
         // alone. Two at once are twice as strong, which leaves this much for each.
         let toward_b = self.crossfader.value * 2.0 - 1.0;

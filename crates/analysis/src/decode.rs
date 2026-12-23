@@ -9,6 +9,9 @@ use symphonia::core::{
 
 pub const EXTENSIONS: [&str; 7] = ["mp3", "flac", "wav", "m4a", "aac", "ogg", "oga"];
 
+/// How many frames to make room for at most, as a damaged file may claim to be of any length.
+const MOST_EXPECTED: usize = 1 << 26;
+
 #[derive(Debug)]
 pub struct Audio {
     pub sample_rate: f64,
@@ -30,6 +33,8 @@ pub fn decode(path: &Path) -> anyhow::Result<Audio> {
         .default_track(TrackType::Audio)
         .context("no audio track")?;
     let track_id = track.id;
+    // Growing to over a hundred megabytes would leave as much again behind, freed but not reusable.
+    let length = track.num_frames.unwrap_or_default();
     let params = track
         .codec_params
         .as_ref()
@@ -39,7 +44,7 @@ pub fn decode(path: &Path) -> anyhow::Result<Audio> {
         symphonia::default::get_codecs().make_audio_decoder(params, &Default::default())?;
 
     let mut sample_rate = None;
-    let mut frames = Vec::new();
+    let mut frames = Vec::with_capacity(usize::try_from(length)?.min(MOST_EXPECTED));
     let mut interleaved = Vec::<f32>::new();
     while let Some(packet) = format.next_packet()? {
         if packet.track_id != track_id {

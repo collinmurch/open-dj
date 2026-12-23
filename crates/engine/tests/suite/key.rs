@@ -1,5 +1,5 @@
 use crate::rig::{Rig, peak, steady, tone, track};
-use engine::{DeckCommand::*, DeckId::*, Frame};
+use engine::{DeckCommand::*, DeckId::*, Frame, Pace};
 use std::f64::consts::TAU;
 
 const RATE: f64 = 48_000.0;
@@ -11,7 +11,7 @@ fn playing(tempo: f64, wave: impl Fn(f64) -> Frame) -> Rig {
         A,
         [
             Load(track(44_100.0, 20.0, beats, wave)),
-            Tempo(tempo),
+            Tempo(tempo, Pace::AT_ONCE),
             TogglePlay,
         ],
     );

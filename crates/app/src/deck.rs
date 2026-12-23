@@ -52,7 +52,7 @@ impl DjView {
                     }),
                 )
             })
-            .child(waveform::scrolling(id, deck, self.loaded(id)))
+            .child(waveform::scrolling(id, deck, self.drawn(id)))
             .children(keys::key_for(control, self.chord).map(|key| {
                 key_hint(key, theme::muted())
                     .absolute()
@@ -121,7 +121,7 @@ impl DjView {
                 let overview = Control::Deck(id, DeckControl::Overview);
                 view.point_at(overview, event.position, cx);
             }))
-            .child(waveform::overview(id, deck, self.loaded(id), pointed));
+            .child(waveform::overview(id, deck, self.drawn(id), pointed));
 
         let mut button = |control, face| {
             let needs_track = matches!(control, DeckControl::Cue | DeckControl::Play);

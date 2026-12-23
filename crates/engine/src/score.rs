@@ -7,7 +7,7 @@ pub struct Score {
     steps: VecDeque<Step>,
     pub seconds: f64,
     pub beats: f64,
-    /// Since the score was last dropped.
+    /// How many steps are finished.
     pub performed: u64,
 }
 

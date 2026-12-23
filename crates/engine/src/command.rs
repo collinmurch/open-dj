@@ -44,9 +44,7 @@ pub enum CueAction {
 pub enum Command {
     Deck(DeckId, DeckCommand),
     /// 0 is fully deck A, 1 is fully deck B.
-    Crossfader(f32),
-    /// As `Crossfader`, but gradually.
-    EaseCrossfader(f32, Pace),
+    Crossfader(f32, Pace),
     /// Adds to the end of the score, which the engine performs by itself, in time with the music.
     Later(Step),
     /// Forgets the rest of the score. What it was moving goes on to where it was going.
@@ -64,6 +62,17 @@ pub enum Step {
     Deck(DeckId, DeckCommand),
     Crossfader(f32, Pace),
     Wait(Moment),
+}
+
+impl Step {
+    /// What does this at once. `None` if it only waits.
+    pub fn command(self) -> Option<Command> {
+        match self {
+            Self::Deck(id, command) => Some(Command::Deck(id, command)),
+            Self::Crossfader(position, pace) => Some(Command::Crossfader(position, pace)),
+            Self::Wait(_) => None,
+        }
+    }
 }
 
 /// When a score goes on. Lengths are measured from the moment before, so lateness never adds up.
@@ -86,6 +95,8 @@ pub enum Pace {
 }
 
 impl Pace {
+    pub const AT_ONCE: Self = Self::Seconds(0.0);
+
     /// `None` leaves it to the control.
     pub(crate) fn seconds(self, beat: f64) -> Option<f64> {
         match self {
@@ -124,11 +135,9 @@ pub enum DeckCommand {
     Release,
     JumpBeats(f64),
     /// Also stops this deck following the other.
-    Tempo(f64),
-    /// As `Tempo`, but gradually.
-    EaseTempo(f64, Pace),
-    /// As `EaseTempo`, but says what the beats per minute should become.
-    EaseBpm(f64, Pace),
+    Tempo(f64, Pace),
+    /// As `Tempo`, but says what the beats per minute should become.
+    Bpm(f64, Pace),
     /// How many semitones higher the track sounds, to the nearest one. Its speed stays the same.
     Key(f64),
     /// Shifts a playing track by this many seconds, by briefly bending its speed. Asked for faster
@@ -139,22 +148,12 @@ pub enum DeckCommand {
     Sync(bool),
     ToggleMonitor,
     Monitor(bool),
-    TrimDb(f32),
-    /// As `TrimDb`, but gradually.
-    EaseTrimDb(f32, Pace),
-    EqDb(Band, f32),
-    /// As `EqDb`, but gradually.
-    EaseEqDb(Band, f32, Pace),
-    Fader(f32),
-    /// As `Fader`, but gradually.
-    EaseFader(f32, Pace),
+    TrimDb(f32, Pace),
+    EqDb(Band, f32, Pace),
+    Fader(f32, Pace),
     /// Below 0 takes away the highs, more and more towards -1. Above 0 takes away the lows.
-    Filter(f32),
-    /// As `Filter`, but gradually.
-    EaseFilter(f32, Pace),
+    Filter(f32, Pace),
     /// How loud each repeat of the last beat is, against the one before. It comes after the fader
     /// and crossfader, so it goes on when they close.
-    Echo(f32),
-    /// As `Echo`, but gradually.
-    EaseEcho(f32, Pace),
+    Echo(f32, Pace),
 }

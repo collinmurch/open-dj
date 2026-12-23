@@ -1,4 +1,4 @@
-use app::{Control, KEYMAP, Line, Mix};
+use app::{Act, Control, KEYMAP, Mix};
 use cli::{Script, fuzz, run_all};
 use std::{fs, path::Path, path::PathBuf, thread};
 
@@ -39,7 +39,10 @@ fn every_mix_can_be_performed() {
 
 fn perform(path: &Path) -> anyhow::Result<()> {
     let mix = Mix::parse(&fs::read_to_string(path)?)?;
-    let titles = mix.lines.iter().filter_map(Line::title);
+    let titles = mix.lines.iter().filter_map(|line| match &line.act {
+        Act::Load(_, title) => Some(title),
+        Act::Step(_) => None,
+    });
     let songs = titles.zip([129, 126, 125].into_iter().cycle());
     let songs = songs.map(|(title, bpm)| format!(" {}:{bpm}:400", title.replace(' ', "_")));
     let name = path.file_stem().unwrap().to_string_lossy();

@@ -63,9 +63,9 @@ fn reaching_a_place_means_its_nearest_beat() {
 fn moves_take_as_long_as_they_are_told() {
     let mut rig = rig([
         Step::Deck(A, Play(true)),
-        Step::Deck(A, EaseFader(0.0, Pace::Beats(8.0))),
-        Step::Deck(A, EaseFilter(-1.0, Pace::Seconds(2.0))),
-        Step::Deck(B, EaseBpm(120.0, Pace::Beats(4.0))),
+        Step::Deck(A, Fader(0.0, Pace::Beats(8.0))),
+        Step::Deck(A, Filter(-1.0, Pace::Seconds(2.0))),
+        Step::Deck(B, Bpm(120.0, Pace::Beats(4.0))),
     ]);
     rig.run(1.0);
     let [a, b] = rig.engine.snapshot().decks;
@@ -73,7 +73,7 @@ fn moves_take_as_long_as_they_are_told() {
     assert!((a.filter + 0.5).abs() < 0.01, "{}", a.filter);
     assert!((b.bpm.unwrap() - 122.5).abs() < 0.05, "{:?}", b.bpm);
     // A hand on one control takes it from the score, and leaves the others.
-    rig.send(A, [Fader(0.9)]);
+    rig.send(A, [Fader(0.9, Pace::AT_ONCE)]);
     rig.run(1.5);
     let [a, b] = rig.engine.snapshot().decks;
     assert_eq!((a.fader, a.filter), (0.9, -1.0));
@@ -84,7 +84,7 @@ fn moves_take_as_long_as_they_are_told() {
 fn dropping_a_score_stops_what_it_was_doing() {
     let mut rig = rig([
         Step::Deck(A, Play(true)),
-        Step::Deck(A, EaseFader(0.0, Pace::Seconds(2.0))),
+        Step::Deck(A, Fader(0.0, Pace::Seconds(2.0))),
         Step::Wait(Seconds(1.5)),
         Step::Deck(A, Play(false)),
     ]);

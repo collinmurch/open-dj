@@ -1,7 +1,7 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
 use crate::Edge;
-use engine::{Band, Command, DeckCommand, DeckId, Pace, Snapshot, Step, range};
+use engine::{Band, DeckCommand, DeckId, Pace, Snapshot, Step, range};
 use std::{fmt, ops::RangeInclusive, str::FromStr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -146,80 +146,61 @@ impl Control {
         }
     }
 
+    /// From where a slider is at 0 to where it is at 1, in its own unit.
+    fn range(self) -> Option<RangeInclusive<f64>> {
+        let control = match self {
+            Self::Crossfader => return Some(widen(range::CROSSFADER)),
+            Self::Deck(_, control) => control,
+            _ => return None,
+        };
+        Some(match control {
+            DeckControl::Tempo => TEMPO_SLIDER,
+            DeckControl::Trim => widen(range::TRIM_DB),
+            DeckControl::Eq(_) => widen(range::EQ_DB),
+            DeckControl::Filter => widen(range::FILTER),
+            DeckControl::Echo => widen(range::ECHO),
+            DeckControl::Fader => widen(range::FADER),
+            DeckControl::Key => range::KEY,
+            _ => return None,
+        })
+    }
+
     /// Where a slider sits, from 0 (left or bottom) to 1. `None` for controls that are pressed.
     pub fn fraction(self, state: &Snapshot) -> Option<f32> {
         let Self::Deck(id, control) = self else {
             return (self == Self::Crossfader).then_some(state.crossfader);
         };
         let deck = state.deck(id);
-        Some(match control {
-            DeckControl::Overview => to_fraction(deck.position, &(0.0..=deck.duration.max(1e-9))),
-            DeckControl::Tempo => to_fraction(deck.tempo, &TEMPO_SLIDER),
-            DeckControl::Trim => to_fraction(deck.trim_db.into(), &widen(range::TRIM_DB)),
-            DeckControl::Eq(band) => {
-                to_fraction(deck.eq_db[band as usize].into(), &widen(range::EQ_DB))
-            }
-            DeckControl::Filter => to_fraction(deck.filter.into(), &widen(range::FILTER)),
-            DeckControl::Echo => deck.echo,
-            DeckControl::Fader => deck.fader,
-            DeckControl::Key => to_fraction(deck.key, &range::KEY),
-            _ => return None,
-        })
-    }
-
-    /// The command that moves a slider to `fraction`.
-    pub fn slide(self, fraction: f32, state: &Snapshot) -> Option<Command> {
-        let fraction = fraction.clamp(0.0, 1.0);
-        let Self::Deck(id, control) = self else {
-            return (self == Self::Crossfader).then_some(Command::Crossfader(fraction));
-        };
-        let command = match control {
+        let value = match control {
             DeckControl::Overview => {
-                DeckCommand::SeekSeconds(f64::from(fraction) * state.deck(id).duration)
+                return Some(to_fraction(deck.position, &(0.0..=deck.duration.max(1e-9))));
             }
-            DeckControl::Tempo => DeckCommand::Tempo(from_fraction(fraction, &TEMPO_SLIDER)),
-            DeckControl::Trim => {
-                DeckCommand::TrimDb(from_fraction(fraction, &widen(range::TRIM_DB)) as f32)
-            }
-            DeckControl::Eq(band) => {
-                DeckCommand::EqDb(band, from_fraction(fraction, &widen(range::EQ_DB)) as f32)
-            }
-            DeckControl::Filter => {
-                DeckCommand::Filter(from_fraction(fraction, &widen(range::FILTER)) as f32)
-            }
-            DeckControl::Echo => DeckCommand::Echo(fraction),
-            DeckControl::Fader => DeckCommand::Fader(fraction),
-            DeckControl::Key => DeckCommand::Key(from_fraction(fraction, &range::KEY)),
+            DeckControl::Tempo => deck.tempo,
+            DeckControl::Trim => deck.trim_db.into(),
+            DeckControl::Eq(band) => deck.eq_db[band as usize].into(),
+            DeckControl::Filter => deck.filter.into(),
+            DeckControl::Echo => deck.echo.into(),
+            DeckControl::Fader => deck.fader.into(),
+            DeckControl::Key => deck.key,
             _ => return None,
         };
-        Some(Command::Deck(id, command))
+        Some(to_fraction(value, &self.range()?))
     }
 
-    /// As `slide`, but gradually, for sliders that can. The key only goes in steps.
-    pub fn ease(self, fraction: f32, pace: Pace) -> Option<Step> {
-        let fraction = fraction.clamp(0.0, 1.0);
+    /// Moves a slider to `fraction`. The key only goes in steps, at once.
+    pub fn slide(self, fraction: f32, pace: Pace) -> Option<Step> {
+        let value = from_fraction(fraction.clamp(0.0, 1.0), &self.range()?);
         let Self::Deck(id, control) = self else {
-            return (self == Self::Crossfader).then_some(Step::Crossfader(fraction, pace));
+            return Some(Step::Crossfader(value as f32, pace));
         };
         let command = match control {
-            DeckControl::Tempo => {
-                DeckCommand::EaseTempo(from_fraction(fraction, &TEMPO_SLIDER), pace)
-            }
-            DeckControl::Trim => {
-                let db = from_fraction(fraction, &widen(range::TRIM_DB)) as f32;
-                DeckCommand::EaseTrimDb(db, pace)
-            }
-            DeckControl::Eq(band) => {
-                let db = from_fraction(fraction, &widen(range::EQ_DB)) as f32;
-                DeckCommand::EaseEqDb(band, db, pace)
-            }
-            DeckControl::Filter => {
-                let amount = from_fraction(fraction, &widen(range::FILTER)) as f32;
-                DeckCommand::EaseFilter(amount, pace)
-            }
-            DeckControl::Echo => DeckCommand::EaseEcho(fraction, pace),
-            DeckControl::Fader => DeckCommand::EaseFader(fraction, pace),
-            DeckControl::Key => DeckCommand::Key(from_fraction(fraction, &range::KEY)),
+            DeckControl::Tempo => DeckCommand::Tempo(value, pace),
+            DeckControl::Trim => DeckCommand::TrimDb(value as f32, pace),
+            DeckControl::Eq(band) => DeckCommand::EqDb(band, value as f32, pace),
+            DeckControl::Filter => DeckCommand::Filter(value as f32, pace),
+            DeckControl::Echo => DeckCommand::Echo(value as f32, pace),
+            DeckControl::Fader => DeckCommand::Fader(value as f32, pace),
+            DeckControl::Key => DeckCommand::Key(value),
             _ => return None,
         };
         Some(Step::Deck(id, command))
@@ -227,7 +208,7 @@ impl Control {
 
     /// The fraction at which a slider shows `text`, in its own unit, or that a word for it means.
     pub fn fraction_showing(self, text: &str) -> Option<f32> {
-        use DeckControl::{Echo, Eq, Fader, Filter};
+        use DeckControl::{Echo, Eq, Fader, Filter, Key, Tempo, Trim};
         match (self, text) {
             (Self::Deck(_, Eq(_)), "flat")
             | (Self::Deck(_, Filter) | Self::Crossfader, "center")
@@ -241,18 +222,15 @@ impl Control {
         let is_unit = |character: char| character == '%' || character.is_alphabetic();
         let (amount, unit) = text.split_at(text.find(is_unit).unwrap_or(text.len()));
         let amount = amount.parse::<f64>().ok()?;
-        let (amount, range) = match (self, unit) {
-            (Self::Deck(_, DeckControl::Key), "") if amount.fract() == 0.0 => (amount, range::KEY),
-            (Self::Deck(_, DeckControl::Trim), "db") => (amount, widen(range::TRIM_DB)),
-            (Self::Deck(_, DeckControl::Eq(_)), "db") => (amount, widen(range::EQ_DB)),
-            (Self::Deck(_, DeckControl::Tempo), "%") => (1.0 + amount / 100.0, TEMPO_SLIDER),
-            (Self::Deck(_, DeckControl::Filter), "%") => (amount / 100.0, widen(range::FILTER)),
-            (Self::Crossfader | Self::Deck(_, DeckControl::Echo | DeckControl::Fader), "%") => {
-                (amount / 100.0, 0.0..=1.0)
-            }
+        let value = match (self, unit) {
+            (Self::Deck(_, Key), "") if amount.fract() == 0.0 => amount,
+            (Self::Deck(_, Trim | Eq(_)), "db") => amount,
+            (Self::Deck(_, Tempo), "%") => 1.0 + amount / 100.0,
+            (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
             _ => return None,
         };
-        range.contains(&amount).then(|| to_fraction(amount, &range))
+        let range = self.range()?;
+        range.contains(&value).then(|| to_fraction(value, &range))
     }
 
     /// Whether one deck can give this to the other: the same part of the sound, on both.

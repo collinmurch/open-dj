@@ -1,4 +1,5 @@
-use library::{Library, Summary, find};
+use engine::{BeatGrid, Track, TrackId};
+use library::{Entry, Library, Summary, find, titled};
 use std::{env, fs};
 
 #[test]
@@ -17,14 +18,24 @@ fn rescanning_keeps_analysis_until_a_file_changes_or_goes() {
     library.replace(&find(&folder).unwrap()).unwrap();
     assert_eq!(titles(&library), ["one", "two"]);
 
-    let summary = Summary {
-        seconds: 60.0,
-        bpm: Some(128.0),
-    };
-    let first = library.entries().unwrap()[0].clone();
-    library.record(first.id, summary).unwrap();
+    let [first, second] = <[_; 2]>::try_from(library.entries().unwrap()).unwrap();
+    // One has beats that are not steady, and the other has none.
+    let grid = BeatGrid::new([0.1, 0.6, 1.3]);
+    let track = Track::new(first.id, 2.0, [[0.0; 2]; 6], grid);
+    library.record(&track).unwrap();
+    let still = Track::new(second.id, 2.0, [[0.0; 2]; 4], None);
+    library.record(&still).unwrap();
     library.replace(&find(&folder).unwrap()).unwrap();
-    assert_eq!(library.entries().unwrap()[0].summary, Some(summary));
+    let summary = library.entries().unwrap()[0].summary.unwrap();
+    assert_eq!(summary, Summary::of(&track));
+    assert_eq!(summary.seconds, 3.0);
+    for track in [track, still] {
+        let outline = library.outline(track.id).unwrap().unwrap();
+        assert!(outline.is_outline());
+        assert_eq!((outline.id, outline.len()), (track.id, track.len()));
+        assert_eq!(outline.sample_rate, track.sample_rate);
+        assert_eq!(outline.grid, track.grid);
+    }
 
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     fs::File::options()
@@ -36,6 +47,28 @@ fn rescanning_keeps_analysis_until_a_file_changes_or_goes() {
     fs::remove_file(folder.join("inner/two.MP3")).unwrap();
     library.replace(&find(&folder).unwrap()).unwrap();
     assert_eq!(library.entries().unwrap()[0].summary, None);
+    for gone in [&first, &second] {
+        assert!(library.outline(gone.id).unwrap().is_none());
+    }
+    library
+        .record(&Track::new(second.id, 2.0, [[0.0; 2]; 4], None))
+        .unwrap();
     assert_eq!(titles(&library), ["one"]);
     fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn part_of_a_title_is_enough_if_only_one_has_it() {
+    let entry = |id, title: &str| Entry {
+        id: TrackId(id),
+        path: title.into(),
+        title: title.into(),
+        summary: None,
+    };
+    let entries = [entry(1, "Tide"), entry(2, "Low Tide"), entry(3, "Low Sun")];
+    let id = |title| titled(&entries, title).map(|entry| entry.id.0);
+    assert_eq!(id("tide").unwrap(), 1);
+    assert_eq!(id("SUN").unwrap(), 3);
+    assert!(id("low").unwrap_err().to_string().contains("Low Sun"));
+    assert!(id("high").is_err());
 }

@@ -79,21 +79,20 @@ after 8 bars
 ```
 
 `prepare` puts a song on a deck, with every slider at rest, and gives it a name; what is indented
-under it is about that song. Only `at` and `after` take time: `at` waits for a place in a song, as the
-deck's clock shows it, and `after` counts on from there. Everything else happens at once, and what
-moves `over` a few bars does not hold up the lines below it. `every 2 bars, 8 times` repeats what is
-indented under it. Beside each of these moments the app shows when in the mix it comes, and counts
-down to the next.
+under it is about that song. `at` waits for a place in a song, as the deck's clock shows it, and
+`after` counts on from there. `every 2 bars, 8 times` repeats what is indented under it, for sixteen
+bars. Everything else happens at once, and what moves `over` a few bars does not hold up the lines
+below it. Beside each moment the app shows when in the mix it comes, and counts down to the next.
 
 A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
 tempo does not change its key. A mix that could not go as written, such as one that waits for a song
 that is not playing, says which line is wrong before it starts.
 
 Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. Click a
-line to go on from five seconds before it, forwards or back. It sounds as it would have if the mix had
-been played that far, because it has been: the engine goes through it again from the top, silently, in
-about a tenth of a second. Songs that have not been read yet take a second or two more.
-Your headphones go on hearing the decks you chose.
+line to go on from five seconds before it, forwards or back. It stays marked, counting down, until it
+happens. It sounds as it would have if the mix had been played that far, because it has been: the
+engine goes through it again from the top, silently, in about a tenth of a second. Songs that are not
+on a deck take about half a second more to read. Your headphones go on hearing the decks you chose.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work

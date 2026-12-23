@@ -81,7 +81,7 @@ fn long_mix(track: &Arc<Track>) -> Vec<Step> {
         let load = DeckCommand::Load(Arc::clone(track));
         let start = [load, DeckCommand::Sync(true), DeckCommand::Play(true)];
         let moves = (0..25).flat_map(move |bar| {
-            let level = DeckCommand::EaseFader(f32::from(bar % 2 == 0), Pace::Beats(16.0));
+            let level = DeckCommand::Fader(f32::from(bar % 2 == 0), Pace::Beats(16.0));
             [
                 Step::Deck(deck, level),
                 Step::Wait(Moment::Seconds(780.0 / 100.0)),

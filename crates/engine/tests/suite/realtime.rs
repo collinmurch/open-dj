@@ -42,17 +42,17 @@ fn rendering_never_touches_the_heap() {
     rig.send(A, [Load(first), TogglePlay, ToggleMonitor]);
     rig.send(B, [Load(second), ToggleSync, TogglePlay]);
     for command in [
-        EqDb(Band::Low, -20.0),
-        EaseEqDb(Band::Low, 0.0, Pace::Gentle),
-        EaseFader(0.5, Pace::Beats(1.0)),
-        EaseTrimDb(3.0, Pace::Gentle),
-        EaseTempo(1.05, Pace::Gentle),
-        EaseBpm(126.0, Pace::Seconds(0.1)),
-        EaseFilter(-0.5, Pace::Gentle),
+        EqDb(Band::Low, -20.0, Pace::AT_ONCE),
+        EqDb(Band::Low, 0.0, Pace::Gentle),
+        Fader(0.5, Pace::Beats(1.0)),
+        TrimDb(3.0, Pace::Gentle),
+        Tempo(1.05, Pace::Gentle),
+        Bpm(126.0, Pace::Seconds(0.1)),
+        Filter(-0.5, Pace::Gentle),
         Loop(Some(0.25)),
         Roll(Some(0.125)),
         Key(5.0),
-        EaseEcho(0.8, Pace::Gentle),
+        Echo(0.8, Pace::Gentle),
         Roll(None),
         Bend(0.005),
         SeekSeconds(2.0),
@@ -75,7 +75,7 @@ fn rendering_never_touches_the_heap() {
         std::hint::black_box(rig.engine.snapshot());
     }
     let score = [
-        Step::Deck(B, Fader(0.5)),
+        Step::Deck(B, Fader(0.5, Pace::AT_ONCE)),
         Step::Wait(Moment::Beats(1.0)),
         Step::Deck(B, Load(fourth)),
         Step::Crossfader(0.2, Pace::Beats(2.0)),
