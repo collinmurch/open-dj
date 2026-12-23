@@ -30,15 +30,23 @@ impl Route {
     pub fn available(&self, outputs: &[Output]) -> Self {
         let connected = |outlet: &&Outlet| outputs.iter().any(|output| output.outlet == **outlet);
         let main = self.main.as_ref().filter(connected).cloned();
-        let default = outputs.iter().find(|output| output.is_default);
-        let room = main.as_ref().or(default.map(|output| &output.outlet));
+        let room = self.room(outputs);
         let headphones = self
             .headphones
             .as_ref()
             .filter(connected)
-            .filter(|outlet| Some(*outlet) != room)
+            .filter(|outlet| Some(*outlet) != room.as_ref())
             .cloned();
         Self { main, headphones }
+    }
+
+    /// Where the main bus really plays.
+    pub fn room(&self, outputs: &[Output]) -> Option<Outlet> {
+        let chosen = |output: &&Output| Some(&output.outlet) == self.main.as_ref();
+        let mut outputs = outputs.iter();
+        let room = outputs.clone().find(chosen);
+        room.or_else(|| outputs.find(|output| output.is_default))
+            .map(|output| output.outlet.clone())
     }
 }
 

@@ -18,7 +18,7 @@ expect headphones.peak == 0
 
 # The incoming track is heard in the headphones only.
 click output.headphones
-click choice.1
+click choice.2
 key k
 key i
 key o

@@ -50,6 +50,10 @@ impl DjView {
             accent,
             cx,
         );
+        // Lit but dim: it will be heard once there are headphones.
+        let monitor = monitor.when(deck.monitor && !self.outputs.has_headphones(), |button| {
+            button.opacity(0.4)
+        });
         div()
             .flex()
             .flex_col()

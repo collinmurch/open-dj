@@ -2,7 +2,7 @@
 library Afterglow:122:312 Concrete_Garden:126:287 Glass_Harbour:124:341 Low_Tide:120:298 Night_Bus:128:264 Paper_Lanterns:125:356 Second_Sun:130:277 Slow_Machine:118:329
 resize 1280 800 2
 click output.headphones
-click choice.1
+click choice.2
 
 double row.2
 click a.play

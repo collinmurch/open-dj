@@ -1,5 +1,6 @@
 use crate::{
     Bus, Control, DeckControl,
+    deck::cue_label,
     keys::{self, KeyAction},
     outputs::Outputs,
     settings::Settings,
@@ -42,6 +43,7 @@ pub struct Parts {
 /// What the pressed mouse button took hold of.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Grip {
+    Button(Control),
     Slider {
         control: Control,
         /// From the pointer to the slider's handle.
@@ -104,6 +106,9 @@ impl DjView {
                 Some(track) => self.title_of(track),
                 None => "Drag a track here".into(),
             }),
+            Control::Deck(id, DeckControl::Cue) => {
+                Some(cue_label(self.snapshot.deck(id).cue_action).into())
+            }
             Control::Output(bus) => Some(self.outputs.current(bus)),
             Control::Choice(index) => {
                 let choice = self.outputs.choices(self.menu?).into_iter().nth(index);
@@ -175,6 +180,7 @@ impl DjView {
                 if !window.is_window_active() {
                     view.let_go(cx);
                     for id in DeckId::ALL {
+                        view.lift(Control::Deck(id, DeckControl::Cue), cx);
                         if view.snapshot.deck(id).nudge != 0.0 {
                             view.send_deck(id, DeckCommand::Nudge(0.0), cx);
                         }
@@ -370,10 +376,13 @@ impl DjView {
             Control::Deck(id, DeckControl::Sync) => self.send_deck(id, DeckCommand::ToggleSync, cx),
             Control::Deck(id, DeckControl::Monitor) => {
                 if !self.snapshot.deck(id).monitor && !self.outputs.has_headphones() {
+                    self.menu = Some(Bus::Headphones);
                     self.report(
                         anyhow::anyhow!("Choose a headphone output to hear this deck in"),
                         cx,
                     );
+                } else {
+                    self.menu = None;
                 }
                 self.send_deck(id, DeckCommand::ToggleMonitor, cx);
             }
@@ -382,6 +391,13 @@ impl DjView {
                 cx.notify();
             }
             _ => {}
+        }
+    }
+
+    /// Ends a press, by mouse or key.
+    fn lift(&mut self, control: Control, cx: &mut Context<Self>) {
+        if let Control::Deck(id, DeckControl::Cue) = control {
+            self.send_deck(id, DeckCommand::ReleaseCue, cx);
         }
     }
 
@@ -504,7 +520,7 @@ impl DjView {
                     moving: true,
                 });
             }
-            None => {}
+            Some(Grip::Button(_)) | None => {}
         }
     }
 
@@ -522,11 +538,12 @@ impl DjView {
     }
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
-        if let Some(Grip::Waveform {
-            id, moving: true, ..
-        }) = self.grip
-        {
-            self.send_deck(id, DeckCommand::Release, cx);
+        match self.grip {
+            Some(Grip::Waveform {
+                id, moving: true, ..
+            }) => self.send_deck(id, DeckCommand::Release, cx),
+            Some(Grip::Button(control)) => self.lift(control, cx),
+            _ => {}
         }
         if self.grip.take().is_some() {
             cx.notify();
@@ -587,8 +604,10 @@ impl DjView {
     }
 
     fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(KeyAction::Nudge(id, _)) = keys::action_for(&event.keystroke.key) {
-            self.send_deck(id, DeckCommand::Nudge(0.0), cx);
+        match keys::action_for(&event.keystroke.key) {
+            Some(KeyAction::Nudge(id, _)) => self.send_deck(id, DeckCommand::Nudge(0.0), cx),
+            Some(KeyAction::Press(control)) => self.lift(control, cx),
+            _ => {}
         }
     }
 }

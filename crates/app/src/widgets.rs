@@ -72,6 +72,7 @@ impl DjView {
         });
         self.area(control, cx)
             .flex_1()
+            .min_w_0()
             .h(px(34.0))
             .flex()
             .items_center()
@@ -84,7 +85,11 @@ impl DjView {
             .map(|button| match face {
                 Face::Text(label) => button.child(
                     div()
+                        .min_w_0()
                         .text_size(px(12.0))
+                        // Two words share a narrow button as two lines.
+                        .line_height(px(13.0))
+                        .text_center()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink)
                         .child(label),
@@ -94,7 +99,10 @@ impl DjView {
             .children(hint)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, _, cx| view.press(control, cx)),
+                cx.listener(move |view, _, _, cx| {
+                    view.grip = Some(Grip::Button(control));
+                    view.press(control, cx);
+                }),
             )
     }
 

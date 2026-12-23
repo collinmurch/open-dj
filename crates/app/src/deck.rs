@@ -4,7 +4,7 @@ use crate::{
     theme, waveform,
     widgets::{Face, clock, number},
 };
-use engine::DeckId;
+use engine::{CueAction, DeckId};
 use gpui::{
     Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Stateful, div,
     prelude::*, px,
@@ -120,10 +120,14 @@ impl DjView {
                     button.opacity(0.4)
                 })
         };
-        let play = if deck.playing { "pause" } else { "play" };
+        let play = if at(DeckControl::Play).is_on(&self.snapshot) == Some(true) {
+            "pause"
+        } else {
+            "play"
+        };
         let buttons = div().flex().gap_2().children([
             button(DeckControl::Load, Face::Icon("load")),
-            button(DeckControl::Cue, Face::Text("CUE")),
+            button(DeckControl::Cue, Face::Text(cue_label(deck.cue_action))),
             button(DeckControl::Play, Face::Icon(play)),
             button(DeckControl::Sync, Face::Text("SYNC")),
         ]);
@@ -153,5 +157,13 @@ impl DjView {
             )
             .child(self.slider(at(DeckControl::Tempo), "TEMPO", accent, cx));
         self.accepts_tracks(id, body, cx)
+    }
+}
+
+/// Says so when pressing would move the cue point, rather than go to it.
+pub fn cue_label(action: CueAction) -> &'static str {
+    match action {
+        CueAction::Set => "SET CUE",
+        CueAction::Return | CueAction::Listen => "CUE",
     }
 }

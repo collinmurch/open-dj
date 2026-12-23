@@ -1,4 +1,4 @@
-use crate::{DeckId, TrackId, sync::octave};
+use crate::{CueAction, DeckId, TrackId, sync::octave};
 
 /// Everything a user interface may know about the engine. Times are in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +21,9 @@ pub struct DeckSnapshot {
     pub position: f64,
     pub duration: f64,
     pub cue: f64,
+    pub cue_action: CueAction,
+    /// Playing only until the cue button is released.
+    pub listening: bool,
     pub tempo: f64,
     pub nudge: f64,
     pub bpm: Option<f64>,

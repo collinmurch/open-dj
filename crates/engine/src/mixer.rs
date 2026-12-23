@@ -84,9 +84,11 @@ impl Engine {
                     DeckCommand::Tempo(_) => {
                         self.sync.take_if(|sync| sync.follower() == id);
                     }
+                    DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
                     DeckCommand::Load(_)
                     | DeckCommand::TogglePlay
                     | DeckCommand::Cue
+                    | DeckCommand::ReleaseCue
                     | DeckCommand::SeekSeconds(_)
                     | DeckCommand::Grab
                     | DeckCommand::Release

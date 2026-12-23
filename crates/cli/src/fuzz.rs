@@ -1,6 +1,6 @@
 use crate::Script;
 use anyhow::{Context as _, ensure};
-use app::{Control, KEYMAP, KeyAction};
+use app::{Control, KEYMAP};
 use engine::DeckId;
 use std::path::PathBuf;
 
@@ -93,7 +93,7 @@ impl Random {
     fn action(&mut self) -> String {
         let controls = Control::all().collect::<Vec<_>>();
         let control = controls[self.below(controls.len())];
-        let (key, action) = KEYMAP[self.below(KEYMAP.len())];
+        let (key, _) = KEYMAP[self.below(KEYMAP.len())];
         let tenths = self.below(11) as f64 / 10.0;
         let deck = ["a", "b"][self.below(2)];
         let distance = self.below(801) as i64 - 400;
@@ -104,7 +104,7 @@ impl Random {
             2 => format!("grab {deck}.waveform\nmove {distance} {tenths}\nrelease"),
             3 => format!("grab row.{}\nhover {deck}.deck\nrelease", self.below(3)),
             4 => RARE[self.below(RARE.len())].into(),
-            5 if matches!(action, KeyAction::Nudge(..)) => format!("hold {key} {tenths}"),
+            5 => format!("hold {key} {tenths}"),
             _ => format!("key {key}"),
         }
     }

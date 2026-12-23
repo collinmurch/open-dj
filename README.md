@@ -1,8 +1,8 @@
 # Open DJ
 
 A DJ application built from scratch in Rust, with a [GPUI](https://www.gpui.rs) interface. Two
-decks, beat sync, a mixer, headphone cueing and a music library. The goal is to mix with nothing but
-a keyboard.
+decks, beat sync, a mixer, private listening in headphones and a music library. The goal is to mix
+with nothing but a keyboard.
 
 ![Two synced decks, one in the headphones](crates/cli/scripts/readme.golden/open-dj.png)
 
@@ -25,6 +25,11 @@ top right of the library.
 | Headphones | `d` | `k` |
 | Slow down, speed up while held | `a` `s` | `l` `;` |
 | Back, forward four beats | `z` `x` | `.` `/` |
+
+Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
+place. Stopped anywhere else, the button reads SET CUE and moves the mark. A lit headphone button
+means you hear that deck in your headphones, whatever its level in the room; light both to hear them
+together.
 
 `c` `b` `m` move the crossfader to A, the middle and B. The arrow keys move through the library.
 

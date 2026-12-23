@@ -1,0 +1,72 @@
+# CUE goes to the place a track starts from. When it would move that place instead, it says so.
+library house:120:12
+key 1
+expect a.cue == CUE
+
+# Stopped anywhere else, it marks that place.
+drag a.overview 0.5
+expect a.cue == "SET CUE"
+shot moved
+key q
+expect a.cue == CUE
+expect a.cue_point ~ 6 0.1
+
+# Held at the mark, it plays from there until let go.
+grab a.cue
+wait 1
+expect main.peak > 0.1
+expect a.play == false
+expect a.position ~ 7 0.1
+shot listening
+release
+expect a.position ~ 6 0.1
+wait 0.2
+wait 0.2
+expect main.peak == 0
+
+# The key does the same.
+hold q 1
+expect main.peak > 0.1
+expect a.position ~ 6 0.1
+expect a.play == false
+
+# PLAY takes over, so letting go of CUE does not stop it.
+grab a.cue
+wait 0.5
+key w
+expect a.play == true
+release
+wait 1
+expect a.play == true
+expect a.position ~ 7.5 0.2
+
+# Playing, it goes back and stops. Pressing it again never loses the mark.
+key q
+expect a.play == false
+expect a.position ~ 6 0.1
+key q
+wait 0.2
+expect a.position ~ 6 0.1
+expect a.cue_point ~ 6 0.1
+
+# A track that has ended goes back too: its end is no place to start from.
+click a.play
+wait 7
+expect a.play == false
+expect a.position == 12
+expect a.cue == CUE
+key q
+expect a.position ~ 6 0.1
+
+# Its deck following another, it is heard on the beat.
+library house:120:30 techno:130:30
+key 0
+key c
+key o
+wait 1.3
+key e
+grab a.cue
+wait 1
+expect phase_error ~ 0 0.0001
+release
+expect b.play == true

@@ -51,6 +51,9 @@ fn every_discontinuity_is_click_free() {
         Grab,
         Drag(0.05),
         Release,
+        Cue,
+        Cue,
+        ReleaseCue,
         Fader(0.2),
     ] {
         rig.send(A, [command]);

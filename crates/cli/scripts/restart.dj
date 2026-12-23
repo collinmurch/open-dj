@@ -1,7 +1,7 @@
 # What was learned and chosen is still there next time.
 library house:124 techno:131
 click output.headphones
-click choice.1
+click choice.2
 wait 0.2
 restart
 wait 0.2

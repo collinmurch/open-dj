@@ -7,7 +7,7 @@ expect b.deck == techno
 
 # Listen to A in the room and B in the headphones, to compare what is really heard.
 click output.headphones
-click choice.1
+click choice.2
 click b.monitor
 drag crossfader 0
 
