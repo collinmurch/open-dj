@@ -29,7 +29,7 @@ click CONTROL                   click a control
 double CONTROL                  double click a control
 drag CONTROL FRACTION           move a slider, 0 (left or bottom) to 1
 grab CONTROL                    press the mouse on a control, and keep it down
-move PIXELS SECONDS             move the pointer sideways, taking that long
+move RIGHT UP SECONDS           move the pointer by so many pixels, taking that long
 release                         let the mouse button up
 plug NAME[:CHANNELS]            connect a sound device
 unplug NAME                     disconnect a sound device
@@ -104,7 +104,10 @@ shot NAME                       save a screenshot";
             ("click", [control]) => self.session.click(control.parse()?, 1),
             ("double", [control]) => self.session.click(control.parse()?, 2),
             ("grab", [control]) => self.session.grab(control.parse()?),
-            ("move", [pixels, seconds]) => self.session.move_by(pixels.parse()?, seconds.parse()?),
+            ("move", [right, up, seconds]) => {
+                let distance = (right.parse()?, up.parse()?);
+                self.session.move_by(distance, seconds.parse()?)
+            }
             ("release", []) => self.session.release(),
             ("plug", [device]) => {
                 let (name, channels) = device.split_once(':').unwrap_or((device, "2"));

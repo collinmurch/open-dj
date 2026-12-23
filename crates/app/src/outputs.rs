@@ -1,6 +1,6 @@
 //! Choosing where sound goes, and keeping it going as devices come and leave.
 
-use crate::{Bus, DjView, settings::Settings};
+use crate::{Bus, DjView};
 use gpui::{AppContext as _, Context, SharedString, Task};
 use host::{Audio, Outlet, Output, Route};
 use std::{sync::Arc, time::Duration};
@@ -30,6 +30,10 @@ impl Outputs {
             playing: None,
             watch: Task::ready(()),
         }
+    }
+
+    pub fn wanted(&self) -> &Route {
+        &self.wanted
     }
 
     pub fn has_headphones(&self) -> bool {
@@ -115,12 +119,7 @@ impl DjView {
         cx: &mut Context<Self>,
     ) {
         self.outputs.choose(bus, outlet);
-        let settings = Settings {
-            outputs: self.outputs.wanted.clone(),
-        };
-        let path = self.settings_path.clone();
-        cx.background_spawn(async move { settings.save(&path).ok() })
-            .detach();
+        self.save_settings(cx);
         self.watch_outputs(cx);
     }
 

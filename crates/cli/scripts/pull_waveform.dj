@@ -6,7 +6,7 @@ wait 0.2
 
 # Stopped: it moves, is heard moving, and stays where it is let go.
 grab a.waveform
-move -316 1
+move -316 0 1
 expect a.held == true
 expect a.position ~ 2 0.05
 expect main.peak > 0.05
@@ -18,7 +18,7 @@ expect a.held == false
 expect a.play == false
 expect a.position ~ 2 0.02
 grab a.waveform
-move 158 0.5
+move 158 0 0.5
 release
 expect a.position ~ 1 0.03
 
@@ -30,8 +30,8 @@ expect a.position ~ 1 0.03
 click a.play
 wait 1
 grab a.waveform
-move -1 0.1
-move -4 0.1
+move -1 0 0.1
+move -4 0 0.1
 wait 0.2
 wait 0.8
 expect a.position ~ 2.2 0.1
@@ -47,7 +47,7 @@ click b.sync
 wait 1
 expect phase_error ~ 0 0.0001
 grab b.waveform
-move -200 0.5
+move -200 0 0.5
 wait 0.5
 expect main.gap_ms < 5
 release
@@ -57,7 +57,7 @@ expect phase_error ~ 0 0.0001
 expect b.sync == true
 expect a.position ~ 5.9 0.02
 grab a.waveform
-move -333 0.5
+move -333 0 0.5
 expect b.bpm ~ 120 0.02
 release
 wait 0.5

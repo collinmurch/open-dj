@@ -59,7 +59,11 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     for line in ["click a.play", "click b.play", "click b.sync"] {
         script.line(line)?;
     }
-    time(script.session_mut(), "draw a frame, both decks playing")
+    time(script.session_mut(), "draw a frame, both decks playing")?;
+    for line in ["grab edge.mixer_left", "move 200 0 0.1", "release"] {
+        script.line(line)?;
+    }
+    time(script.session_mut(), "  with the mixer closed")
 }
 
 fn time(session: &mut Session, what: &str) -> anyhow::Result<()> {

@@ -3,6 +3,7 @@ mod browser;
 mod control;
 mod deck;
 mod keys;
+mod layout;
 mod mixer;
 mod outputs;
 mod settings;
@@ -14,6 +15,7 @@ mod widgets;
 pub use assets::{Assets, load_fonts};
 pub use control::{Bus, Control, DeckControl};
 pub use keys::{CHORDS, KEYMAP, KeyAction};
+pub use layout::Edge;
 pub use view::{DjView, OpenFolder, Parts};
 
 use gpui::{Pixels, Size, px, size};

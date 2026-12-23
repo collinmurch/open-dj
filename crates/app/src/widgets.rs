@@ -9,6 +9,14 @@ use gpui::{
 /// How long a slider's handle is, along its slider.
 pub const HANDLE: f32 = 14.0;
 
+const PANEL_BORDER: f32 = 1.0;
+const PANEL_PADDING: f32 = 12.0;
+/// From a panel's outside to what is in it.
+pub const PANEL_INSET: f32 = PANEL_BORDER + PANEL_PADDING;
+
+/// The height of the library's heading.
+pub const HEADING: f32 = 26.0;
+
 pub enum Face {
     Text(&'static str),
     Icon(&'static str),
@@ -238,9 +246,9 @@ pub fn key_hint(key: &'static str, color: Hsla) -> Div {
 
 pub fn panel() -> Div {
     div()
-        .p_3()
+        .p(px(PANEL_PADDING))
         .rounded_lg()
-        .border_1()
+        .border(px(PANEL_BORDER))
         .border_color(theme::panel())
         .bg(theme::panel())
 }

@@ -38,7 +38,7 @@ impl DjView {
         let deck = *self.snapshot.deck(id);
         let strip = self
             .area(control, cx)
-            .h(px(110.0))
+            .h(px(self.panels().strip))
             .w_full()
             .overflow_hidden()
             .border_1()

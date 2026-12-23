@@ -170,12 +170,12 @@ impl Session {
         self.lift(1)
     }
 
-    /// Moves the pointer sideways, steadily, while time passes.
-    pub fn move_by(&mut self, pixels: f32, seconds: f64) -> anyhow::Result<()> {
+    /// Moves the pointer, steadily, while time passes.
+    pub fn move_by(&mut self, (right, up): (f32, f32), seconds: f64) -> anyhow::Result<()> {
         self.recent = self.main.len();
         let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
         for _ in 0..steps {
-            let step = point(px(pixels / f32::from(steps)), px(0.0));
+            let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
             self.move_to(self.pointer + step)?;
         }
         Ok(())

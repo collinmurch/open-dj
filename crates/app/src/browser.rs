@@ -2,7 +2,7 @@ use crate::{
     Bus, Control, DjView,
     keys::{self, KeyAction},
     theme,
-    widgets::{clock, icon, key_hint, number, panel},
+    widgets::{HEADING, clock, icon, key_hint, number, panel},
 };
 use engine::DeckId;
 use gpui::{
@@ -51,6 +51,7 @@ impl DjView {
             .justify_center()
             .text_color(theme::muted())
             .child("Open a folder of music to begin");
+        let is_open = self.panels().library_open;
         panel()
             .flex_1()
             .min_h_0()
@@ -58,21 +59,26 @@ impl DjView {
             .flex_col()
             .gap_2()
             .child(self.browser_heading(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .map(|body| match self.entries.is_empty() {
-                        true => body.child(empty),
-                        false => body.child(list),
-                    }),
-            )
+            .when(is_open, |panel| {
+                panel.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .map(|body| match self.entries.is_empty() {
+                            true => body.child(empty),
+                            false => body.child(list),
+                        }),
+                )
+            })
     }
 
     fn browser_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let color = match self.status {
-            Some(_) => theme::warning(),
-            None => theme::muted(),
+        // Without its rows, the library still shows which track would be loaded.
+        let selected = self.selected().filter(|_| !self.panels().library_open);
+        let (words, color) = match (&self.status, selected) {
+            (Some(_), _) => (self.message(), theme::warning()),
+            (None, Some(entry)) => (entry.title.clone().into(), theme::text()),
+            (None, None) => (self.message(), theme::muted()),
         };
         let open = self
             .toolbar_button(Control::OpenFolder, "folder", "Open folder".into(), cx)
@@ -89,7 +95,7 @@ impl DjView {
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(color)
-                    .child(self.message()),
+                    .child(words),
             )
             .child(self.output_menu(Bus::Main, "speaker", cx))
             .child(self.output_menu(Bus::Headphones, "headphones", cx))
@@ -103,7 +109,7 @@ impl DjView {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         self.area(control, cx)
-            .h(px(26.0))
+            .h(px(HEADING))
             .max_w(px(260.0))
             .px_2()
             .flex()
