@@ -11,8 +11,9 @@ use analysis::Analyzed;
 use engine::{Command, DeckCommand, DeckId, Snapshot, TrackId};
 use gpui::{
     Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent,
-    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollStrategy, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window, actions, div, point, prelude::*, px,
+    MouseUpEvent, PathPromptOptions, Pixels, Point, Render, ScrollEvent, ScrollStrategy,
+    SharedString, Subscription, Task, TouchPhase, UniformListScrollHandle, Window, actions, canvas,
+    div, point, prelude::*, px,
 };
 use host::{Audio, Remote};
 use library::{Entry, Library, Summary};
@@ -22,7 +23,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 actions!(open_dj, [OpenFolder]);
@@ -57,6 +58,45 @@ pub(crate) enum Grip {
     },
 }
 
+/// A slider or a track under the trackpad, while its key is down.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ride {
+    pub(crate) control: Control,
+    /// Where the fingers have put it, once they move. They can move several times between snapshots.
+    fraction: Option<f32>,
+    /// Whether this is a track that the fingers have taken hold of.
+    pulling: bool,
+}
+
+/// Fingers on the trackpad.
+#[derive(Clone, Copy, Debug, Default)]
+struct Touch {
+    /// How far they have gone without it being clear which way.
+    unclear: Point<Pixels>,
+    sideways: Option<bool>,
+}
+
+impl Touch {
+    /// Keeps to the way the fingers first go, so that a crooked slide does one thing.
+    fn along_one_axis(&mut self, moved: Point<Pixels>) -> Point<Pixels> {
+        const CLEAR: Pixels = px(4.0);
+
+        let mut moved = moved;
+        if self.sideways.is_none() {
+            self.unclear += moved;
+            moved = self.unclear;
+            if moved.x.abs().max(moved.y.abs()) >= CLEAR {
+                self.sideways = Some(moved.x.abs() > moved.y.abs());
+            }
+        }
+        match self.sideways {
+            Some(true) => point(moved.x, px(0.0)),
+            Some(false) => point(px(0.0), moved.y),
+            None => Point::default(),
+        }
+    }
+}
+
 /// The whole window. Mixing state lives only in the engine: this sends commands and draws the
 /// latest `Snapshot`.
 pub struct DjView {
@@ -77,6 +117,11 @@ pub struct DjView {
     pub(crate) menu: Option<Bus>,
     pub(crate) hovered: Option<Control>,
     pub(crate) grip: Option<Grip>,
+    pub(crate) rides: Vec<Ride>,
+    /// The last slider whose key went down, and when, until fingers move it.
+    tapped: Option<(Control, Instant)>,
+    /// `None` once the fingers leave, though the trackpad goes on reporting movement.
+    touch: Option<Touch>,
     /// How far along the overview under the pointer it is.
     pub(crate) pointed: f32,
     pub(crate) bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
@@ -169,6 +214,9 @@ impl DjView {
             menu: None,
             hovered: None,
             grip: None,
+            rides: Vec::new(),
+            tapped: None,
+            touch: None,
             pointed: 0.0,
             bounds: Rc::default(),
             status: None,
@@ -179,6 +227,9 @@ impl DjView {
                 // The system does not report keys or buttons released while another window has focus.
                 if !window.is_window_active() {
                     view.let_go(cx);
+                    while let Some(ride) = view.rides.last() {
+                        view.end_ride(ride.control, cx);
+                    }
                     for id in DeckId::ALL {
                         view.lift(Control::Deck(id, DeckControl::Cue), cx);
                         if view.snapshot.deck(id).nudge != 0.0 {
@@ -572,6 +623,130 @@ impl DjView {
         Some(f64::from(self.pointed) * deck.duration)
     }
 
+    /// Moves whatever is ridden. Returns whether the movement was meant for it.
+    fn swiped(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
+        /// How far fingers move a slider from end to end.
+        const TRAVEL: Pixels = px(400.0);
+        const FINE: f32 = 0.25;
+
+        match event.touch_phase {
+            TouchPhase::Started => self.touch = Some(Touch::default()),
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.touch = None;
+                for index in 0..self.rides.len() {
+                    self.stop_pulling(index, cx);
+                }
+            }
+            TouchPhase::Moved => {}
+        }
+        if self.rides.is_empty() {
+            return false;
+        }
+        let Some(touch) = &mut self.touch else {
+            return true;
+        };
+        let mut moved = event.delta.pixel_delta(px(0.0));
+        if self.rides.len() > 1 {
+            moved = touch.along_one_axis(moved);
+        }
+        if event.modifiers.shift {
+            moved *= FINE;
+        }
+        // Fingers push the page, as macOS does unless told otherwise, so up is negative.
+        let (right, up) = (moved.x / TRAVEL, -moved.y / TRAVEL);
+        let trading = right != 0.0
+            && matches!(
+                self.rides.as_slice(),
+                [one, other] if one.control.trades_with(other.control)
+            );
+        let count = self.rides.len();
+        for index in 0..count {
+            let Ride {
+                control, fraction, ..
+            } = self.rides[index];
+            let distance = match control {
+                Control::Crossfader | Control::Deck(_, DeckControl::Waveform) => right,
+                Control::Deck(DeckId::A, _) if trading => -right,
+                _ if trading => right,
+                _ => up,
+            };
+            if distance == 0.0 {
+                continue;
+            }
+            self.tapped = None;
+            if let Control::Deck(id, DeckControl::Waveform) = control {
+                if !self.rides[index].pulling {
+                    self.rides[index].pulling = true;
+                    self.send_deck(id, DeckCommand::Grab, cx);
+                }
+                let seconds = -f64::from(moved.x) * self.seconds_per_pixel(id);
+                self.send_deck(id, DeckCommand::Drag(seconds), cx);
+                continue;
+            }
+            // Its tempo comes from the other deck, which is moving too.
+            if let Control::Deck(id, DeckControl::Tempo) = control
+                && self.snapshot.deck(id).synced
+                && count > 1
+            {
+                let leader = Control::Deck(id.other(), DeckControl::Tempo);
+                if self.rides.iter().any(|ride| ride.control == leader) {
+                    continue;
+                }
+            }
+            let Some(from) = fraction.or_else(|| control.fraction(&self.snapshot)) else {
+                continue;
+            };
+            // A trade gives back what was taken away, and does not boost.
+            let most = match control.resting_fraction() {
+                Some(rest) if trading => from.max(rest),
+                _ => 1.0,
+            };
+            let fraction = (from + distance).clamp(0.0, most);
+            self.rides[index].fraction = Some(fraction);
+            self.slide(control, fraction, cx);
+        }
+        true
+    }
+
+    /// Lets go of a pulled track, which then plays on if it was playing.
+    fn stop_pulling(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Control::Deck(id, _) = self.rides[index].control
+            && std::mem::take(&mut self.rides[index].pulling)
+        {
+            self.send_deck(id, DeckCommand::Release, cx);
+        }
+    }
+
+    fn end_ride(&mut self, control: Control, cx: &mut Context<Self>) {
+        if let Some(index) = self.rides.iter().position(|ride| ride.control == control) {
+            self.stop_pulling(index, cx);
+            self.rides.remove(index);
+            cx.notify();
+        }
+    }
+
+    /// Puts a slider under the trackpad. A second tap eases it back to where it rests.
+    fn ride(&mut self, control: Control, cx: &mut Context<Self>) {
+        const DOUBLE_TAP: Duration = Duration::from_millis(350);
+
+        self.end_ride(control, cx);
+        self.rides.push(Ride {
+            control,
+            fraction: None,
+            pulling: false,
+        });
+        self.touch = self.touch.map(|_| Touch::default());
+        let now = cx.background_executor().now();
+        let before = self.tapped.replace((control, now));
+        if before.is_some_and(|(tapped, at)| tapped == control && now - at < DOUBLE_TAP)
+            && let Some(rest) = control.resting_fraction()
+            && let Some(command) = control.ease(rest, &self.snapshot)
+        {
+            self.send(command, cx);
+        }
+        cx.notify();
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         if stroke.key == "escape" && self.menu.take().is_some() {
@@ -592,6 +767,7 @@ impl DjView {
             KeyAction::JumpBeats(id, beats) => {
                 self.send_deck(id, DeckCommand::JumpBeats(beats), cx);
             }
+            KeyAction::Ride(control) => self.ride(control, cx),
             KeyAction::Crossfade(position) => self.slide(Control::Crossfader, position, cx),
             KeyAction::MoveSelection(rows) => {
                 let last = self.entries.len().saturating_sub(1);
@@ -607,6 +783,7 @@ impl DjView {
         match keys::action_for(&event.keystroke.key) {
             Some(KeyAction::Nudge(id, _)) => self.send_deck(id, DeckCommand::Nudge(0.0), cx),
             Some(KeyAction::Press(control)) => self.lift(control, cx),
+            Some(KeyAction::Ride(control)) => self.end_ride(control, cx),
             _ => {}
         }
     }
@@ -621,11 +798,23 @@ impl Render for DjView {
             .decks
             .iter()
             .any(|deck| deck.playing || deck.held || deck.peak > SILENT);
-        if moving || !self.remote.is_settled() {
+        if moving || self.snapshot.easing || !self.remote.is_settled() {
             window.request_animation_frame();
         }
 
         let strips = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
+        // Hears the trackpad before whatever is under the pointer does.
+        let view = cx.entity();
+        let trackpad = canvas(
+            |_, _, _| {},
+            move |_, (), window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                    if phase.capture() && view.update(cx, |view, cx| view.swiped(event, cx)) {
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        );
         let pulling = matches!(self.grip, Some(Grip::Waveform { .. }));
         div()
             .id("dj")
@@ -646,6 +835,7 @@ impl Render for DjView {
             .text_color(theme::text())
             .text_size(px(14.0))
             .font_family(theme::TEXT_FONT)
+            .child(trackpad.absolute().size_0())
             .child(div().flex().flex_col().gap(px(2.0)).children(strips))
             .child(
                 div()

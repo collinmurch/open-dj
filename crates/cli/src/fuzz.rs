@@ -97,13 +97,17 @@ impl Random {
         let tenths = self.below(11) as f64 / 10.0;
         let deck = ["a", "b"][self.below(2)];
         let distance = self.below(801) as i64 - 400;
-        match self.below(8) {
+        match self.below(9) {
             0 => format!("wait {tenths}"),
             1 if control.resting_fraction().is_some() => format!("drag {control} {tenths}"),
             1 if control != Control::OpenFolder => format!("click {control}"),
             2 => format!("grab {deck}.waveform\nmove {distance} {tenths}\nrelease"),
             3 => format!("grab row.{}\nhover {deck}.deck\nrelease", self.below(3)),
             4 => RARE[self.below(RARE.len())].into(),
+            6 => {
+                let up = self.below(801) as i64 - 400;
+                format!("press {key}\nswipe {distance} {up} {tenths}\nlift {key}")
+            }
             5 => format!("hold {key} {tenths}"),
             _ => format!("key {key}"),
         }

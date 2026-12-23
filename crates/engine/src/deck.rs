@@ -1,10 +1,12 @@
 use crate::{
     BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, Track,
-    dsp::{Eq, Smooth, db_to_gain},
+    dsp::{Dial, EASE_SECONDS, Eq, Smooth, db_to_gain},
     range,
 };
 use alloc::sync::Arc;
 
+/// How far tempo eases in `EASE_SECONDS`: from one end of its slider to the other.
+const TEMPO_EASE: f64 = 0.2;
 const DECLICK_SECONDS: f64 = 0.004;
 /// How closely a held track follows the hand: smooth between screen frames, but not sluggish.
 const HAND_SECONDS: f64 = 0.015;
@@ -25,6 +27,7 @@ pub struct Deck {
     pub position: f64,
     pub playing: bool,
     pub tempo: f64,
+    tempo_goal: Option<f64>,
     pub nudge: f64,
     /// Where the user's hand wants the playhead, while they hold the track.
     held: Option<f64>,
@@ -38,10 +41,10 @@ pub struct Deck {
     output_rate: f64,
     ghost: Option<Ghost>,
     fade: f64,
-    trim_db: f32,
+    trim_db: Dial,
     trim: Smooth,
     eq: Eq,
-    fader: f32,
+    fader: Dial,
     level: Smooth,
     monitor: Smooth,
     peak: f32,
@@ -54,6 +57,7 @@ impl Deck {
             position: 0.0,
             playing: false,
             tempo: 1.0,
+            tempo_goal: None,
             nudge: 0.0,
             held: None,
             motion: Smooth::new(1.0),
@@ -63,10 +67,10 @@ impl Deck {
             output_rate,
             ghost: None,
             fade: 1.0,
-            trim_db: 0.0,
+            trim_db: Dial::new(0.0),
             trim: Smooth::new(1.0),
             eq: Eq::new(output_rate),
-            fader: 1.0,
+            fader: Dial::new(1.0),
             level: Smooth::new(1.0),
             monitor: Smooth::new(0.0),
             peak: 0.0,
@@ -81,6 +85,7 @@ impl Deck {
                 self.position = 0.0;
                 self.cue = 0.0;
                 self.tempo = 1.0;
+                self.tempo_goal = None;
                 self.playing = false;
                 self.listening = false;
                 self.held = None;
@@ -144,16 +149,27 @@ impl Deck {
             }
             DeckCommand::Tempo(tempo) => {
                 self.tempo = tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end());
+                self.tempo_goal = None;
+            }
+            DeckCommand::EaseTempo(tempo) => {
+                self.tempo_goal = Some(tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end()));
             }
             DeckCommand::Nudge(nudge) => self.nudge = nudge.clamp(-0.5, 0.5),
             DeckCommand::ToggleMonitor => self.monitor.target = 1.0 - self.monitor.target,
             DeckCommand::TrimDb(db) => {
-                self.trim_db = db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end());
-                self.trim.target = db_to_gain(self.trim_db);
+                self.trim_db
+                    .set(db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end()));
+            }
+            DeckCommand::EaseTrimDb(db) => {
+                self.trim_db
+                    .ease(db.clamp(*range::TRIM_DB.start(), *range::TRIM_DB.end()));
             }
             DeckCommand::EqDb(band, db) => self.eq.set(band, db),
-            DeckCommand::Fader(level) => self.fader = level.clamp(0.0, 1.0),
-            DeckCommand::ToggleSync => {}
+            DeckCommand::EaseEqDb(band, db) => self.eq.ease(band, db),
+            DeckCommand::Fader(level) => self.fader.set(level.clamp(0.0, 1.0)),
+            DeckCommand::EaseFader(level) => self.fader.ease(level.clamp(0.0, 1.0)),
+            // Sync sets the tempo from here on.
+            DeckCommand::ToggleSync => self.tempo_goal = None,
         }
     }
 
@@ -205,6 +221,13 @@ impl Deck {
         self.held.is_some()
     }
 
+    pub fn is_easing(&self) -> bool {
+        self.eq.is_easing()
+            || self.trim_db.is_easing()
+            || self.fader.is_easing()
+            || self.tempo_goal.is_some()
+    }
+
     fn is_sounding(&self) -> bool {
         self.playing || self.is_held()
     }
@@ -246,8 +269,17 @@ impl Deck {
     pub fn render(&mut self, end: f64, crossfade: f32, main: &mut [Frame], cue: &mut [Frame]) {
         let frames = main.len();
         let per_frame = Smooth::coefficient(self.output_rate, 1);
-        self.eq.glide(Smooth::coefficient(self.output_rate, frames));
-        self.level.target = self.fader * crossfade;
+        let seconds = frames as f64 / self.output_rate;
+        self.eq.glide(frames);
+        self.trim_db.advance(seconds, range::TRIM_DB);
+        self.trim.target = db_to_gain(self.trim_db.value);
+        self.fader.advance(seconds, 0.0..=1.0);
+        if let Some(goal) = self.tempo_goal {
+            let step = TEMPO_EASE * seconds / EASE_SECONDS;
+            self.tempo += (goal - self.tempo).clamp(-step, step);
+            self.tempo_goal.take_if(|goal| *goal == self.tempo);
+        }
+        self.level.target = self.fader.value * crossfade;
 
         let start = self.position;
         let step = (end - start) / frames as f64;
@@ -321,9 +353,9 @@ impl Deck {
             bpm: self.native_bpm().map(|bpm| bpm * self.tempo),
             beat: self.beat(),
             monitor: self.monitor.target > 0.5,
-            trim_db: self.trim_db,
-            eq_db: self.eq.targets(),
-            fader: self.fader,
+            trim_db: self.trim_db.value,
+            eq_db: self.eq.settings(),
+            fader: self.fader.value,
             peak: self.peak,
         }
     }

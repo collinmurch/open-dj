@@ -1,5 +1,5 @@
 use crate::{Control, DeckControl};
-use engine::DeckId;
+use engine::{Band, DeckId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyAction {
@@ -7,6 +7,8 @@ pub enum KeyAction {
     /// Bends the speed for as long as the key is down.
     Nudge(DeckId, f64),
     JumpBeats(DeckId, f64),
+    /// Puts a slider or a track under the trackpad for as long as the key is down.
+    Ride(Control),
     Crossfade(f32),
     MoveSelection(isize),
 }
@@ -15,8 +17,12 @@ const fn press(deck: DeckId, control: DeckControl) -> KeyAction {
     KeyAction::Press(Control::Deck(deck, control))
 }
 
+const fn ride(deck: DeckId, control: DeckControl) -> KeyAction {
+    KeyAction::Ride(Control::Deck(deck, control))
+}
+
 /// Deck A under the left hand, deck B mirrored under the right.
-pub const KEYMAP: [(&str, KeyAction); 23] = {
+pub const KEYMAP: [(&str, KeyAction); 38] = {
     use DeckControl::*;
     use DeckId::*;
     use KeyAction::*;
@@ -30,6 +36,13 @@ pub const KEYMAP: [(&str, KeyAction); 23] = {
         ("s", Nudge(A, 0.04)),
         ("z", JumpBeats(A, -4.0)),
         ("x", JumpBeats(A, 4.0)),
+        ("2", ride(A, Waveform)),
+        ("3", ride(A, Tempo)),
+        ("4", ride(A, Trim)),
+        ("r", ride(A, Eq(Band::High))),
+        ("f", ride(A, Eq(Band::Mid))),
+        ("v", ride(A, Eq(Band::Low))),
+        ("t", ride(A, Fader)),
         ("0", press(B, Load)),
         ("p", press(B, Cue)),
         ("o", press(B, Play)),
@@ -39,6 +52,14 @@ pub const KEYMAP: [(&str, KeyAction); 23] = {
         (";", Nudge(B, 0.04)),
         (".", JumpBeats(B, -4.0)),
         ("/", JumpBeats(B, 4.0)),
+        ("9", ride(B, Waveform)),
+        ("8", ride(B, Tempo)),
+        ("7", ride(B, Trim)),
+        ("u", ride(B, Eq(Band::High))),
+        ("j", ride(B, Eq(Band::Mid))),
+        ("n", ride(B, Eq(Band::Low))),
+        ("y", ride(B, Fader)),
+        ("space", Ride(Control::Crossfader)),
         ("c", Crossfade(0.0)),
         ("b", Crossfade(0.5)),
         ("m", Crossfade(1.0)),
@@ -52,8 +73,12 @@ pub fn action_for(key: &str) -> Option<KeyAction> {
     bound.map(|(_, action)| *action)
 }
 
-/// The key that presses `control`.
+/// The key that presses or rides `control`.
 pub fn key_for(control: Control) -> Option<&'static str> {
-    let bound = |(_, action): &&(_, KeyAction)| *action == KeyAction::Press(control);
-    KEYMAP.iter().find(bound).map(|(name, _)| *name)
+    key_that(KeyAction::Press(control)).or_else(|| key_that(KeyAction::Ride(control)))
+}
+
+pub fn key_that(does: KeyAction) -> Option<&'static str> {
+    let bound = KEYMAP.iter().find(|(_, action)| *action == does);
+    bound.map(|(name, _)| *name)
 }

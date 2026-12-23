@@ -55,6 +55,10 @@ fn every_discontinuity_is_click_free() {
         Cue,
         ReleaseCue,
         Fader(0.2),
+        EaseFader(1.0),
+        EaseTrimDb(-12.0),
+        EaseTempo(0.9),
+        EaseEqDb(Band::Low, -26.0),
     ] {
         rig.send(A, [command]);
         output.extend(rig.run(0.1).0);

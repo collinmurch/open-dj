@@ -7,7 +7,7 @@ use gpui::{
 };
 
 /// How long a slider's handle is, along its slider.
-pub const HANDLE: f32 = 10.0;
+pub const HANDLE: f32 = 14.0;
 
 pub enum Face {
     Text(&'static str),
@@ -61,14 +61,10 @@ impl DjView {
             false => theme::hovered(),
         };
         let hint = keys::key_for(control).map(|key| {
-            div()
+            key_hint(key, ink.opacity(0.5))
                 .absolute()
-                .top(px(2.0))
+                .top(px(4.0))
                 .right(px(5.0))
-                .text_size(px(9.0))
-                .font_family(theme::NUMBER_FONT)
-                .text_color(ink.opacity(0.5))
-                .child(key)
         });
         self.area(control, cx)
             .flex_1()
@@ -132,7 +128,8 @@ impl DjView {
 
         let gripped =
             matches!(self.grip, Some(Grip::Slider { control: held, .. }) if held == control);
-        let in_use = gripped || (self.grip.is_none() && self.hovered == Some(control));
+        let ridden = self.rides.iter().any(|ride| ride.control == control);
+        let in_use = gripped || ridden || (self.grip.is_none() && self.hovered == Some(control));
         let fraction = control.fraction(&self.snapshot).unwrap_or_default();
         let rest = match control.resting_fraction() {
             Some(rest) if rest < 1.0 => rest,
@@ -144,7 +141,16 @@ impl DjView {
 
         let groove = div().absolute().rounded_sm().bg(theme::raised());
         let fill = div().absolute().bg(fill_color);
-        let handle = div().absolute().rounded_sm().bg(handle_color);
+        // The key is on the part it moves.
+        let key = keys::key_for(control).map(|key| key_hint(key, theme::background()));
+        let handle = div()
+            .absolute()
+            .rounded_sm()
+            .bg(handle_color)
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(key);
         let inset = px((BREADTH - GROOVE) / 2.0);
         let half = px(HANDLE / 2.0);
         let area = self.slider_area(control, cx);
@@ -207,6 +213,26 @@ impl DjView {
             })
             .child(track)
             .child(caption)
+    }
+}
+
+/// The small letter that says which key does this.
+pub fn key_hint(key: &'static str, color: Hsla) -> Div {
+    let hint = div()
+        .text_size(px(9.0))
+        .line_height(px(9.0))
+        .font_family(theme::NUMBER_FONT)
+        .text_color(color);
+    match key {
+        // Drawn as on a keyboard, and the word would not fit.
+        "space" => hint
+            .w(px(8.0))
+            .h(px(4.0))
+            .border_color(color)
+            .border_l_1()
+            .border_r_1()
+            .border_b_1(),
+        _ => hint.child(key),
     }
 }
 

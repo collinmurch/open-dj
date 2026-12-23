@@ -5,6 +5,8 @@ use crate::{CueAction, DeckId, TrackId, sync::octave};
 pub struct Snapshot {
     pub decks: [DeckSnapshot; 2],
     pub crossfader: f32,
+    /// A control is still on its way to where it was eased.
+    pub easing: bool,
     /// Output frames rendered since the engine started.
     pub frames: u64,
     /// Commands applied since the engine started.

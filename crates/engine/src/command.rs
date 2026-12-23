@@ -45,6 +45,8 @@ pub enum Command {
     Deck(DeckId, DeckCommand),
     /// 0 is fully deck A, 1 is fully deck B.
     Crossfader(f32),
+    /// As `Crossfader`, but gently.
+    EaseCrossfader(f32),
 }
 
 #[derive(Clone, Debug)]
@@ -65,12 +67,20 @@ pub enum DeckCommand {
     JumpBeats(f64),
     /// Also stops this deck following the other.
     Tempo(f64),
+    /// As `Tempo`, but gently.
+    EaseTempo(f64),
     /// Momentary speed offset, as a fraction of the current speed. Zero releases it.
     Nudge(f64),
     /// Follow the other deck's beats, or stop. Whenever one deck plays alone, it leads.
     ToggleSync,
     ToggleMonitor,
     TrimDb(f32),
+    /// As `TrimDb`, but gently.
+    EaseTrimDb(f32),
     EqDb(Band, f32),
+    /// As `EqDb`, but gently.
+    EaseEqDb(Band, f32),
     Fader(f32),
+    /// As `Fader`, but gently.
+    EaseFader(f32),
 }

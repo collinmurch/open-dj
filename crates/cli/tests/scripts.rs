@@ -39,7 +39,7 @@ fn every_control_and_key_appears_in_a_script() {
     let keys = KEYMAP
         .iter()
         .map(|(key, _)| (*key).to_owned())
-        .filter(|key| !uses(&["key", "hold"], key));
+        .filter(|key| !uses(&["key", "hold", "press"], key));
     assert_eq!(controls.chain(keys).collect::<Vec<_>>(), [""; 0]);
 }
 
@@ -67,7 +67,7 @@ fn a_wrong_expectation_fails_and_leaves_evidence() {
     assert!(evidence.exists());
     for mistake in [
         "expect a.plya == true",
-        "key y",
+        "key 5",
         "click a.lod",
         "drag a.play 1",
         "jump",

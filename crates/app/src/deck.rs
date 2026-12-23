@@ -1,8 +1,8 @@
 use crate::{
     Control, DeckControl, DjView,
     browser::Carried,
-    theme, waveform,
-    widgets::{Face, clock, number},
+    keys, theme, waveform,
+    widgets::{Face, clock, key_hint, number},
 };
 use engine::{CueAction, DeckId};
 use gpui::{
@@ -52,7 +52,17 @@ impl DjView {
                     }),
                 )
             })
-            .child(waveform::scrolling(id, deck, self.loaded(id)));
+            .child(waveform::scrolling(id, deck, self.loaded(id)))
+            .children(keys::key_for(control).map(|key| {
+                key_hint(key, theme::muted())
+                    .absolute()
+                    .top(px(4.0))
+                    .right(px(4.0))
+                    .px(px(4.0))
+                    .py(px(2.0))
+                    .rounded_sm()
+                    .bg(theme::panel().opacity(0.85))
+            }));
         self.accepts_tracks(id, strip, cx)
     }
 

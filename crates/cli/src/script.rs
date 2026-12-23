@@ -21,6 +21,9 @@ library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, 
 folder PATH                     fill the library from real music
 key KEY                         tap a key; `dj map` lists them
 hold KEY SECONDS                hold a key down
+press KEY                       press a key, and keep it down
+lift KEY                        let that key up
+swipe RIGHT UP SECONDS [shift]  slide two fingers on the trackpad by so many pixels, then lift them
 hover CONTROL                   point at a control; `dj map` lists them
 click CONTROL                   click a control
 double CONTROL                  double click a control
@@ -89,6 +92,13 @@ shot NAME                       save a screenshot";
                 self.session.key_down(key)?;
                 self.session.wait(seconds.parse()?)?;
                 self.session.key_up(key)
+            }
+            ("press", [key]) => self.session.key_down(key),
+            ("lift", [key]) => self.session.key_up(key),
+            ("swipe", [right, up, seconds, shift @ ..]) if matches!(shift, [] | ["shift"]) => {
+                let distance = (right.parse()?, up.parse()?);
+                self.session
+                    .swipe(distance, seconds.parse()?, !shift.is_empty())
             }
             ("hover", [control]) => self.session.hover(control.parse()?),
             ("click", [control]) => self.session.click(control.parse()?, 1),

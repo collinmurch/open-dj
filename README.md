@@ -25,11 +25,21 @@ top right of the library.
 | Headphones | `d` | `k` |
 | Slow down, speed up while held | `a` `s` | `l` `;` |
 | Back, forward four beats | `z` `x` | `.` `/` |
+| Pull the track, while held | `2` | `9` |
+| Tempo, while held | `3` | `8` |
+| Trim, high, mid, low, level, while held | `4` `r` `f` `v` `t` | `7` `u` `j` `n` `y` |
 
 Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
 place. Stopped anywhere else, the button reads SET CUE and moves the mark. A lit headphone button
 means you hear that deck in your headphones, whatever its level in the room; light both to hear them
 together.
+
+To move a slider, hold its key and slide two fingers up or down the trackpad; add shift for finer
+movement. Tap the key twice to ease the slider back to where it rests. Several held together move
+together. Hold the same EQ band or level on both decks and slide sideways to trade it between them.
+
+To pull a track along like a record, hold its key and slide sideways. Hold space to do the same to
+the crossfader.
 
 `c` `b` `m` move the crossfader to A, the middle and B. The arrow keys move through the library.
 

@@ -1,0 +1,128 @@
+# Holding a control's key and sliding two fingers on the trackpad moves it.
+library house:120 techno:120 u1:120:4 u2:120:4 u3:120:4 u4:120:4 u5:120:4 u6:120:4 u7:120:4 u8:120:4 u9:120:4 v1:120:4 v2:120:4 v3:120:4
+key 1
+key down
+key 0
+key w
+wait 1
+expect main.peak > 0.35
+
+# It starts from where it is, and stays where it is left, though the trackpad coasts.
+press v
+swipe 0 -100 0.5
+shot riding
+lift v
+expect a.low ~ 0.5625 0.001
+expect b.low ~ 0.8125 0.001
+wait 1
+expect a.low ~ 0.5625 0.001
+
+# Sideways does nothing to one control, and shift moves it a quarter as far.
+press v
+swipe 200 0 0.2
+expect a.low ~ 0.5625 0.001
+swipe 0 100 0.2 shift
+expect a.low ~ 0.625 0.001
+
+# Past the end it waits there, so turning back is felt at once.
+swipe 0 -900 0.3
+expect a.low == 0
+wait 1
+expect main.peak < 0.2
+swipe 0 40 0.2
+expect a.low ~ 0.1 0.001
+swipe 0 285 0.2
+lift v
+
+# Held together, sideways trades the bass between the decks, never past flat.
+press n
+swipe 0 -900 0.3
+expect b.low == 0
+press v
+swipe 100 0 0.5
+expect a.low ~ 0.5625 0.001
+expect b.low ~ 0.25 0.001
+# Up and down moves both, and a crooked slide does only what it began as.
+swipe 0 60 0.2
+expect a.low ~ 0.7125 0.001
+expect b.low ~ 0.4 0.001
+swipe -20 -60 0.2
+expect a.low ~ 0.5625 0.001
+expect b.low ~ 0.25 0.001
+swipe 900 0 0.5
+expect a.low == 0
+expect b.low ~ 0.8125 0.001
+swipe -900 0 0.5
+expect a.low ~ 0.8125 0.001
+expect b.low == 0
+lift v
+lift n
+
+# The library scrolls as ever, but not while a control is held.
+hover row.2
+press v
+swipe 0 200 0.2
+expect row.0 == house
+lift v
+swipe 0 200 0.2
+expect row.0 == none
+
+# Two taps ease a control back to rest, which is heard and seen on the way.
+key n
+wait 0.1
+expect b.low == 0
+key n
+wait 0.1
+expect b.low > 0.1
+expect b.low < 0.6
+wait 0.5
+expect b.low ~ 0.8125 0.001
+
+# Two slow taps, or two with a slide between, are not a double tap.
+press r
+swipe 0 -100 0.2
+lift r
+key r
+wait 0.5
+key r
+wait 0.6
+expect a.high ~ 0.5625 0.001
+
+# Fingers take over from where it has got to.
+press t
+swipe 0 -500 0.1
+expect a.fader == 0
+lift t
+key t
+press t
+wait 0.1
+swipe 0 -4 0.1
+expect a.fader > 0.1
+expect a.fader < 0.6
+wait 1
+expect a.fader < 0.6
+lift t
+
+# Different controls held together move together.
+press j
+press y
+swipe 0 -100 0.2
+expect b.mid ~ 0.5625 0.001
+expect b.fader ~ 0.75 0.001
+lift j
+lift y
+key u
+key f
+
+# Nothing plays, but the easing is still drawn to its end.
+key w
+wait 3
+key y
+key y
+wait 0.1
+expect redrawing == true
+wait 1
+expect b.fader == 1
+expect redrawing == false
+resize 1280 800 2
+shot keys

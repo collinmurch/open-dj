@@ -39,6 +39,10 @@ fn rendering_never_touches_the_heap() {
     rig.send(B, [Load(second), ToggleSync, TogglePlay]);
     for command in [
         EqDb(Band::Low, -20.0),
+        EaseEqDb(Band::Low, 0.0),
+        EaseFader(0.5),
+        EaseTrimDb(3.0),
+        EaseTempo(1.05),
         SeekSeconds(2.0),
         Load(third),
         TogglePlay,

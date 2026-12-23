@@ -161,7 +161,36 @@ impl Control {
         Some(Command::Deck(id, command))
     }
 
-    /// Where a double click returns a slider to.
+    /// As `slide`, but gently where the engine knows how.
+    pub fn ease(self, fraction: f32, state: &Snapshot) -> Option<Command> {
+        Some(match self.slide(fraction, state)? {
+            Command::Deck(id, DeckCommand::EqDb(band, db)) => {
+                Command::Deck(id, DeckCommand::EaseEqDb(band, db))
+            }
+            Command::Deck(id, DeckCommand::Fader(level)) => {
+                Command::Deck(id, DeckCommand::EaseFader(level))
+            }
+            Command::Deck(id, DeckCommand::TrimDb(db)) => {
+                Command::Deck(id, DeckCommand::EaseTrimDb(db))
+            }
+            Command::Deck(id, DeckCommand::Tempo(tempo)) => {
+                Command::Deck(id, DeckCommand::EaseTempo(tempo))
+            }
+            Command::Crossfader(position) => Command::EaseCrossfader(position),
+            command => command,
+        })
+    }
+
+    /// Whether one deck can give this to the other: the same part of the sound, on both.
+    pub fn trades_with(self, other: Self) -> bool {
+        use DeckControl::{Eq, Fader};
+        matches!(
+            (self, other),
+            (Self::Deck(a, one @ (Eq(_) | Fader)), Self::Deck(b, two)) if a != b && one == two
+        )
+    }
+
+    /// Where a double click or double tap returns a slider to.
     pub fn resting_fraction(self) -> Option<f32> {
         match self {
             Self::Crossfader | Self::Deck(_, DeckControl::Tempo | DeckControl::Trim) => Some(0.5),
