@@ -1,0 +1,25 @@
+# The waveform shows what the EQ does to each band: cut ones shrink and boosted ones grow.
+library house:120
+resize 1280 800 2
+double row.0
+drag a.overview 0.2
+wait 0.5
+shot flat
+drag a.low 0
+wait 0.5
+shot no_low
+drag a.low 0.8125
+drag a.high 0
+wait 0.5
+shot no_high
+drag a.high 1
+wait 0.5
+shot more_high
+
+# Easing back to rest, the waveform follows to the end.
+key q
+key q
+wait 1
+expect a.high ~ 0.8125 0.001
+expect redrawing == false
+shot flat_again
