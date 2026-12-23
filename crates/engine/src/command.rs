@@ -29,6 +29,17 @@ impl Band {
     pub const ALL: [Self; 3] = [Self::Low, Self::Mid, Self::High];
 }
 
+/// What the cue button would do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CueAction {
+    /// Playing, or at the end: go back to the cue point and stop.
+    Return,
+    /// Stopped at the cue point: play from it until released.
+    Listen,
+    /// Stopped anywhere else: move the cue point here.
+    Set,
+}
+
 #[derive(Clone, Debug)]
 pub enum Command {
     Deck(DeckId, DeckCommand),
@@ -41,8 +52,10 @@ pub enum DeckCommand {
     /// The sender must keep its own `Arc` until the engine has let go, so the engine never frees.
     Load(Arc<Track>),
     TogglePlay,
-    /// Playing: return to the cue point and stop. Stopped: move the cue point here.
+    /// Does what `CueAction` says it would do now.
     Cue,
+    /// Ends `CueAction::Listen`, back at the cue point. Otherwise does nothing.
+    ReleaseCue,
     SeekSeconds(f64),
     /// Takes hold of the track, like a hand on a record. It then moves, audibly, only by `Drag`.
     Grab,

@@ -43,6 +43,8 @@ fn rendering_never_touches_the_heap() {
         Load(third),
         TogglePlay,
         Cue,
+        Cue,
+        ReleaseCue,
     ] {
         rig.send(B, [command]);
         for _ in 0..20 {

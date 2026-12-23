@@ -39,7 +39,7 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, loaded: Option<Analyzed>) -> im
                 });
             }
             if (start..start + span).contains(&deck.cue) {
-                paint_marker(x(deck.cue), px(2.0), theme::accent(id), bounds, window);
+                paint_cue(x(deck.cue), id, bounds, window);
             }
             paint_marker(x(deck.position), px(2.0), white(), bounds, window);
         },
@@ -67,7 +67,7 @@ pub fn overview(
             let x = |seconds: f64| {
                 bounds.origin.x + bounds.size.width * (seconds / deck.duration) as f32
             };
-            paint_marker(x(deck.cue), px(2.0), theme::accent(id), bounds, window);
+            paint_cue(x(deck.cue), id, bounds, window);
             if let Some(pointed) = pointed {
                 let color = white().opacity(0.6);
                 paint_marker(x(pointed), px(1.0), color, bounds, window);
@@ -76,6 +76,19 @@ pub fn overview(
         },
     )
     .size_full()
+}
+
+/// A flag, edged in black to stand out from a waveform of its own colour.
+fn paint_cue(x: Pixels, id: DeckId, bounds: Bounds<Pixels>, window: &mut Window) {
+    const FLAG: Pixels = px(8.0);
+    let mut flag = bounds;
+    flag.size.height = FLAG;
+    let mut edge = bounds;
+    edge.size.height = FLAG + px(1.0);
+    paint_marker(x, px(4.0), theme::background(), bounds, window);
+    paint_marker(x, FLAG + px(2.0), theme::background(), edge, window);
+    paint_marker(x, px(2.0), theme::accent(id), bounds, window);
+    paint_marker(x, FLAG, theme::accent(id), flag, window);
 }
 
 fn paint_marker(

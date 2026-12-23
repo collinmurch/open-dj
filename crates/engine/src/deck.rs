@@ -1,5 +1,5 @@
 use crate::{
-    BeatGrid, DeckCommand, DeckSnapshot, Frame, Track,
+    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, Track,
     dsp::{Eq, Smooth, db_to_gain},
     range,
 };
@@ -33,6 +33,8 @@ pub struct Deck {
     /// Source frames per output frame, most recently.
     step: f64,
     cue: f64,
+    /// Playing only until the cue button is released.
+    pub listening: bool,
     output_rate: f64,
     ghost: Option<Ghost>,
     fade: f64,
@@ -57,6 +59,7 @@ impl Deck {
             motion: Smooth::new(1.0),
             step: 0.0,
             cue: 0.0,
+            listening: false,
             output_rate,
             ghost: None,
             fade: 1.0,
@@ -79,9 +82,11 @@ impl Deck {
                 self.cue = 0.0;
                 self.tempo = 1.0;
                 self.playing = false;
+                self.listening = false;
                 self.held = None;
                 self.motion.set(1.0);
             }
+            DeckCommand::TogglePlay if self.listening => self.listening = false,
             DeckCommand::TogglePlay => {
                 let Some(track) = &self.track else { return };
                 if self.playing {
@@ -92,11 +97,17 @@ impl Deck {
                 self.playing = !self.playing;
                 self.fade = 0.0;
             }
-            DeckCommand::Cue if self.playing => {
-                self.jump(self.cue);
-                self.playing = false;
-            }
-            DeckCommand::Cue => self.cue = self.position,
+            DeckCommand::Cue => match self.cue_action() {
+                CueAction::Return => self.return_to_cue(),
+                CueAction::Listen => {
+                    self.playing = self.track.is_some();
+                    self.listening = self.playing;
+                    self.fade = 0.0;
+                }
+                CueAction::Set => self.cue = self.position,
+            },
+            DeckCommand::ReleaseCue if self.listening => self.return_to_cue(),
+            DeckCommand::ReleaseCue => {}
             DeckCommand::SeekSeconds(seconds) => {
                 if let Some(track) = &self.track {
                     let target = (seconds * track.sample_rate).clamp(0.0, track.len());
@@ -144,6 +155,26 @@ impl Deck {
             DeckCommand::Fader(level) => self.fader = level.clamp(0.0, 1.0),
             DeckCommand::ToggleSync => {}
         }
+    }
+
+    fn cue_action(&self) -> CueAction {
+        let ended = self
+            .track
+            .as_ref()
+            .is_some_and(|track| self.position >= track.len());
+        if self.playing || ended {
+            CueAction::Return
+        } else if (self.position - self.cue).abs() < 1.0 {
+            CueAction::Listen
+        } else {
+            CueAction::Set
+        }
+    }
+
+    fn return_to_cue(&mut self) {
+        self.jump(self.cue);
+        self.playing = false;
+        self.listening = false;
     }
 
     pub fn jump(&mut self, position: f64) {
@@ -283,6 +314,8 @@ impl Deck {
             position: self.position / rate,
             duration: self.track.as_ref().map_or(0.0, |track| track.len() / rate),
             cue: self.cue / rate,
+            cue_action: self.cue_action(),
+            listening: self.listening,
             tempo: self.tempo,
             nudge: self.nudge,
             bpm: self.native_bpm().map(|bpm| bpm * self.tempo),

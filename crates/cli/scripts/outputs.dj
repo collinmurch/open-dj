@@ -11,7 +11,7 @@ expect main.peak > 0.1
 expect headphones.peak == 0
 click output.headphones
 shot menu
-click choice.1
+click choice.2
 wait 1
 expect output.headphones == Headset
 expect headphones.peak > 0.1
@@ -39,7 +39,7 @@ wait 1
 expect output.main == "Mixer 1/2"
 expect output.headphones == Headset
 click output.headphones
-click choice.3
+click choice.4
 wait 1
 expect output.headphones == "Mixer 3/4"
 

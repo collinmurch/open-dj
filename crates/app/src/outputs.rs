@@ -50,25 +50,51 @@ impl Outputs {
             ),
             Bus::Headphones => (available.headphones.as_ref(), "No headphones".into()),
         };
-        let room = available
-            .main
-            .as_ref()
-            .or(default.map(|output| &output.outlet));
-        let offered = self
-            .connected
-            .iter()
-            .filter(|output| bus == Bus::Main || Some(&output.outlet) != room);
+        // With only one place to play, the room has it.
+        let offered = match (bus, self.connected.as_slice()) {
+            (Bus::Headphones, [_]) => &[],
+            (_, connected) => connected,
+        };
         let first = Choice {
             label: unchosen,
             outlet: None,
             is_chosen: chosen.is_none(),
         };
-        let rest = offered.map(|output| Choice {
+        let rest = offered.iter().map(|output| Choice {
             label: output.name.clone().into(),
             outlet: Some(output.outlet.clone()),
             is_chosen: chosen == Some(&output.outlet),
         });
         std::iter::once(first).chain(rest).collect()
+    }
+
+    fn choose(&mut self, bus: Bus, outlet: Option<Outlet>) {
+        match bus {
+            Bus::Main => {
+                self.wanted.main = outlet;
+                if self.wanted.headphones == self.wanted.room(&self.connected) {
+                    self.wanted.headphones = None;
+                }
+            }
+            Bus::Headphones => {
+                if outlet.is_some() {
+                    self.settle_room(outlet.as_ref());
+                }
+                self.wanted.headphones = outlet;
+            }
+        }
+    }
+
+    /// Fixes where the room plays, away from the headphones. The system moves its own output to
+    /// headphones as they connect, so following it would send them the room's sound.
+    fn settle_room(&mut self, headphones: Option<&Outlet>) {
+        let room = self.wanted.room(&self.connected);
+        if room.as_ref() == headphones {
+            let mut others = self.connected.iter().map(|output| &output.outlet);
+            self.wanted.main = others.find(|outlet| Some(*outlet) != headphones).cloned();
+        } else if self.wanted.main.is_none() {
+            self.wanted.main = room;
+        }
     }
 
     /// What a bus plays through now.
@@ -88,10 +114,7 @@ impl DjView {
         outlet: Option<Outlet>,
         cx: &mut Context<Self>,
     ) {
-        match bus {
-            Bus::Main => self.outputs.wanted.main = outlet,
-            Bus::Headphones => self.outputs.wanted.headphones = outlet,
-        }
+        self.outputs.choose(bus, outlet);
         let settings = Settings {
             outputs: self.outputs.wanted.clone(),
         };
@@ -160,7 +183,16 @@ impl DjView {
             &wanted.headphones,
             &route.headphones,
         ) {
-            Some("The headphones were unplugged.")
+            let gone = |outlet: &Outlet| {
+                outputs
+                    .connected
+                    .iter()
+                    .all(|output| output.outlet != *outlet)
+            };
+            Some(match before.headphones.as_ref().is_some_and(gone) {
+                true => "The headphones were unplugged.",
+                false => "The system output moved to the headphones, so they now play the room.",
+            })
         } else {
             None
         };

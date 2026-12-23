@@ -5,7 +5,7 @@ double row.1
 expect a.deck == plain
 expect b.deck == "with intro"
 click output.headphones
-click choice.1
+click choice.2
 click b.monitor
 drag crossfader 0
 click a.play

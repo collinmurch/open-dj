@@ -112,7 +112,8 @@ impl Control {
         };
         let deck = state.deck(id);
         match control {
-            DeckControl::Play => Some(deck.playing),
+            DeckControl::Play => Some(deck.playing && !deck.listening),
+            DeckControl::Cue => Some(deck.listening),
             DeckControl::Sync => Some(deck.synced),
             DeckControl::Monitor => Some(deck.monitor),
             _ => None,

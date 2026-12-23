@@ -87,10 +87,10 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     }
     for control in view.controls() {
         let fraction = control.fraction(state).map(f64::from);
-        let shown = match (control.is_on(state), fraction) {
-            (Some(on), _) => on.into(),
-            (_, Some(fraction)) => fraction.into(),
-            _ => view.label(control).as_deref().into(),
+        let shown = match (view.label(control), control.is_on(state)) {
+            (Some(words), _) => words.as_ref().into(),
+            (None, Some(on)) => on.into(),
+            (None, None) => fraction.into(),
         };
         add(control.to_string(), shown);
     }
