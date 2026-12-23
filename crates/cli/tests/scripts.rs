@@ -1,5 +1,5 @@
 use app::{Control, KEYMAP};
-use cli::{Script, fuzz};
+use cli::{Script, fuzz, run_all};
 use std::{fs, path::Path, path::PathBuf, thread};
 
 fn output(name: &str) -> PathBuf {
@@ -18,17 +18,9 @@ fn scripts() -> Vec<(PathBuf, String)> {
 
 #[test]
 fn every_script_passes_and_looks_as_approved() {
-    thread::scope(|scope| {
-        for (path, source) in scripts() {
-            scope.spawn(move || {
-                let name = path.file_stem().unwrap().to_string_lossy();
-                let golden = path.with_extension("golden");
-                Script::new(output(&name), Some((golden, false)))
-                    .and_then(|mut script| script.run(&path.to_string_lossy(), &source))
-                    .unwrap_or_else(|error| panic!("{error:?}"));
-            });
-        }
-    });
+    let paths = scripts().into_iter().map(|(path, _)| path);
+    run_all(&paths.collect::<Vec<_>>(), &output(""), Some(false))
+        .unwrap_or_else(|error| panic!("{error:?}"));
 }
 
 #[test]
@@ -68,13 +60,13 @@ fn a_wrong_expectation_fails_and_leaves_evidence() {
     let output = output("wrong");
     let evidence = output.join("failure.png");
     let mut script = Script::new(output, None).unwrap();
-    let error = script.run("wrong", "key w\nexpect a.playing == true");
+    let error = script.run("wrong", "key w\nexpect a.play == true");
     let message = format!("{:#}", error.unwrap_err());
     assert!(message.contains("wrong:2"), "{message}");
-    assert!(message.contains("a.playing is false"), "{message}");
+    assert!(message.contains("a.play is false"), "{message}");
     assert!(evidence.exists());
     for mistake in [
-        "expect a.plying == true",
+        "expect a.plya == true",
         "key y",
         "click a.lod",
         "drag a.play 1",

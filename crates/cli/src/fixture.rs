@@ -55,16 +55,19 @@ impl<'a> Fixture<'a> {
             noise ^= noise >> 17;
             noise ^= noise << 5;
             let hiss = f64::from(noise) / f64::from(u32::MAX) * 2.0 - 1.0;
-            let since = |start: f64| (time >= start).then(|| (time - start) % beat);
+            let since = |start: f64| {
+                let beats = (time - start) / beat;
+                (beats >= 0.0).then(|| (beats - beats.floor()) * beat)
+            };
             let kick = since(first).map_or(0.0, |t| {
-                (-t * 18.0).exp() * (TAU * (48.0 * t + 1.2 * (1.0 - (-t * 40.0).exp()))).sin()
+                fade(t * 18.0) * (TAU * (48.0 * t + 1.2 * (1.0 - fade(t * 40.0)))).sin()
             });
             let sixteenth = (time / self.seconds * 16.0) as u32;
             let resting = arranged && matches!(sixteenth, 0 | 8 | 9 | 15);
             let kick = if resting { 0.0 } else { kick };
-            let hat = since(first + beat / 2.0).map_or(0.0, |t| (-t * 60.0).exp() * hiss);
+            let hat = since(first + beat / 2.0).map_or(0.0, |t| fade(t * 60.0) * hiss);
             let bass = since(first + beat / 4.0).map_or(0.0, |t| {
-                (-t * 5.0).exp() * (1.0 - (-t * 200.0).exp()) * (TAU * note * time).sin()
+                fade(t * 5.0) * (1.0 - fade(t * 200.0)) * (TAU * note * time).sin()
             });
             for pan in [0.8, 1.2] {
                 let sample = 0.6 * kick + 0.16 * hat * pan + 0.16 * bass;
@@ -74,4 +77,9 @@ impl<'a> Fixture<'a> {
         writer.finalize()?;
         Ok(())
     }
+}
+
+/// Falls from 1 towards silence. Once inaudible it is exactly zero, which is far quicker to find.
+fn fade(age: f64) -> f64 {
+    if age < 16.0 { (-age).exp() } else { 0.0 }
 }

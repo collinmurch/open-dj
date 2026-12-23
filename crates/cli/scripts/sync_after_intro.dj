@@ -2,8 +2,8 @@
 library plain:124 with_intro:130:240
 double row.0
 double row.1
-expect a.track == plain
-expect b.track == "with intro"
+expect a.deck == plain
+expect b.deck == "with intro"
 click output.headphones
 click choice.1
 click b.monitor

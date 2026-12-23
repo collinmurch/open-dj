@@ -2,8 +2,8 @@
 library house:124 techno:131
 double row.0
 double row.1
-expect a.track == house
-expect b.track == techno
+expect a.deck == house
+expect b.deck == techno
 
 # Listen to A in the room and B in the headphones, to compare what is really heard.
 click output.headphones
@@ -20,7 +20,7 @@ expect phase_error != 0
 
 click b.sync
 wait 3
-expect b.synced == true
+expect b.sync == true
 expect a.bpm ~ 124 0.02
 expect b.bpm ~ 124 0.02
 expect phase_error ~ 0 0.0001
@@ -39,6 +39,6 @@ expect heard.offset_ms ~ 0 1
 click b.sync
 drag a.tempo 0.5
 wait 3
-expect b.synced == false
+expect b.sync == false
 expect a.bpm ~ 124 0.02
 expect b.bpm ~ 130.2 0.05

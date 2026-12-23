@@ -1,12 +1,12 @@
 # Every control works with the mouse.
 library house:124 techno:131
 click row.1
-expect library.selected == techno
+expect selected == techno
 click b.load
 click row.0
 click a.load
-expect a.track == house
-expect b.track == techno
+expect a.deck == house
+expect b.deck == techno
 
 click a.play
 click b.play
@@ -15,20 +15,20 @@ click output.headphones
 click choice.1
 click a.monitor
 wait 1
-expect a.playing == true
-expect b.synced == true
-expect a.monitored == true
+expect a.play == true
+expect b.sync == true
+expect a.monitor == true
 expect headphones.peak > 0.1
 click b.monitor
-expect b.monitored == true
+expect b.monitor == true
 
 drag a.tempo 0.75
 expect a.speed ~ 1.05 0.001
 wait 1
 expect phase_error ~ 0 0.0001
 click a.sync
-expect a.synced == true
-expect b.synced == false
+expect a.sync == true
+expect b.sync == false
 drag b.tempo 0.25
 expect b.speed ~ 0.95 0.001
 
@@ -39,7 +39,7 @@ expect b.position ~ 30 0.5
 click b.cue
 click a.cue
 wait 0.2
-expect a.playing == false
+expect a.play == false
 
 drag a.trim 0.7
 drag a.low 0

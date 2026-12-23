@@ -11,7 +11,7 @@ a keyboard.
 You need [Rust](https://rustup.rs) and macOS.
 
 ```bash
-make run MUSIC=~/Music
+make release MUSIC=~/Music
 ```
 
 The small letter on each button is its key. Drag a track from the library onto a deck, or select it

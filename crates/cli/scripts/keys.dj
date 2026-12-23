@@ -4,7 +4,7 @@ key 1
 key down
 key 0
 key up
-expect library.selected == house
+expect selected == house
 
 # Deck B starts two screen frames late: 33 ms, or 0.067 of a beat.
 key w
@@ -30,14 +30,14 @@ key .
 expect b.position < 6
 
 key e
-expect a.synced == true
+expect a.sync == true
 key e
-expect a.synced == false
+expect a.sync == false
 key d
-expect a.monitored == true
+expect a.monitor == true
 
 key q
 key p
 wait 0.2
-expect a.playing == false
-expect b.playing == false
+expect a.play == false
+expect b.play == false

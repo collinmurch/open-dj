@@ -1,7 +1,11 @@
 use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
 use image::RgbaImage;
-use std::path::PathBuf;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    thread,
+};
 
 /// Runs scripts one line at a time. `dj help` describes the language.
 pub struct Script {
@@ -147,6 +151,40 @@ shot NAME                       save a screenshot";
         }
         Ok(())
     }
+}
+
+/// Runs script files side by side, each in its own folder of `output`. `bless` says whether their
+/// screenshots replace the approved ones or must match them; without it they are only saved.
+pub fn run_all(
+    scripts: &[impl AsRef<Path> + Sync],
+    output: &Path,
+    bless: Option<bool>,
+) -> anyhow::Result<()> {
+    let run = |path: &Path| {
+        let name = path.file_stem().unwrap_or_default();
+        let source =
+            fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let golden = bless.map(|bless| (path.with_extension("golden"), bless));
+        Script::new(output.join(name), golden)?.run(&path.to_string_lossy(), &source)?;
+        println!("ok {}", name.display());
+        anyhow::Ok(())
+    };
+    let failures = thread::scope(|scope| {
+        let running = scripts
+            .iter()
+            .map(|path| scope.spawn(move || run(path.as_ref())))
+            .collect::<Vec<_>>();
+        running
+            .into_iter()
+            .filter_map(|script| match script.join() {
+                Ok(result) => result.err(),
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
+            .map(|error| format!("{error:?}"))
+            .collect::<Vec<_>>()
+    });
+    ensure!(failures.is_empty(), "{}", failures.join("\n\n"));
+    Ok(())
 }
 
 /// `None` when the images match, allowing for rounding between machines.

@@ -4,18 +4,18 @@ grab row.1
 move 6 0.1
 hover b.deck
 shot carrying
-expect b.track == none
+expect b.deck == "Drag a track here"
 release
 wait 0.2
-expect b.track == techno
-expect library.selected == techno
+expect b.deck == techno
+expect selected == techno
 
 grab row.0
 move 6 0.1
 hover a.waveform
 release
 wait 0.2
-expect a.track == house
+expect a.deck == house
 
 # Dropping on a loaded deck replaces its track.
 grab row.2
@@ -23,13 +23,13 @@ move 6 0.1
 hover a.deck
 release
 wait 0.2
-expect a.track == trance
+expect a.deck == trance
 grab row.0
 move 6 0.1
 hover a.deck
 release
 wait 0.2
-expect a.track == house
+expect a.deck == house
 
 # Dropped anywhere else, nothing happens.
 grab row.2
@@ -37,20 +37,20 @@ move 6 0.1
 hover crossfader
 release
 wait 0.2
-expect a.track == house
-expect b.track == techno
+expect a.deck == house
+expect b.deck == techno
 expect crossfader == 0.5
 
 # A double click finds a deck that is free, and never takes one that is playing.
 click b.play
 double row.2
 wait 0.2
-expect a.track == trance
-expect b.track == techno
-expect b.playing == true
+expect a.deck == trance
+expect b.deck == techno
+expect b.play == true
 click a.play
 double row.0
 wait 0.2
-expect a.track == trance
-expect b.track == techno
-expect status == "Both decks are playing"
+expect a.deck == trance
+expect b.deck == techno
+expect message == "Both decks are playing"

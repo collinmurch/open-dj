@@ -53,10 +53,9 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     for line in ["click row.0", "click a.load", "click row.1", "click b.load"] {
         script.line(line)?;
     }
-    let session = script.session_mut();
     // A maximised window on a high-density screen.
-    session.resize(1728.0, 1080.0, 2.0)?;
-    time(session, "draw a frame, nothing moving")?;
+    script.line("resize 1728 1080 2")?;
+    time(script.session_mut(), "draw a frame, nothing moving")?;
     for line in ["click a.play", "click b.play", "click b.sync"] {
         script.line(line)?;
     }

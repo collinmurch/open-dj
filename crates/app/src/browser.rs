@@ -68,13 +68,9 @@ impl DjView {
     }
 
     fn browser_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let count = self.entries.len();
-        let (message, color) = match (&self.status, self.unread) {
-            (Some(status), _) => (status.clone(), theme::warning()),
-            (None, 0) if count == 0 => ("".into(), theme::muted()),
-            (None, 0) if count == 1 => ("1 track".into(), theme::muted()),
-            (None, 0) => (format!("{count} tracks").into(), theme::muted()),
-            (None, unread) => (format!("Reading {unread} more…").into(), theme::muted()),
+        let color = match self.status {
+            Some(_) => theme::warning(),
+            None => theme::muted(),
         };
         let open = self
             .toolbar_button(Control::OpenFolder, "folder", "Open folder".into(), cx)
@@ -91,7 +87,7 @@ impl DjView {
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(color)
-                    .child(message),
+                    .child(self.message()),
             )
             .child(self.output_menu(Bus::Main, "speaker", cx))
             .child(self.output_menu(Bus::Headphones, "headphones", cx))

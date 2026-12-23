@@ -48,7 +48,6 @@ impl DjView {
             at(DeckControl::Monitor),
             Face::Icon("headphones"),
             accent,
-            deck.monitor,
             cx,
         );
         div()

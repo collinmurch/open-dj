@@ -49,9 +49,9 @@ impl DjView {
         control: Control,
         face: Face,
         accent: Hsla,
-        lit: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let lit = control.is_on(&self.snapshot).unwrap_or_default();
         let (background, ink) = match lit {
             true => (accent, theme::background()),
             false => (theme::raised(), theme::text()),

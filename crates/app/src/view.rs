@@ -85,41 +85,51 @@ pub struct DjView {
     _deactivation: Subscription,
 }
 
-/// What `dj` and tests can see.
+/// What is on screen, for drawing it and for `dj`.
 impl DjView {
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
     }
 
-    pub fn entries(&self) -> &[Entry] {
-        &self.entries
+    /// Every control on screen.
+    pub fn controls(&self) -> Vec<Control> {
+        self.bounds.borrow().keys().copied().collect()
     }
 
-    pub fn selected(&self) -> usize {
-        self.selected
+    /// The words on a control whose words change.
+    pub fn label(&self, control: Control) -> Option<SharedString> {
+        match control {
+            Control::Deck(id, DeckControl::Panel) => Some(match self.snapshot.deck(id).track {
+                _ if self.is_loading_deck(id) => "Loading…".into(),
+                Some(track) => self.title_of(track),
+                None => "Drag a track here".into(),
+            }),
+            Control::Output(bus) => Some(self.outputs.current(bus)),
+            Control::Choice(index) => {
+                let choice = self.outputs.choices(self.menu?).into_iter().nth(index);
+                choice.map(|choice| choice.label)
+            }
+            Control::Row(index) => {
+                let entry = self.entries.get(index);
+                entry.map(|entry| entry.title.clone().into())
+            }
+            _ => None,
+        }
     }
 
-    /// What a bus plays through.
-    pub fn output_name(&self, bus: Bus) -> SharedString {
-        self.outputs.current(bus)
+    pub fn selected(&self) -> Option<&Entry> {
+        self.entries.get(self.selected)
     }
 
-    pub fn status(&self) -> Option<&str> {
-        self.status.as_deref()
-    }
-
-    /// Whose list of outputs is open.
-    pub fn menu(&self) -> Option<Bus> {
-        self.menu
-    }
-
-    /// How many tracks are still to be read.
-    pub fn unread(&self) -> usize {
-        self.unread
-    }
-
-    pub fn is_loading(&self) -> bool {
-        self.loading.iter().any(Option::is_some)
+    /// The line above the library: a problem, or else how many tracks there are.
+    pub fn message(&self) -> SharedString {
+        match (&self.status, self.unread, self.entries.len()) {
+            (Some(status), _, _) => status.clone(),
+            (None, 0, 0) => "".into(),
+            (None, 0, 1) => "1 track".into(),
+            (None, 0, count) => format!("{count} tracks").into(),
+            (None, unread, _) => format!("Reading {unread} more…").into(),
+        }
     }
 
     /// Where a control was last drawn.
@@ -305,7 +315,7 @@ impl DjView {
     }
 
     fn load_selected(&mut self, id: DeckId, cx: &mut Context<Self>) {
-        if let Some(entry) = self.entries.get(self.selected).cloned() {
+        if let Some(entry) = self.selected().cloned() {
             self.load(id, entry, cx);
         }
     }

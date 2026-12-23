@@ -32,7 +32,7 @@ const ALLOWED: [(&str, &[&str]); 6] = [
             "engine",
             "gpui",
             "gpui_platform",
-            "gpui_renderer_wgpu",
+            "gpui_platform_apple",
             "host",
             "hound",
             "image",
@@ -76,6 +76,23 @@ fn crates_depend_only_on_what_the_design_allows() {
                     "{name} may not depend on {dependency}"
                 );
             }
+        }
+    }
+}
+
+/// `make check` would never run them.
+#[test]
+fn tests_live_in_tests_folders() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut paths = ALLOWED
+        .map(|(name, _)| crates.join(name).join("src"))
+        .to_vec();
+    while let Some(path) = paths.pop() {
+        if path.is_dir() {
+            paths.extend(fs::read_dir(path).unwrap().map(|file| file.unwrap().path()));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let source = fs::read_to_string(&path).unwrap();
+            assert!(!source.contains("#[test]"), "{} has tests", path.display());
         }
     }
 }
