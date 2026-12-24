@@ -1,16 +1,25 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
 use crate::Edge;
-use engine::{Band, DeckCommand, DeckId, Pace, Snapshot, Step, range};
+use anyhow::Context as _;
+use engine::{Band, Command, DeckCommand, DeckId, Pace, Snapshot, Step, range};
 use std::{fmt, ops::RangeInclusive, str::FromStr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Control {
     Deck(DeckId, DeckControl),
     Crossfader,
+    /// How much of what the room hears is in the headphones.
+    HeadphoneMix,
+    /// In the list of headphones, while there are any.
+    HeadphoneVolume,
     OpenFolder,
     /// Puts away the mix being performed.
     StopMix,
+    /// Goes back to where the mix is, after looking elsewhere in its text.
+    Follow,
+    /// Beside the library, or the text of a mix.
+    Scrollbar,
     /// The boundary between two panels.
     Edge(Edge),
     /// Opens the list of places a bus can play.
@@ -51,12 +60,15 @@ pub enum DeckControl {
     Echo,
     Fader,
     Loop,
+    /// Makes the loop half as long, or the next one if there is none.
+    LoopHalve,
+    LoopDouble,
     /// Higher or lower, at the same speed.
     Key,
 }
 
 impl DeckControl {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::Panel,
         Self::Waveform,
         Self::Load,
@@ -74,6 +86,8 @@ impl DeckControl {
         Self::Echo,
         Self::Fader,
         Self::Loop,
+        Self::LoopHalve,
+        Self::LoopDouble,
         Self::Key,
     ];
 
@@ -96,6 +110,8 @@ impl DeckControl {
             Self::Echo => "echo",
             Self::Fader => "fader",
             Self::Loop => "loop",
+            Self::LoopHalve => "loop_halve",
+            Self::LoopDouble => "loop_double",
             Self::Key => "key",
         }
     }
@@ -111,6 +127,10 @@ fn from_fraction(fraction: f32, range: &RangeInclusive<f64>) -> f64 {
     range.start() + f64::from(fraction) * (range.end() - range.start())
 }
 
+fn percent(value: f32) -> String {
+    format!("{:.0}%", value * 100.0)
+}
+
 fn widen(range: RangeInclusive<f32>) -> RangeInclusive<f64> {
     f64::from(*range.start())..=f64::from(*range.end())
 }
@@ -122,12 +142,57 @@ impl Control {
             .flat_map(|id| DeckControl::ALL.map(|control| Self::Deck(id, control)))
             .chain([
                 Self::Crossfader,
+                Self::HeadphoneMix,
+                Self::HeadphoneVolume,
                 Self::OpenFolder,
                 Self::StopMix,
+                Self::Follow,
+                Self::Scrollbar,
                 Self::Output(Bus::Main),
                 Self::Output(Bus::Headphones),
             ])
             .chain(Edge::ALL.map(Self::Edge))
+    }
+
+    /// What it is, for whoever points at it or has it read out.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Crossfader => "Crossfader",
+            Self::HeadphoneMix => "Phones: up for what the room hears",
+            Self::HeadphoneVolume => "Volume",
+            Self::OpenFolder => "Open Folder",
+            Self::StopMix => "Close Mix",
+            Self::Follow => "Back to Now",
+            Self::Scrollbar => "Scroll",
+            Self::Edge(_) => "Drag to resize; double click to put back",
+            Self::Output(Bus::Main) => "Speakers",
+            Self::Output(Bus::Headphones) => "Headphones",
+            Self::Choice(_) => "Output",
+            Self::Row(_) => "Track",
+            Self::Line(_) => "Line",
+            Self::Deck(_, control) => match control {
+                DeckControl::Panel => "Deck",
+                DeckControl::Waveform => "Waveform",
+                DeckControl::Load => "Load",
+                DeckControl::Play => "Play or pause",
+                DeckControl::Cue => "Cue",
+                DeckControl::Sync => "Sync to the other deck",
+                DeckControl::Monitor => "Hear in the headphones",
+                DeckControl::Overview => "Place in the track",
+                DeckControl::Tempo => "Tempo",
+                DeckControl::Trim => "Trim",
+                DeckControl::Eq(Band::Low) => "Low",
+                DeckControl::Eq(Band::Mid) => "Mid",
+                DeckControl::Eq(Band::High) => "High",
+                DeckControl::Filter => "Filter",
+                DeckControl::Echo => "Echo",
+                DeckControl::Fader => "Fader",
+                DeckControl::Loop => "Loop",
+                DeckControl::LoopHalve => "Halve the loop",
+                DeckControl::LoopDouble => "Double the loop",
+                DeckControl::Key => "Key",
+            },
+        }
     }
 
     /// Whether a button that switches something is lit. `None` for every other control.
@@ -150,6 +215,8 @@ impl Control {
     fn range(self) -> Option<RangeInclusive<f64>> {
         let control = match self {
             Self::Crossfader => return Some(widen(range::CROSSFADER)),
+            Self::HeadphoneMix => return Some(widen(range::HEADPHONE_MIX)),
+            Self::HeadphoneVolume => return Some(widen(range::HEADPHONE_VOLUME)),
             Self::Deck(_, control) => control,
             _ => return None,
         };
@@ -167,8 +234,12 @@ impl Control {
 
     /// Where a slider sits, from 0 (left or bottom) to 1. `None` for controls that are pressed.
     pub fn fraction(self, state: &Snapshot) -> Option<f32> {
-        let Self::Deck(id, control) = self else {
-            return (self == Self::Crossfader).then_some(state.crossfader);
+        let (id, control) = match self {
+            Self::Crossfader => return Some(state.crossfader),
+            Self::HeadphoneMix => return Some(state.headphone_mix),
+            Self::HeadphoneVolume => return Some(state.headphone_volume),
+            Self::Deck(id, control) => (id, control),
+            _ => return None,
         };
         let deck = state.deck(id);
         let value = match control {
@@ -187,11 +258,24 @@ impl Control {
         Some(to_fraction(value, &self.range()?))
     }
 
-    /// Moves a slider to `fraction`. The key only goes in steps, at once.
-    pub fn slide(self, fraction: f32, pace: Pace) -> Option<Step> {
+    /// Moves a slider to `fraction`.
+    pub fn slide(self, fraction: f32, pace: Pace) -> Option<Command> {
+        let value = fraction.clamp(0.0, 1.0);
+        match self {
+            Self::HeadphoneMix => Some(Command::HeadphoneMix(value, pace)),
+            Self::HeadphoneVolume => Some(Command::HeadphoneVolume(value, pace)),
+            _ => self.step(value, pace)?.command(),
+        }
+    }
+
+    /// The same as part of a mix, which has no say in the headphones. The key only goes in steps, at
+    /// once.
+    pub fn step(self, fraction: f32, pace: Pace) -> Option<Step> {
         let value = from_fraction(fraction.clamp(0.0, 1.0), &self.range()?);
-        let Self::Deck(id, control) = self else {
-            return Some(Step::Crossfader(value as f32, pace));
+        let (id, control) = match self {
+            Self::Crossfader => return Some(Step::Crossfader(value as f32, pace)),
+            Self::Deck(id, control) => (id, control),
+            _ => return None,
         };
         let command = match control {
             DeckControl::Tempo => DeckCommand::Tempo(value, pace),
@@ -206,31 +290,50 @@ impl Control {
         Some(Step::Deck(id, command))
     }
 
-    /// The fraction at which a slider shows `text`, in its own unit, or that a word for it means.
-    pub fn fraction_showing(self, text: &str) -> Option<f32> {
-        use DeckControl::{Echo, Eq, Fader, Filter, Key, Tempo, Trim};
-        match (self, text) {
-            (Self::Deck(_, Eq(_)), "flat")
-            | (Self::Deck(_, Filter) | Self::Crossfader, "center")
-            | (Self::Deck(_, Fader), "full") => return self.resting_fraction(),
-            (Self::Deck(_, Eq(_) | Fader | Echo), "off") | (Self::Crossfader, "a") => {
-                return Some(0.0);
-            }
-            (Self::Crossfader, "b") => return Some(1.0),
-            _ => {}
+    /// Places on a slider that have a name.
+    fn named_fractions(self) -> &'static [(&'static str, f32)] {
+        use DeckControl::{Echo, Eq, Fader, Filter};
+        const FLAT: f32 = -*range::EQ_DB.start() / (*range::EQ_DB.end() - *range::EQ_DB.start());
+        match self {
+            Self::Crossfader => &[("a", 0.0), ("center", 0.5), ("b", 1.0)],
+            Self::Deck(_, Eq(_)) => &[("off", 0.0), ("flat", FLAT)],
+            Self::Deck(_, Filter) => &[("center", 0.5)],
+            Self::Deck(_, Echo) => &[("off", 0.0)],
+            Self::Deck(_, Fader) => &[("off", 0.0), ("full", 1.0)],
+            _ => &[],
         }
-        let is_unit = |character: char| character == '%' || character.is_alphabetic();
+    }
+
+    /// The fraction at which a slider shows `text`, in its own unit, or its name if it has one.
+    pub fn fraction_showing(self, text: &str) -> anyhow::Result<f32> {
+        use DeckControl::{Echo, Eq, Fader, Filter, Key, Trim};
+        let names = self.named_fractions();
+        if let Some((_, fraction)) = names.iter().find(|(name, _)| *name == text) {
+            return Ok(*fraction);
+        }
+        let is_unit = |character: char| !character.is_ascii_digit() && !"+-.".contains(character);
         let (amount, unit) = text.split_at(text.find(is_unit).unwrap_or(text.len()));
-        let amount = amount.parse::<f64>().ok()?;
-        let value = match (self, unit) {
-            (Self::Deck(_, Key), "") if amount.fract() == 0.0 => amount,
-            (Self::Deck(_, Trim | Eq(_)), "db") => amount,
-            (Self::Deck(_, Tempo), "%") => 1.0 + amount / 100.0,
-            (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
-            _ => return None,
-        };
-        let range = self.range()?;
-        range.contains(&value).then(|| to_fraction(value, &range))
+        let value = amount.parse::<f64>().ok().and_then(|amount| {
+            Some(match (self, unit) {
+                (Self::Deck(_, Key), " semitone") if amount.abs() == 1.0 => amount,
+                (Self::Deck(_, Key), " semitones") if amount.fract() == 0.0 => amount,
+                (Self::Deck(_, Trim | Eq(_)), "db") => amount,
+                (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
+                _ => return None,
+            })
+        });
+        let range = self.range().context("it does not slide")?;
+        let value = value.filter(|value| range.contains(value));
+        let value = value.with_context(|| format!("it cannot go to {text}"))?;
+        let fraction = to_fraction(value, &range);
+        // There is one way to say everything.
+        let named = names
+            .iter()
+            .find(|(_, named)| (named - fraction).abs() < 1e-6);
+        if let Some((name, _)) = named {
+            anyhow::bail!("{text} is called {name}");
+        }
+        Ok(fraction)
     }
 
     /// Whether one deck can give this to the other: the same part of the sound, on both.
@@ -250,19 +353,24 @@ impl Control {
                 _,
                 DeckControl::Tempo | DeckControl::Trim | DeckControl::Filter | DeckControl::Key,
             ) => Some(0.5),
-            Self::Deck(_, DeckControl::Echo) => Some(0.0),
+            Self::HeadphoneMix | Self::Deck(_, DeckControl::Echo) => Some(0.0),
             Self::Deck(_, DeckControl::Eq(_)) => Some(to_fraction(0.0, &widen(range::EQ_DB))),
-            Self::Deck(_, DeckControl::Fader) => Some(1.0),
+            Self::HeadphoneVolume | Self::Deck(_, DeckControl::Fader) => Some(1.0),
             _ => None,
         }
     }
 
     /// What a slider is set to, short enough to sit under it.
     pub fn value(self, state: &Snapshot) -> Option<String> {
-        let Self::Deck(id, control) = self else {
-            let toward_b = state.crossfader * 100.0;
-            return (self == Self::Crossfader)
-                .then(|| format!("A {:.0} · {toward_b:.0} B", 100.0 - toward_b));
+        let (id, control) = match self {
+            Self::Crossfader => {
+                let toward_b = state.crossfader * 100.0;
+                return Some(format!("A {:.0} · {toward_b:.0} B", 100.0 - toward_b));
+            }
+            Self::HeadphoneMix => return Some(percent(state.headphone_mix)),
+            Self::HeadphoneVolume => return Some(percent(state.headphone_volume)),
+            Self::Deck(id, control) => (id, control),
+            _ => return None,
         };
         let deck = state.deck(id);
         Some(match control {
@@ -270,8 +378,8 @@ impl Control {
             DeckControl::Trim => format!("{:+.1}", deck.trim_db),
             DeckControl::Eq(band) => format!("{:+.1}", deck.eq_db[band as usize]),
             DeckControl::Filter => format!("{:+.0}%", deck.filter * 100.0),
-            DeckControl::Echo => format!("{:.0}%", deck.echo * 100.0),
-            DeckControl::Fader => format!("{:.0}%", deck.fader * 100.0),
+            DeckControl::Echo => percent(deck.echo),
+            DeckControl::Fader => percent(deck.fader),
             DeckControl::Key => format!("{:+.0}", deck.key),
             _ => return None,
         })
@@ -280,7 +388,7 @@ impl Control {
     pub fn is_horizontal(self) -> bool {
         matches!(
             self,
-            Self::Crossfader | Self::Deck(_, DeckControl::Overview)
+            Self::Crossfader | Self::HeadphoneVolume | Self::Deck(_, DeckControl::Overview)
         )
     }
 }
@@ -291,8 +399,12 @@ impl fmt::Display for Control {
             Self::Deck(DeckId::A, control) => write!(formatter, "a.{}", control.name()),
             Self::Deck(DeckId::B, control) => write!(formatter, "b.{}", control.name()),
             Self::Crossfader => formatter.write_str("crossfader"),
+            Self::HeadphoneMix => formatter.write_str("headphones.mix"),
+            Self::HeadphoneVolume => formatter.write_str("headphones.volume"),
             Self::OpenFolder => formatter.write_str("open_folder"),
             Self::StopMix => formatter.write_str("stop_mix"),
+            Self::Follow => formatter.write_str("follow"),
+            Self::Scrollbar => formatter.write_str("scrollbar"),
             Self::Edge(edge) => formatter.write_str(edge.name()),
             Self::Output(Bus::Main) => formatter.write_str("output.main"),
             Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),

@@ -5,6 +5,8 @@ use crate::{CueAction, DeckId, TrackId, sync::octave};
 pub struct Snapshot {
     pub decks: [DeckSnapshot; 2],
     pub crossfader: f32,
+    pub headphone_mix: f32,
+    pub headphone_volume: f32,
     /// A control is still on its way to where it was eased.
     pub easing: bool,
     /// How long a beat lasts, on the deck that sets the tempo.

@@ -8,9 +8,10 @@ use anyhow::{Context as _, bail, ensure};
 use app::{Assets, Control, DjView, KEYMAP, Line, Parts};
 use engine::{Frame, Output};
 use gpui::{
-    AppContext as _, Bounds, HeadlessAppContext, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
-    ScrollDelta, ScrollEvent, ScrollSource, Size, TouchPhase, WindowHandle, point, px, size,
+    AppContext as _, Bounds, ExternalPaths, FileDropEvent, HeadlessAppContext, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, Size, TouchPhase,
+    WindowHandle, point, px, size,
 };
 use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
@@ -102,9 +103,16 @@ impl Session {
                 .collect::<Vec<_>>();
             writers
                 .into_iter()
-                .try_for_each(|writer| writer.join().expect("a writer panicked"))
+                .try_for_each(|writer| writer.join().expect("a writer panicked").map(drop))
         })?;
         self.open_folder(&folder)
+    }
+
+    /// Makes a synthetic track that is not in the library.
+    pub fn make_track(&self, fixture: &Fixture<'_>) -> anyhow::Result<PathBuf> {
+        let folder = self.output.join("elsewhere");
+        fs::create_dir_all(&folder)?;
+        fixture.write(&folder)
     }
 
     pub fn open_folder(&mut self, folder: &Path) -> anyhow::Result<()> {
@@ -215,6 +223,21 @@ impl Session {
     pub fn release(&mut self) -> anyhow::Result<()> {
         ensure!(self.pressed, "nothing is held");
         self.lift(1)
+    }
+
+    /// Drags a file in from another app, and lets go of it over a control.
+    pub fn drop_file(&mut self, path: PathBuf, control: Control) -> anyhow::Result<()> {
+        let position = self.bounds(control)?.center();
+        self.pointer = position;
+        let paths = ExternalPaths([path].into_iter().collect());
+        for event in [
+            FileDropEvent::Entered { position, paths },
+            FileDropEvent::Pending { position },
+            FileDropEvent::Submit { position },
+        ] {
+            self.input(PlatformInput::FileDrop(event))?;
+        }
+        Ok(())
     }
 
     /// Moves the pointer, steadily, while time passes.
@@ -341,7 +364,7 @@ impl Session {
             .with_context(|| format!("{control} is not on screen"))?;
         let window = Bounds::new(Point::default(), self.size);
         ensure!(
-            bounds.is_contained_within(&window),
+            bounds.union(&window) == window,
             "{control} runs off the screen: {bounds:?}"
         );
         Ok(bounds)

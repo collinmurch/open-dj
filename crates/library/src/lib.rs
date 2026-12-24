@@ -5,7 +5,7 @@ use anyhow::{Context as _, bail};
 use engine::{BeatGrid, Track, TrackId};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use std::{
-    fs,
+    fs::{self, Metadata},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
@@ -66,6 +66,23 @@ impl Library {
     /// Makes the library hold exactly `files`. Unchanged ones keep their analysis. One that has
     /// changed is another track.
     pub fn replace(&mut self, files: &[File]) -> anyhow::Result<()> {
+        self.take_in(
+            files,
+            "DELETE FROM track WHERE (path, modified) NOT IN (SELECT path, modified FROM seen)",
+        )
+    }
+
+    /// Makes the library hold `files` too.
+    pub fn add(&mut self, files: &[File]) -> anyhow::Result<()> {
+        self.take_in(
+            files,
+            "DELETE FROM track WHERE path IN (SELECT path FROM seen)
+             AND (path, modified) NOT IN (SELECT path, modified FROM seen)",
+        )
+    }
+
+    /// Adds `files`, which are `seen` by the statement that first removes what they leave no place for.
+    fn take_in(&mut self, files: &[File], remove: &str) -> anyhow::Result<()> {
         let transaction = self.0.transaction()?;
         transaction.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS seen (id INTEGER, path TEXT, title TEXT, modified INTEGER);
@@ -80,9 +97,10 @@ impl Library {
                 params![file.id(), path, title, modified],
             )?;
         }
-        transaction.execute_batch(
-            "DELETE FROM track WHERE (path, modified) NOT IN (SELECT path, modified FROM seen);
-             INSERT OR IGNORE INTO track (id, path, title, modified) SELECT * FROM seen",
+        transaction.execute(remove, [])?;
+        transaction.execute(
+            "INSERT OR IGNORE INTO track (id, path, title, modified) SELECT * FROM seen",
+            [],
         )?;
         transaction.commit()?;
         Ok(())
@@ -173,6 +191,10 @@ pub struct File {
 }
 
 impl File {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Of the track in the file as it is now, and of no other ever, as an engine or a mix may still
     /// have one that has gone from the library.
     fn id(&self) -> i64 {
@@ -182,30 +204,31 @@ impl File {
     }
 }
 
-/// Every music file in `folder` and the folders within it. Slow for large collections.
-pub fn find(folder: &Path) -> anyhow::Result<Vec<File>> {
+/// The music file at `path`, or every one in that folder and the folders within it. Slow for large
+/// collections.
+pub fn find(path: &Path) -> anyhow::Result<Vec<File>> {
     let mut files = Vec::new();
-    collect(folder, &mut files)?;
+    let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    collect(path, &metadata, &mut files)?;
     Ok(files)
 }
 
-fn collect(folder: &Path, files: &mut Vec<File>) -> anyhow::Result<()> {
-    for entry in fs::read_dir(folder).with_context(|| format!("reading {}", folder.display()))? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            collect(&path, files)?;
-        } else if path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| EXTENSIONS.contains(&extension.to_lowercase().as_str()))
-        {
-            let modified = entry.metadata()?.modified()?.duration_since(UNIX_EPOCH)?;
-            files.push(File {
-                path,
-                modified: modified.as_millis() as i64,
-            });
+fn collect(path: &Path, metadata: &Metadata, files: &mut Vec<File>) -> anyhow::Result<()> {
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path).with_context(|| format!("reading {}", path.display()))? {
+            let entry = entry?;
+            // Of a link itself, not of what it leads to, which may be missing or lead back here.
+            collect(&entry.path(), &entry.metadata()?, files)?;
         }
+        return Ok(());
+    }
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    if extension.is_some_and(|extension| EXTENSIONS.contains(&extension.to_lowercase().as_str())) {
+        let modified = metadata.modified()?.duration_since(UNIX_EPOCH)?;
+        files.push(File {
+            path: path.to_owned(),
+            modified: modified.as_millis() as i64,
+        });
     }
     Ok(())
 }

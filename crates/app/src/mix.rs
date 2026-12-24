@@ -27,21 +27,13 @@ impl Mix {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Looping {
-    #[default]
-    No,
-    Loop,
-    Roll,
-}
-
 /// How far a mix has got, as far as reading it can tell, to find what would go wrong.
 #[derive(Debug, Default)]
 struct Progress {
     playing: [bool; 2],
-    looping: [Looping; 2],
+    looping: [bool; 2],
     beats: f64,
-    /// The sliders on their way somewhere, when they get there, and which row says so.
+    /// The controls on their way somewhere, or held there, until when, and which row says so.
     moving: Vec<(Control, f64, usize)>,
 }
 
@@ -51,7 +43,7 @@ impl Progress {
             Act::Load(deck, _) => {
                 let is_playing = self.playing[*deck as usize];
                 ensure!(!is_playing, "the last song on that deck is still playing");
-                self.looping[*deck as usize] = Looping::No;
+                self.looping[*deck as usize] = false;
                 let on_deck = |control| matches!(control, Control::Deck(id, _) if id == *deck);
                 self.moving.retain(|(control, ..)| !on_deck(*control));
             }
@@ -62,23 +54,16 @@ impl Progress {
                 );
                 match command {
                     DeckCommand::Play(on) => *playing = *on,
-                    DeckCommand::Loop(Some(_)) => *looping = Looping::Loop,
-                    DeckCommand::Roll(Some(_)) => *looping = Looping::Roll,
-                    DeckCommand::Loop(None) => *looping = Looping::No,
-                    DeckCommand::Roll(None) => {
-                        ensure!(*looping == Looping::Roll, "there is no roll to end");
-                        *looping = Looping::No;
-                    }
-                    DeckCommand::CueBeat(_) => {
-                        ensure!(!*playing, "it is playing, so it can only `jump to` a place");
-                        *looping = Looping::No;
+                    DeckCommand::Loop(length) => *looping = length.is_some(),
+                    DeckCommand::Roll(Some(_)) => {
+                        ensure!(!*looping, "it is going round a loop already");
                     }
                     DeckCommand::SeekBeat(_) => {
                         ensure!(
                             *playing,
-                            "it is not playing: `cue at` a place to start from it"
+                            "it is not playing: under `prepare`, `cue at` a place to start from it"
                         );
-                        *looping = Looping::No;
+                        *looping = false;
                     }
                     _ => {}
                 }
@@ -89,7 +74,7 @@ impl Progress {
                     "it never gets there, as it is not playing"
                 );
                 ensure!(
-                    self.looping[*deck as usize] == Looping::No,
+                    !self.looping[*deck as usize],
                     "it never gets there, as it is going round a loop"
                 );
                 self.moving.clear();
@@ -103,7 +88,7 @@ impl Progress {
             self.moving.retain(|(_, end, _)| *end > self.beats + NEARLY);
             let mut moving = self.moving.iter();
             if let Some((_, _, row)) = moving.find(|(moving, ..)| *moving == control) {
-                bail!("it is still on its way, from line {}", row + 1);
+                bail!("line {} is not done with it yet", row + 1);
             }
             if let Pace::Beats(beats) = pace {
                 self.moving.push((control, self.beats + beats, line.row));

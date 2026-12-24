@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::Context as _;
 use engine::{Command, DeckCommand, Engine, Pace, Step, Track};
-use gpui::{AppContext as _, Context, PathPromptOptions, Task};
+use gpui::{AppContext as _, Context, Task};
 use std::{
     fs, mem,
     path::PathBuf,
@@ -91,35 +91,21 @@ impl Performance {
 }
 
 impl DjView {
-    pub(crate) fn choose_mix(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Perform".into()),
-        });
-        cx.spawn(async move |view, cx| {
-            if let Ok(Ok(Some(mut files))) = chosen.await
-                && let Some(file) = files.pop()
-            {
-                view.update(cx, |view, cx| view.open_mix(file, cx)).ok();
-            }
-        })
-        .detach();
-    }
-
     /// Performs the mix in a file, once the library is known.
     pub fn open_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        cx.add_recent_document(&path);
         let read = cx.background_spawn(async move {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let text = fs::read_to_string(&path).with_context(|| format!("{name}"))?;
-            Mix::parse(&text).with_context(|| format!("{name}"))
+            let mix = Mix::parse(&text).with_context(|| format!("{name}"))?;
+            let title = path.file_stem().unwrap_or_default().to_string_lossy();
+            anyhow::Ok((title.into_owned(), mix))
         });
         cx.spawn(async move |view, cx| {
             let mix = read.await;
             view.update(cx, |view, cx| match mix {
-                Ok(Mix { text, lines }) => {
-                    let page = Page::new(text, &lines);
+                Ok((title, Mix { text, lines })) => {
+                    let page = Page::new(title.into(), &text, &lines);
                     view.start_performing(Some(page), lines, cx);
                 }
                 Err(error) => view.report(error, cx),
@@ -282,9 +268,6 @@ impl DjView {
         }
         performance.shown.retain(|(_, until)| *until > now);
         if performance.performed > before {
-            if let (Some(page), Some(row)) = (&performance.page, performance.row_now()) {
-                page.follow(row);
-            }
             cx.notify();
         }
     }
@@ -390,8 +373,7 @@ impl DjView {
             // A track that cannot be read is reported when it is needed.
             let times = rehearsal.times(&view, cx).await.unwrap_or_default();
             view.update(cx, |view, cx| {
-                let performance = view.performance.as_mut();
-                if let Some(page) = performance.and_then(|performance| performance.page.as_mut()) {
+                if let Some(page) = view.page_mut() {
                     page.times = times;
                     cx.notify();
                 }

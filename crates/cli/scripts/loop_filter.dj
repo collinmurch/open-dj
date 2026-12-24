@@ -1,7 +1,7 @@
 # The filter takes away one end of the sound, and a loop repeats four beats.
 library house:120:30 techno:126:30
-prepare h house on deck a
-prepare t techno on deck b
+prepare h "house" on deck a
+prepare t "techno" on deck b
 key 2
 wait 1
 expect main.peak > 0.4

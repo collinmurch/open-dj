@@ -17,13 +17,32 @@ The engine owns everything about the mix. The app sends it commands and draws wh
 A mix (`mixes/*.dj`) is parsed by the app and performed by the engine, so it keeps time whatever the
 interface is doing. Slow work, such as reading files, never happens while drawing or playing sound.
 
+## Look and feel
+
+It should feel like a part of macOS, and answer at once. Each of these is decided in one place, so
+that a new control has nothing to choose:
+
+- **`theme.rs`** names every colour, text size, corner and height by what it is for. Nothing else in the
+  app has a colour or text size of its own. Hues mean a deck, or a warning.
+- **`widgets.rs`** has one of each part: `button` for what is played, `plain_button` for everything else,
+  `slider`, `list_row`, `floating` and `ring`. A white ring means that a mix is moving a control, and a
+  ring in a deck's colour that something can be dropped there. What is selected is always brighter than
+  what is pointed at.
+- **`motion.rs`** says how long everything takes, and has the only ways to move. Input is never delayed or
+  animated: it shows at once, and only its aftermath fades (`Glow`), travels (`Glide`) or, on
+  a meter, drops (`Peak`). Nothing
+  bounces, and at rest nothing is drawn.
+- **`scroll.rs`** is every list's scrolling, and its bar.
+- A control has the same words on it and in its tooltip, written as macOS does: `Set Cue`, not `SET CUE`.
+
 ## Working on it
 
 - Every behaviour a user would notice has an end-to-end script, written as the user would do it. To
   fix a bug, first write the script that shows it.
 - Check what is heard and seen, not internal state.
 - Scripts, mixes, random use and `dj repl`, for trying things by hand, all speak one language. Mixes
-  have only its musical half; hands, devices and checks are for scripts. A new control
+  have only its musical half; hands, devices and checks are for scripts. In a script a move needs no
+  moment, as it happens when it is reached. There is one way to say everything. A new control
   works in it as soon as the app defines the control and what it shows. Extend the language only for
   a new kind of gesture, device or measurement.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.

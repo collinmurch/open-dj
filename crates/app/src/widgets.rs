@@ -1,25 +1,44 @@
-//! The parts every panel is built from.
+//! The parts everything is built from. There is one of each, so that all of a kind look and act alike.
 
-use crate::{Control, DjView, keys, theme, view::Grip};
+use crate::{
+    Control, DjView, keys,
+    motion::{Glow, PATIENCE},
+    theme,
+    view::Grip,
+};
 use gpui::{
-    Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, SharedString, Stateful, Svg,
-    canvas, div, prelude::*, px, relative, svg,
+    AnyView, App, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, Pixels, Role,
+    SharedString, Stateful, Svg, Toggled, Window, canvas, div, prelude::*, px, relative, svg,
 };
 
 /// How long a slider's handle is, along its slider.
 pub const HANDLE: f32 = 14.0;
 
-const PANEL_BORDER: f32 = 1.0;
-const PANEL_PADDING: f32 = 12.0;
-/// From a panel's outside to what is in it.
-pub const PANEL_INSET: f32 = PANEL_BORDER + PANEL_PADDING;
-
-/// The height of the library's heading.
-pub const HEADING: f32 = 26.0;
-
 pub enum Face {
     Text(SharedString),
     Icon(&'static str),
+    /// Both, for what has a state besides being on or off.
+    Both(&'static str, SharedString),
+}
+
+/// What something is, and how to work it from the keyboard.
+struct Tip(Control);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let Self(control) = self;
+        let how = keys::how_to(*control);
+        floating()
+            .px_2()
+            .py_1()
+            .flex()
+            .gap_2()
+            .font_family(theme::TEXT_FONT)
+            .text_size(theme::LABEL)
+            .text_color(theme::text())
+            .child(control.title())
+            .children(how.map(|how| div().text_color(theme::muted()).child(how)))
+    }
 }
 
 impl DjView {
@@ -59,6 +78,48 @@ impl DjView {
             }))
     }
 
+    /// An `area` that is worked, which says what it is to those who wait over it or cannot see it.
+    pub(crate) fn worked(
+        &self,
+        control: Control,
+        role: Role,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.area(control, cx)
+            .role(role)
+            .aria_label(control.title())
+            .when_some(keys::key_for(control, None), |area, key| {
+                area.aria_keyshortcuts(key)
+            })
+            .tooltip(move |_: &mut Window, cx: &mut App| -> AnyView {
+                cx.new(|_| Tip(control)).into()
+            })
+            .tooltip_show_delay(PATIENCE)
+    }
+
+    pub(crate) fn is_held(&self, control: Control) -> bool {
+        matches!(self.grip, Some(Grip::Button(held) | Grip::Slider { control: held, .. }) if held == control)
+    }
+
+    /// Whether the pointer is on it, and not busy with something else.
+    pub(crate) fn is_pointed(&self, control: Control) -> bool {
+        self.hovered == Some(control) && (self.grip.is_none() || self.is_held(control))
+    }
+
+    /// `plain`, or `pointed` while the pointer is on it.
+    pub(crate) fn shade(&self, control: Control, plain: Hsla, pointed: Hsla) -> Hsla {
+        let glow = Glow::Pointed;
+        let glow = self.motion.glow(control, glow, self.is_pointed(control));
+        plain.blend(pointed.opacity(glow))
+    }
+
+    /// Around whatever the mix is moving, whichever control that is.
+    pub(crate) fn mix_ring(&self, control: Control, corners: Pixels) -> Option<Div> {
+        let is_shown = self.is_shown_by_mix(control);
+        let glow = self.motion.glow(control, Glow::Performed, is_shown);
+        (glow > 0.0).then(|| ring(theme::text().opacity(glow), corners))
+    }
+
     /// Acts as it goes down, not as it comes up: timing matters on a deck.
     pub(crate) fn button(
         &self,
@@ -67,53 +128,57 @@ impl DjView {
         accent: Hsla,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let lit = control.is_on(&self.snapshot).unwrap_or_default();
-        let (background, ink) = match lit {
-            true => (accent, theme::background()),
-            false => (theme::raised(), theme::text()),
+        let on = control.is_on(&self.snapshot);
+        let is_lit = on.unwrap_or_default();
+        let (plain, pointed, ink) = match is_lit {
+            true => {
+                let pointed = accent.blend(theme::bright().opacity(0.25));
+                (accent, pointed, theme::ink())
+            }
+            false => (theme::raised(), theme::hovered(), theme::text()),
         };
-        let hovered = match lit {
-            true => accent.blend(gpui::white().opacity(0.25)),
-            false => theme::hovered(),
-        };
-        let shown = self.is_shown_by_mix(control);
+        let pressed = self
+            .motion
+            .glow(control, Glow::Pressed, self.is_held(control));
+        let background = self
+            .shade(control, plain, pointed)
+            .blend(theme::bright().opacity(0.3 * pressed));
         let hint = keys::key_for(control, self.chord).map(|key| {
-            key_hint(key, ink.opacity(0.5))
+            key_hint(key, ink.opacity(0.7))
                 .absolute()
                 // Clear of the word, however narrow the button.
                 .top(px(1.0))
                 .right(px(4.0))
         });
-        self.area(control, cx)
+        let word = |label: SharedString| {
+            div()
+                .min_w_0()
+                .text_size(theme::LABEL)
+                // Two words share a narrow button as two lines.
+                .line_height(px(13.0))
+                .text_center()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child(label)
+        };
+        self.worked(control, Role::Button, cx)
+            .when_some(on, |button, on| button.aria_toggled(Toggled::from(on)))
             .flex_1()
             .min_w_0()
-            .h(px(34.0))
+            .h(theme::PAD)
             .flex()
             .items_center()
             .justify_center()
-            .rounded_md()
-            .cursor_pointer()
+            .gap(px(3.0))
+            .rounded(theme::ROUND)
             .bg(background)
-            .when(shown, |button| {
-                button.border_2().border_color(gpui::white())
-            })
-            .hover(|style| style.bg(hovered))
-            .active(|style| style.bg(accent.opacity(0.6)))
             .map(|button| match face {
-                Face::Text(label) => button.child(
-                    div()
-                        .min_w_0()
-                        .text_size(px(12.0))
-                        // Two words share a narrow button as two lines.
-                        .line_height(px(13.0))
-                        .text_center()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ink)
-                        .child(label),
-                ),
+                Face::Text(label) => button.child(word(label)),
                 Face::Icon(name) => button.child(icon(name, 14.0, ink)),
+                Face::Both(name, label) => button.child(icon(name, 11.0, ink)).child(word(label)),
             })
             .children(hint)
+            .children(self.mix_ring(control, theme::ROUND))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| {
@@ -123,17 +188,74 @@ impl DjView {
             )
     }
 
+    /// A button in the title bar, or floating. It acts as it is let go, as the system's do.
+    pub(crate) fn plain_button(
+        &self,
+        control: Control,
+        name: &'static str,
+        label: SharedString,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.worked(control, Role::Button, cx)
+            .h(theme::BUTTON)
+            .max_w(px(220.0))
+            .px_2()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .rounded(theme::ROUND)
+            .text_size(theme::BODY)
+            .bg(self.shade(control, theme::raised(), theme::hovered()))
+            .active(|style| style.bg(theme::handle()))
+            .child(icon(name, 13.0, theme::muted()))
+            .child(div().truncate().child(label))
+            // What is under it would take this for a press of its own.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+
+    /// A line in a list, as wide as the list is.
+    pub(crate) fn list_row(
+        &self,
+        control: Control,
+        height: Pixels,
+        is_selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let background = match is_selected {
+            true => theme::selected(),
+            false => self.shade(control, theme::pane(), theme::row_hovered()),
+        };
+        self.area(control, cx)
+            .role(Role::ListItem)
+            .aria_selected(is_selected)
+            .h(height)
+            .w_full()
+            .px(px(theme::INSET))
+            .flex()
+            .items_center()
+            .bg(background)
+    }
+
     /// Something that slides, however it is drawn.
     pub(crate) fn slider_area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.area(control, cx).cursor_pointer().on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, event: &MouseDownEvent, _, cx| {
-                match control.resting_fraction() {
-                    Some(rest) if event.click_count == 2 => view.slide(control, rest, cx),
-                    _ => view.grip_slider(control, event.position, cx),
-                }
-            }),
-        )
+        let fraction = control.fraction(&self.snapshot).unwrap_or_default();
+        let value = control.value(&self.snapshot);
+        self.worked(control, Role::Slider, cx)
+            .aria_numeric_value(f64::from(fraction))
+            .aria_min_numeric_value(0.0)
+            .aria_max_numeric_value(1.0)
+            .when_some(value, |area, value| area.aria_value(value))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                    if control.resting_fraction().is_some() && event.click_count == 2 {
+                        view.rest(control, cx);
+                    } else {
+                        view.grip_slider(control, event.position, cx);
+                    }
+                }),
+            )
     }
 
     /// Filled from where it rests to where it is. Its caption is its value while in use.
@@ -146,29 +268,33 @@ impl DjView {
     ) -> Div {
         const GROOVE: f32 = 4.0;
         const BREADTH: f32 = 24.0;
+        const CAPTION: Pixels = px(14.0);
 
-        let gripped =
-            matches!(self.grip, Some(Grip::Slider { control: held, .. }) if held == control);
         let ridden = self.rides.iter().any(|ride| ride.control == control);
-        let shown = self.is_shown_by_mix(control);
-        let in_use =
-            shown || gripped || ridden || (self.grip.is_none() && self.hovered == Some(control));
+        let is_worked = ridden || self.is_held(control) || self.is_pointed(control);
+        let in_use = is_worked || self.is_shown_by_mix(control);
+        let glow = self.motion.glow(control, Glow::Pointed, in_use);
         let fraction = control.fraction(&self.snapshot).unwrap_or_default();
         let rest = match control.resting_fraction() {
             Some(rest) if rest < 1.0 => rest,
             _ => 0.0,
         };
         let (low, high) = (fraction.min(rest), fraction.max(rest));
-        let fill_color = if in_use { accent } else { accent.opacity(0.6) };
-        let handle_color = if in_use { gpui::white() } else { theme::text() };
+        let fill_color = accent.opacity(0.65 + 0.35 * glow);
+        let handle_color = theme::handle().blend(theme::bright().opacity(glow));
 
-        let groove = div().absolute().rounded_sm().bg(theme::raised());
+        let groove = div().absolute().rounded_full().bg(theme::well());
         let fill = div().absolute().bg(fill_color);
+        let ink = if glow > 0.5 {
+            theme::ink()
+        } else {
+            theme::text()
+        };
         // The key is on the part it moves.
-        let key = keys::key_for(control, self.chord).map(|key| key_hint(key, theme::background()));
+        let key = keys::key_for(control, self.chord).map(|key| key_hint(key, ink));
         let handle = div()
             .absolute()
-            .rounded_sm()
+            .rounded(theme::SLIGHTLY_ROUND)
             .bg(handle_color)
             .flex()
             .items_center()
@@ -218,34 +344,62 @@ impl DjView {
         };
         let value = control.value(&self.snapshot).filter(|_| in_use);
         let caption = div()
-            .text_size(px(10.0))
+            .text_size(theme::CAPTION)
+            .line_height(CAPTION)
             .whitespace_nowrap()
             .map(|caption| match value {
-                Some(value) => caption.text_color(theme::text()).child(value),
+                Some(value) => caption
+                    .font(theme::digits())
+                    .text_color(theme::text())
+                    .child(value),
                 None => caption.text_color(theme::muted()).child(label),
             });
         div()
+            .relative()
             .flex()
             .flex_col()
             .items_center()
-            .gap_2()
+            .gap_1()
             .map(|column| match control.is_horizontal() {
                 true => column.w_full(),
                 // As wide as any value, so nothing moves when the caption changes.
                 false => column.h_full().w(px(36.0)),
             })
-            .when(shown, |column| column.rounded_md().bg(accent.opacity(0.25)))
+            // Clear of the caption, which is as wide as there is room for.
+            .children(
+                self.mix_ring(control, theme::ROUND)
+                    .map(|ring| ring.bottom(CAPTION)),
+            )
             .child(track)
-            .child(caption)
+            .child(caption.h(CAPTION))
     }
+}
+
+/// Drawn over the edge of what it is put in, without moving anything.
+pub fn ring(color: Hsla, corners: Pixels) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(corners)
+        .border_2()
+        .border_color(color)
+}
+
+/// What a menu, or anything else over the panes, is drawn on.
+pub fn floating() -> Div {
+    div()
+        .rounded(theme::ROUND)
+        .border_1()
+        .border_color(theme::handle())
+        .bg(theme::raised())
 }
 
 /// The small letter that says which key does this.
 pub fn key_hint(key: &'static str, color: Hsla) -> Div {
     let hint = div()
-        .text_size(px(9.0))
-        .line_height(px(9.0))
-        .font_family(theme::NUMBER_FONT)
+        .text_size(theme::CAPTION)
+        .line_height(theme::CAPTION)
+        .font_family(theme::CODE_FONT)
         .text_color(color);
     match key {
         // Drawn as on a keyboard, and the word would not fit.
@@ -256,17 +410,14 @@ pub fn key_hint(key: &'static str, color: Hsla) -> Div {
             .border_l_1()
             .border_r_1()
             .border_b_1(),
+        // Such a small mark at the top of its line is lost at the usual size.
+        "`" => hint
+            .text_size(theme::BODY)
+            .line_height(theme::BODY)
+            .pt(px(6.0))
+            .child(key),
         _ => hint.child(key),
     }
-}
-
-pub fn panel() -> Div {
-    div()
-        .p(px(PANEL_PADDING))
-        .rounded_lg()
-        .border(px(PANEL_BORDER))
-        .border_color(theme::panel())
-        .bg(theme::panel())
 }
 
 pub fn icon(name: &'static str, size: f32, color: Hsla) -> Svg {
@@ -278,7 +429,7 @@ pub fn icon(name: &'static str, size: f32, color: Hsla) -> Svg {
 }
 
 pub fn number(value: impl Into<SharedString>) -> Div {
-    div().font_family(theme::NUMBER_FONT).child(value.into())
+    div().font(theme::digits()).child(value.into())
 }
 
 pub fn clock(seconds: f64) -> String {

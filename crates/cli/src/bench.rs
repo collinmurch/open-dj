@@ -68,7 +68,12 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
         script.line(line)?;
     }
     time(script.session_mut(), "draw a frame, both decks playing")?;
-    for line in ["grab edge.mixer_left", "move 200 0 0.1", "release"] {
+    for line in [
+        "grab edge.mixer_left",
+        "move 200 0 0.1",
+        "release",
+        "wait 0.3",
+    ] {
         script.line(line)?;
     }
     time(script.session_mut(), "  with the mixer closed")

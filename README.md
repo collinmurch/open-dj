@@ -14,6 +14,9 @@ You need [Rust](https://rustup.rs) and macOS.
 make release MUSIC=~/Music
 ```
 
+`make app` builds `target/Open DJ.app`, to put in Applications. It also opens mixes and music from the
+Finder.
+
 Keep your left hand on the keyboard and your right on the trackpad. The small letter on each control
 is its key. Deck A has the top two rows, deck B the bottom two.
 
@@ -23,15 +26,16 @@ is its key. Deck A has the top two rows, deck B the bottom two.
 | Sync; hold for tempo | `3` | `c` |
 | Headphones; hold for trim | `4` | `v` |
 | Jump four beats; hold to move the track | `5` | `b` |
-| Loop four beats; with shift, roll while held | `6` | `n` |
+| Loop; hold and slide to resize it; with shift, roll while held | `6` | `n` |
 | Hold for key | `7` | `m` |
-| Hold for high, mid, low, level, filter, echo | `q` `w` `e` `r` `t` `y` | `a` `s` `d` `f` `g` `h` |
+| Hold for high, mid, low, fader, filter, echo | `q` `w` `e` `r` `t` `y` | `a` `s` `d` `f` `g` `h` |
 
 **Loading.** Hold `tab` and slide two fingers to choose a track, then press `q` to load it on deck A
-or `a` for deck B. You can also drag it there, or point at it and press Load A or Load B.
+or `a` for deck B. You can also drag it there, from the library or the
+Finder, or point at it and press Load A or Load B.
 
 **Sliders.** Hold the key and slide two fingers up or down; add shift for finer movement. Several held
-together move together. Hold the same EQ band or level on both decks and slide sideways to trade it
+together move together. Hold the same EQ band or fader on both decks and slide sideways to trade it
 between them. To ease one back to where it rests, tap its key twice, or for tempo and trim tap it once
 with shift.
 
@@ -39,31 +43,41 @@ with shift.
 playing one speeds up or slows down a little, to line up the beats by ear. Tap to jump forward four
 beats, and with shift to jump back.
 
-**Effects.** An echo repeats the last beat, quieter each time, and goes on after the level closes, so it
+**Loops.** The loop button shows how many beats it goes round. The arrows beside it halve and double
+that, before the loop starts or while it goes round, from 1/32 of a beat to 16 bars. From the keyboard,
+keep the loop's key down and slide right for longer or left for shorter.
+
+**Effects.** An echo repeats the last beat, quieter each time, and goes on after the fader closes, so it
 can carry a song out. A roll repeats half a beat, and when let go the song is where it would have been
 without it. Changing the key moves a song up or down in semitones without changing its speed.
+
+**Headphones.** A lit headphone button means you hear that deck in your headphones, whatever its fader
+is at; light both to hear them together. To hear how they blend before the room does, hold `` ` `` and
+slide up: Phones goes from only the lit decks to exactly what the room hears, and two taps put it back.
+Choose speakers and headphones at the top right of the window. Once there are headphones, how loud they
+are is there too.
 
 **The crossfader.** Hold space and slide sideways. With space down, `q` cuts to deck A and `a` to
 deck B. Tap space twice for the middle.
 
 Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
-place. Stopped anywhere else, the button reads SET CUE and moves the mark. A lit headphone button
-means you hear that deck in your headphones, whatever its level in the room; light both to hear them
-together. Choose speakers and headphones at the top right of the library.
+place. Stopped anywhere else, the button reads Set Cue and moves the mark.
 
-**The window.** Drag the gap between two panels to resize them, or far enough to close the waveforms,
+**The window.** Drag the line between two panels to resize them, or far enough to close the waveforms,
 the mixer or the library. It catches at its original place, and a double click returns it there. Keys
 go on working for whatever is closed.
 
 ## Mixes as text
 
 A mix can be written down, performed by the app, and followed on screen as it happens. Choose File ›
-Perform Mix, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
+Perform Mix, drop it on the window, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
 
 ```
-# The next song will come in without its bass.
+section "Trade the bass"
+
+# It will come in without its bass.
 prepare future "Future Avenue" on deck b
-  sync on
+  sync to somebody
   low to off
   cue at 4:05.8
 
@@ -71,28 +85,47 @@ prepare future "Future Avenue" on deck b
 at somebody 3:28.4
   future.play on
   future.fader to full over 4 bars
-
-# Trade the bass.
-after 8 bars
+then after 8 bars
   somebody.low to off over 1 bar
   future.low to flat over 1 bar
 ```
 
-`prepare` puts a song on a deck, with every slider at rest, and gives it a name; what is indented
-under it is about that song. `at` waits for a place in a song, as the deck's clock shows it, and
-`after` counts on from there. `every 2 bars, 8 times` repeats what is indented under it, for sixteen
-bars. Everything else happens at once, and what moves `over` a few bars does not hold up the lines
-below it. Beside each moment the app shows when in the mix it comes, and counts down to the next.
+Lines at the left say when, and what happens then is indented under them. `at start` begins the mix,
+`at` waits for a place in a song, as the deck's clock shows it, and `then after` counts on from the
+moment before. What moves `over` a few bars does not hold up the moments below it.
+
+`prepare` puts a song on a deck and gives it a name. Nothing is left from the last song there: it
+follows no other, has no loop, key or echo, plays at its own tempo, and has every slider at rest.
+Indented under it is what should be otherwise. `section` is a heading, to find your way by.
+
+A slider goes to a value `over` a length, or it can `snap to` it at once. With `for` it goes there at
+once and then back, which is all it takes to cut a voice in on the same beats of every round:
+
+```
+every 2 bars, 7 times
+  on beat 3
+    crossfader to center for 1/2 beat
+  on beat 7
+    crossfader to b for 1/2 beat
+then
+  show.loop off
+```
+
+Beats are counted from 1, and `then` is as the last round ends. Beside each moment the app shows when
+in the mix it comes, and counts down to the next. Songs are written in the colour of their deck, what
+is over is dimmed, and the text keeps up by itself until you scroll away from it.
 
 A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
-tempo does not change its key. A mix that could not go as written, such as one that waits for a song
-that is not playing, says which line is wrong before it starts.
+tempo does not change its key. There is one way to write everything, and a mix that is written
+otherwise, or could not go as written, such as one that waits for a song that is not playing, says
+which line is wrong before it starts.
 
 Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. Click a
-line to go on from five seconds before it, forwards or back. It stays marked, counting down, until it
-happens. It sounds as it would have if the mix had been played that far, because it has been: the
-engine goes through it again from the top, silently, in about a tenth of a second. Songs that are not
-on a deck take about half a second more to read. Your headphones go on hearing the decks you chose.
+line to go on from five seconds before it, forwards or back; a section leads to the first line in it.
+It stays marked, counting down, until it happens. It sounds as it would have if the mix had been
+played that far, because it has been: the engine goes through it again from the top, silently, in
+about a tenth of a second. Songs that are not on a deck take about half a second more to read. Your
+headphones are never up to the mix, and stay as you set them.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work
@@ -112,3 +145,7 @@ click b.sync
 wait 3
 expect heard.offset_ms ~ 0 1
 ```
+
+## License
+
+[MIT](LICENSE)

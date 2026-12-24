@@ -40,7 +40,7 @@ expect b.monitor == false
 expect output.main == Speakers
 unplug Speakers
 wait 3
-expect output.main == "System output (Headset)"
+expect output.main == Headset
 expect output.headphones == "No headphones"
 plug Speakers
 wait 3
@@ -55,7 +55,7 @@ wait 5
 click output.main
 click choice.0
 wait 0.2
-expect output.main == "System output (Headset)"
+expect output.main == Headset
 expect output.headphones == "No headphones"
 expect message == "2 tracks"
 click output.headphones

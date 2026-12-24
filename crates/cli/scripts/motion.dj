@@ -1,0 +1,44 @@
+# What a hand does shows at once. Only what follows from it takes a moment, then all is still.
+library house:124 techno:131
+expect redrawing == false
+hover a.sync
+expect redrawing == false
+hover row.0
+expect redrawing == true
+wait 0.2
+expect redrawing == false
+
+# A panel follows the hand, then closes and opens by itself.
+double edge.decks
+wait 0.3
+grab edge.decks
+move 0 -400 0.3
+wait 0.05
+expect redrawing == true
+wait 0.3
+expect redrawing == false
+release
+expect row.0 == none
+double edge.decks
+wait 0.05
+shot opening
+wait 0.3
+expect row.0 == house
+expect redrawing == false
+
+# A menu opens at once, and cannot be used once it has begun to close.
+click output.main
+expect choice.1 == Speakers
+click output.main
+expect choice.1 == none
+expect redrawing == true
+shot closing
+wait 0.3
+expect redrawing == false
+
+# A pointer that rests on a control is told what it is, and its key.
+hover a.filter
+wait 1
+shot unsaid
+wait 0.5
+shot said

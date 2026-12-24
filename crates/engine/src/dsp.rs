@@ -91,9 +91,13 @@ impl Dial {
     }
 
     pub fn advance(&mut self, seconds: f64) {
-        let usual = (self.range.end() - self.range.start()) / EASE_SECONDS as f32;
-        let step = self.speed.unwrap_or(usual) * seconds as f32;
         let left = self.goal - self.value;
+        // Left to itself it sets off at once and arrives gently, in less than that from any distance.
+        let speed = self.speed.unwrap_or_else(|| {
+            let range = self.range.end() - self.range.start();
+            (0.3 * range + 3.0 * left.abs()) / EASE_SECONDS as f32
+        });
+        let step = speed * seconds as f32;
         self.value = if left.abs() <= step {
             self.goal
         } else {

@@ -31,7 +31,7 @@ const fn press_or_ride(deck: DeckId, press: DeckControl, ride: DeckControl) -> K
 
 /// All under the left hand, as the right is on the trackpad. Deck A has the top two rows and deck B
 /// the bottom two, with the sliders in the middle so that each is next to its twin.
-pub const KEYMAP: [(&str, KeyAction); 30] = {
+pub const KEYMAP: [(&str, KeyAction); 31] = {
     use DeckControl::*;
     use DeckId::*;
     use KeyAction::*;
@@ -63,6 +63,7 @@ pub const KEYMAP: [(&str, KeyAction); 30] = {
         ("n", press(B, Loop)),
         ("m", ride(B, Key)),
         ("space", Ride(Control::Crossfader)),
+        ("`", Ride(Control::HeadphoneMix)),
         ("tab", Browse),
         ("up", MoveSelection(-1)),
         ("down", MoveSelection(1)),
@@ -85,6 +86,7 @@ pub const CHORDS: [(&str, &str, KeyAction); 4] = {
 /// The key itself, and whether shift is held. macOS reports a shifted digit as its symbol.
 pub fn without_shift(key: &str, shift: bool) -> (&str, bool) {
     match key {
+        "~" => ("`", true),
         "!" => ("1", true),
         "@" => ("2", true),
         "#" => ("3", true),
@@ -133,4 +135,19 @@ pub fn key_that(chord: Option<&str>, is: impl Fn(KeyAction) -> bool) -> Option<&
         .chain(chorded)
         .find(|(_, action)| is(*action))
         .map(|(key, _)| key)
+}
+
+/// How to work `control` from the keyboard, in words.
+pub fn how_to(control: Control) -> Option<String> {
+    let key = key_for(control, None)?;
+    let is_loop = matches!(control, Control::Deck(_, DeckControl::Loop));
+    let action = action_for(key, None)?;
+    Some(match action {
+        KeyAction::Press(_) if is_loop => {
+            format!("{key}; hold and slide to resize; with shift, roll")
+        }
+        KeyAction::PressOrRide(pressed, _) if pressed == control => key.to_owned(),
+        KeyAction::Press(_) => key.to_owned(),
+        _ => format!("hold {key} and slide"),
+    })
 }

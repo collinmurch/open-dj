@@ -1,13 +1,14 @@
 use crate::{
-    Bus, Control, DeckControl, DjView,
+    Control, DeckControl, DjView,
     keys::{self, KeyAction},
+    scroll::MARGIN,
     theme,
-    widgets::{HEADING, clock, icon, key_hint, number, panel},
+    widgets::{clock, floating, key_hint, number},
 };
 use engine::DeckId;
 use gpui::{
-    Anchor, AnyElement, ClickEvent, Context, FontWeight, MouseButton, SharedString, Window,
-    anchored, deferred, div, prelude::*, px, uniform_list,
+    AnyElement, ClickEvent, Context, FontWeight, MouseButton, Pixels, Role, Window, div,
+    prelude::*, px, uniform_list,
 };
 use library::Entry;
 use std::ops::Range;
@@ -18,23 +19,26 @@ pub struct Carried(pub Entry);
 
 impl Render for Carried {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
+        floating()
             .max_w(px(320.0))
             .px_3()
             .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(theme::muted())
-            .bg(theme::hovered())
             .text_color(theme::text())
-            .text_size(px(14.0))
+            .text_size(theme::BODY)
             .font_family(theme::TEXT_FONT)
             .child(div().truncate().child(self.0.title.clone()))
     }
 }
 
+/// The height of a track in the library.
+pub const ROW: Pixels = px(30.0);
+
 impl DjView {
-    pub(crate) fn browser_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn browser_panel(
+        &self,
+        has_moved: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let list = uniform_list(
             "library",
             self.entries.len(),
@@ -42,162 +46,26 @@ impl DjView {
                 rows.map(|index| view.row(index, cx)).collect()
             }),
         )
-        .track_scroll(&self.scroll)
+        .track_scroll(&self.scroll.handle)
+        .py(px(MARGIN))
         .size_full();
-        let empty = div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(theme::muted())
-            .child("Open a folder of music to begin");
-        let is_open = self.panels().library_open;
-        panel()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.browser_heading(cx))
-            .when(is_open, |panel| {
-                panel.child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .map(|body| match self.entries.is_empty() {
-                            true => body.child(empty),
-                            false => body.child(list),
-                        }),
-                )
-            })
-    }
-
-    pub(crate) fn browser_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // Without its rows, the library still shows which track would be loaded.
-        let selected = self.selected().filter(|_| !self.panels().library_open);
-        let (words, color) = match (&self.status, selected) {
-            (Some(_), _) => (self.message(), theme::warning()),
-            (None, Some(entry)) => (entry.title.clone().into(), theme::text()),
-            (None, None) => (self.message(), theme::muted()),
+        let empty = || {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme::muted())
+                .child("Open or drop a folder of music to begin")
         };
-        let open = self
-            .toolbar_button(Control::OpenFolder, "folder", "Open folder".into(), cx)
-            .on_click(cx.listener(|view, _, _, cx| view.choose_folder(cx)));
-        let stop = self.is_showing_mix().then(|| {
-            self.toolbar_button(Control::StopMix, "pause", "Stop mix".into(), cx)
-                .on_click(cx.listener(|view, _, _, cx| view.stop_performing(cx)))
-        });
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(open)
-            .children(stop)
-            .child(
-                div()
-                    .flex_1()
-                    .px_2()
-                    .truncate()
-                    .text_size(px(12.0))
-                    .text_color(color)
-                    .child(words),
-            )
-            .child(self.output_menu(Bus::Main, "speaker", cx))
-            .child(self.output_menu(Bus::Headphones, "headphones", cx))
-    }
-
-    fn toolbar_button(
-        &self,
-        control: Control,
-        name: &'static str,
-        label: SharedString,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        self.area(control, cx)
-            .h(px(HEADING))
-            .max_w(px(260.0))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_2()
-            .rounded_md()
-            .cursor_pointer()
-            .text_size(px(12.0))
-            .bg(theme::raised())
-            .hover(|style| style.bg(theme::hovered()))
-            .child(icon(name, 13.0, theme::muted()))
-            .child(div().truncate().child(label))
-    }
-
-    fn output_menu(
-        &self,
-        bus: Bus,
-        name: &'static str,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let is_open = self.menu == Some(bus);
-        let button = self
-            .toolbar_button(Control::Output(bus), name, self.outputs.current(bus), cx)
-            .child(icon("chevron", 10.0, theme::muted()))
-            .when(is_open, |button| button.bg(theme::hovered()))
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.menu = (view.menu != Some(bus)).then_some(bus);
-                cx.notify();
-            }));
-        let menu = is_open.then(|| {
-            let choices = self.outputs.choices(bus).into_iter().enumerate();
-            let rows = choices.map(|(index, choice)| {
-                let mark = match choice.is_chosen {
-                    true => icon("check", 12.0, theme::text()).into_any_element(),
-                    false => div().w(px(12.0)).into_any_element(),
-                };
-                let outlet = choice.outlet;
-                self.area(Control::Choice(index), cx)
-                    .h(px(28.0))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme::hovered()))
-                    .child(mark)
-                    .child(div().truncate().child(choice.label))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.menu = None;
-                        view.choose_output(bus, outlet.clone(), cx);
-                    }))
-            });
-            let rows = rows.collect::<Vec<_>>();
-            let list = div()
-                .occlude()
-                .mt_1()
-                .p_1()
-                .w(px(280.0))
-                .rounded_md()
-                .border_1()
-                .border_color(theme::hovered())
-                .bg(theme::raised())
-                .text_size(px(12.0))
-                .children(rows)
-                .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
-                    // Its own button closes it too, and must not find it already closed.
-                    if view.hovered != Some(Control::Output(bus)) {
-                        view.menu = None;
-                        cx.notify();
-                    }
-                }));
-            deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(px(8.0))
-                    .child(list),
-            )
-        });
         div()
             .relative()
-            .child(button)
-            .child(div().absolute().bottom_0().right_0().children(menu))
+            .size_full()
+            .map(|body| match self.entries.is_empty() {
+                true => body.child(empty()),
+                false => body.child(list),
+            })
+            .children(self.scrollbar(has_moved, None, cx))
     }
 
     fn row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -227,17 +95,11 @@ impl DjView {
         let browse = keys::key_that(self.chord, |action| action == KeyAction::Browse)
             .filter(|_| selected)
             .map(|key| key_hint(key, theme::muted()));
-        self.area(Control::Row(index), cx)
-            .h(px(30.0))
-            .w_full()
-            .px_3()
-            .flex()
-            .items_center()
+        self.list_row(Control::Row(index), ROW, selected, cx)
+            .aria_label(entry.title.clone())
             .gap_3()
-            .rounded_md()
-            .cursor_pointer()
-            .when(selected, |row| row.bg(theme::raised()))
-            .hover(|style| style.bg(theme::hovered()))
+            // Clear of the scrollbar.
+            .pr(px(2.0 * theme::INSET))
             .child(div().flex_1().truncate().child(entry.title.clone()))
             .children(browse)
             .children(decks)
@@ -273,24 +135,23 @@ impl DjView {
     ) -> impl IntoElement + use<> {
         let control = Control::Deck(id, DeckControl::Load);
         let accent = theme::accent(id);
-        let (background, ink) = match lit {
-            true => (accent, theme::background()),
-            false => (accent.opacity(0.2), accent),
-        };
+        let faint = theme::selected().blend(accent.opacity(0.2));
+        let background = self.shade(control, if lit { accent } else { faint }, accent);
+        let ink = if lit { theme::ink() } else { accent };
+        let ink = self.shade(control, ink, theme::ink());
         let key = keys::key_for(control, self.chord).filter(|_| index == self.selected);
         let name = ["Load A", "Load B"][id as usize];
-        self.area(control, cx)
-            .h(px(22.0))
+        self.worked(control, Role::Button, cx)
+            .h(px(20.0))
             .px_2()
             .flex()
             .items_center()
             .gap_1()
-            .rounded_md()
-            .text_size(px(11.0))
+            .rounded(theme::SLIGHTLY_ROUND)
+            .text_size(theme::LABEL)
             .font_weight(FontWeight::SEMIBOLD)
             .bg(background)
             .text_color(ink)
-            .hover(|style| style.bg(accent).text_color(theme::background()))
             .child(name)
             .children(key.map(|key| key_hint(key, ink)))
             .on_mouse_down(

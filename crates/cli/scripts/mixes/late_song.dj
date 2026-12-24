@@ -1,7 +1,9 @@
 # The second song is only named once the first is playing, and still has to be on time.
 prepare glass "Glass Harbour" on deck a
-glass.play on
+at start
+  glass.play on
 prepare night "Night Bus" on deck b
-after 8 beats
-night.play on
-after 8 beats
+then after 8 beats
+  night.play on
+then after 8 beats
+  glass.play off

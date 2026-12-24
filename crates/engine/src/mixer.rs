@@ -1,6 +1,6 @@
 use crate::{
     Command, DeckCommand, DeckId, Frame, Moment, Snapshot, Step, Track, deck::Deck, dsp::Dial,
-    range, score::Score, sync::Sync,
+    headphones::Headphones, range, score::Score, sync::Sync,
 };
 use alloc::{boxed::Box, sync::Arc};
 use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
@@ -15,7 +15,7 @@ const USUAL_BEAT: f64 = 0.5;
 
 pub struct Output<'a> {
     pub main: &'a mut [Frame],
-    /// Headphones: monitored decks, before their faders.
+    /// Headphones: monitored decks, before their faders, and as much of `main` as is wanted.
     pub cue: &'a mut [Frame],
 }
 
@@ -24,6 +24,7 @@ pub struct Engine {
     decks: [Deck; 2],
     sample_rate: f64,
     crossfader: Dial,
+    headphones: Headphones,
     /// One slot, so sync cannot chain or be mutual.
     sync: Option<Sync>,
     pub(crate) score: Score,
@@ -45,6 +46,7 @@ impl Engine {
             decks: DeckId::ALL.map(|_| Deck::new(sample_rate)),
             sample_rate,
             crossfader: Dial::new(0.5, range::CROSSFADER),
+            headphones: Headphones::new(),
             sync: None,
             score: Score::default(),
             leaving: None,
@@ -67,6 +69,8 @@ impl Engine {
         for (main, cue) in output.main.iter_mut().zip(output.cue) {
             if self.unread == 0 {
                 self.render_chunk();
+                self.headphones
+                    .run(&self.main, &mut self.cue, self.sample_rate);
             }
             let index = CHUNK - self.unread;
             (*main, *cue) = (self.main[index], self.cue[index]);
@@ -110,6 +114,7 @@ impl Engine {
         for (deck, before) in self.decks.iter_mut().zip(&other.decks) {
             deck.keep_monitor(before);
         }
+        self.headphones = other.headphones.clone();
         // One that was still fading out goes with the one it made way for.
         self.leaving = Some((other, 1.0));
     }
@@ -124,7 +129,11 @@ impl Engine {
         Snapshot {
             decks: DeckId::ALL.map(|id| self.decks[id as usize].snapshot(follower == Some(id))),
             crossfader: self.crossfader.value,
-            easing: self.crossfader.is_easing() || self.decks.iter().any(Deck::is_easing),
+            headphone_mix: self.headphones.mix.value,
+            headphone_volume: self.headphones.volume.value,
+            easing: self.crossfader.is_easing()
+                || self.headphones.is_easing()
+                || self.decks.iter().any(Deck::is_easing),
             beat: self.beat(),
             frames: self.frames,
             commands: self.commands,
@@ -139,6 +148,14 @@ impl Engine {
             Command::Crossfader(value, pace) => {
                 let seconds = pace.seconds(self.beat());
                 self.crossfader.go(value, seconds);
+            }
+            Command::HeadphoneMix(value, pace) => {
+                let seconds = pace.seconds(self.beat());
+                self.headphones.mix.go(value, seconds);
+            }
+            Command::HeadphoneVolume(value, pace) => {
+                let seconds = pace.seconds(self.beat());
+                self.headphones.volume.go(value, seconds);
             }
             Command::Later(step) => self.score.add(step),
             Command::Become(other) => self.become_other(other),

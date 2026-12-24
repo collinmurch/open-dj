@@ -1,9 +1,7 @@
 use crate::theme;
 use analysis::{Analyzed, Waveform};
 use engine::{DeckId, DeckSnapshot, LoopSnapshot, db_to_gain};
-use gpui::{
-    Bounds, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size, white,
-};
+use gpui::{Bounds, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size};
 use std::ops::Range;
 
 const VISIBLE_SECONDS: f64 = 8.0;
@@ -36,7 +34,7 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Analyzed>) -> imp
                 let last = beats.partition_point(|&beat| beat < frame(start + span));
                 window.paint_layer(|window| {
                     for beat in &beats[first..last] {
-                        let color = white().opacity(0.35);
+                        let color = theme::bright().opacity(0.35);
                         paint_marker(x(beat / track.sample_rate), px(1.0), color, bounds, window);
                     }
                 });
@@ -44,7 +42,7 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Analyzed>) -> imp
             if (start..start + span).contains(&deck.cue) {
                 paint_cue(x(deck.cue), id, bounds, window);
             }
-            paint_marker(x(deck.position), px(2.0), white(), bounds, window);
+            paint_marker(x(deck.position), px(2.0), theme::bright(), bounds, window);
         },
     )
     .size_full()
@@ -74,7 +72,7 @@ pub fn overview(
             let played = (deck.position / deck.duration).clamp(0.0, 1.0) as f32;
             let mut shade = bounds;
             shade.size.width *= played;
-            window.paint_quad(fill(shade, theme::background().opacity(0.6)));
+            window.paint_quad(fill(shade, theme::well().opacity(0.6)));
             let x = |seconds: f64| {
                 bounds.origin.x + bounds.size.width * (seconds / deck.duration) as f32
             };
@@ -83,10 +81,10 @@ pub fn overview(
             }
             paint_cue(x(deck.cue), id, bounds, window);
             if let Some(pointed) = pointed {
-                let color = white().opacity(0.6);
+                let color = theme::bright().opacity(0.6);
                 paint_marker(x(pointed), px(1.0), color, bounds, window);
             }
-            paint_marker(shade.right(), px(2.0), white(), bounds, window);
+            paint_marker(shade.right(), px(2.0), theme::bright(), bounds, window);
         },
     )
     .size_full()
@@ -115,8 +113,8 @@ fn paint_cue(x: Pixels, id: DeckId, bounds: Bounds<Pixels>, window: &mut Window)
     flag.size.height = FLAG;
     let mut edge = bounds;
     edge.size.height = FLAG + px(1.0);
-    paint_marker(x, px(4.0), theme::background(), bounds, window);
-    paint_marker(x, FLAG + px(2.0), theme::background(), edge, window);
+    paint_marker(x, px(4.0), theme::well(), bounds, window);
+    paint_marker(x, FLAG + px(2.0), theme::well(), edge, window);
     paint_marker(x, px(2.0), theme::accent(id), bounds, window);
     paint_marker(x, FLAG, theme::accent(id), flag, window);
 }

@@ -1,0 +1,54 @@
+# The text of a mix keeps up with it, even when the first moment is far below where it opens.
+library Glass_Harbour:120:60 Night_Bus:120:60
+perform mixes/long_opening.dj
+wait 0.5
+expect line == 28
+expect line.28 == "-0:01"
+expect line.2 == none
+shot opening
+wait 4
+expect line == 33
+expect line.33 != none
+
+# Scrolled to somewhere else, by hand or by its scrollbar, it stays there until asked to come back.
+expect follow == none
+hover line.33
+swipe 0 600 0.2
+wait 0.5
+expect line.33 == none
+expect follow == "Back to Now"
+shot elsewhere
+click follow
+wait 0.5
+expect line.33 != none
+expect follow == none
+grab scrollbar
+move 0 200 0.2
+release
+wait 0.3
+expect line.33 == none
+expect follow == "Back to Now"
+shot scrollbar
+click follow
+wait 0.5
+expect line.33 != none
+
+# Scrolled back to it, it follows again.
+hover line.33
+swipe 0 200 0.2
+expect follow == "Back to Now"
+swipe 0 -200 0.2
+expect line.33 != none
+expect follow == none
+wait 3
+expect line == 38
+expect line.38 != none
+expect follow == none
+
+# Clicking a line elsewhere goes there, and the text follows it from then on.
+swipe 0 -200 0.2
+expect follow == "Back to Now"
+click line.26
+wait 0.5
+expect line == 28
+expect follow == none

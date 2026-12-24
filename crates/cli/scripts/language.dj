@@ -1,25 +1,25 @@
 # The lines a mix is made of work in a script too, among hands and checks.
 library house:120:60 techno:126:60
-prepare h house on deck a
-prepare t techno on deck b
-  sync on
+prepare h "house" on deck a
+prepare t "techno" on deck b
+  sync to h
   cue at 0:05
 expect a.deck == house
 expect b.deck == techno
-h.bpm to 124
+h.bpm snap to 124
 expect a.bpm ~ 124 0.01
-h.tempo to +1.5%
-expect a.speed ~ 1.015 0.0001
-h.tempo to +0%
 
 # A place is the beat nearest it. This song has them every half second, from 0:00.25.
-h.cue at 0:10.1
+prepare h "house" on deck a
+  bpm to 124
+  cue at 0:10.1
+expect a.bpm ~ 124 0.01
 expect a.position ~ 10.25 0.03
-expect a.cue == CUE
+expect a.cue == Cue
 h.play on
 at h 0:12
   t.play on
-after 4 beats
+then after 4 beats
 expect phase_error ~ 0 0.0001
 expect a.position ~ 14.25 0.1
 
@@ -27,62 +27,65 @@ expect a.position ~ 14.25 0.1
 h.fader to off over 8 beats
 t.low to -10db over 4 beats
 crossfader to 80% over 2 bars
-after 1 bar
+then after 1 bar
 expect a.fader ~ 0.5 0.02
 expect b.low ~ 0.5 0.001
 expect crossfader ~ 0.65 0.02
-after 1 bar
+then after 1 bar
 expect a.fader == 0
 expect crossfader ~ 0.8 0.001
-h.fader to full
+h.fader snap to full
 expect a.fader == 1
-crossfader to a
+crossfader snap to a
 expect crossfader == 0
-crossfader to b
+crossfader snap to b
 expect crossfader == 1
-crossfader to center
+crossfader snap to center
 expect crossfader == 0.5
 
-# What is repeated starts that long apart, however long it takes, and can hold more of the same.
+# What is repeated starts that long apart, on beats counted from 1. What is held goes back by itself.
 every 2 beats, 3 times
-  h.fader to off
-  every 1/2 beat, 2 times
-    h.low to off
-    after 1/4 beat
-    h.low to flat
-  h.fader to 50% over 1/2 beat
-expect a.position ~ 21.5 0.1
+  on beat 1
+    h.fader snap to off
+    h.low to off for 1/4 beat
+  on beat 1.5
+    h.key to +5 semitones for 1/2 beat
+    h.fader to 50% over 1/2 beat
+then
+  h.high to -6db for 1 beat
+expect a.position ~ 22 0.1
 expect a.fader == 0.5
 expect a.low ~ 0.8125 0.001
-t.filter to -40%
+expect a.high ~ 0.8125 0.001
+expect a.key == 0.5
+t.filter snap to -40%
 expect b.filter ~ 0.3 0.001
 
 # A loop can shrink to part of a beat, and comes out of it in time.
 t.loop 1 beat
-after 5 beats
+then after 5 beats
 expect b.loop == 1
 t.loop 1/4 beat
-after 1 beat
+then after 1 beat
 expect b.loop == 0.25
 expect main.gap_ms < 5
 t.loop off
-after 1 beat
+then after 1 beat
 expect b.loop == none
 expect phase_error ~ 0 0.0001
 
 # A place to jump to is a beat too, so it goes on in step.
 t.jump to 0:08
-after 1 beat
+then after 1 beat
 expect b.position ~ 8.4 0.4
 expect phase_error ~ 0 0.0001
 
-# Whatever the last song left behind, the next has every slider at rest.
-prepare next techno on deck b
-  monitor on
+# Whatever the last song left behind, the next follows no one and has every slider at rest.
+prepare next "techno" on deck b
   low to -6db
 expect b.deck == techno
 expect b.play == false
+expect b.sync == false
 expect b.high ~ 0.8125 0.001
 expect b.filter == 0.5
 expect b.low < 0.8
-expect b.monitor == true

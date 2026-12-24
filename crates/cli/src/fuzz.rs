@@ -84,7 +84,7 @@ const RARE: [&str; 6] = [
     "unplug Speakers\nwait 2.1\nplug Speakers",
     "hover a.overview",
     "restart",
-    "resize 1116 640",
+    "resize 1152 640",
     "resize 1280 800",
     "resize 1728 1080",
 ];

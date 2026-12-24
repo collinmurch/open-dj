@@ -1,0 +1,46 @@
+# A mix that says a lot before it starts, so that its first moment is out of sight.
+# The first song plays alone for a while.
+# Then the filter comes and goes, round after round.
+# The second song waits for its turn.
+# Nothing here does anything, but it is all there to be read.
+# It is what a long set looks like: who plays, and why.
+# Songs are named once, and then called by that name.
+# What is on deck a is written in its colour.
+# What is on deck b is written in its own.
+# A slider goes to a value over a length.
+# Or it snaps there at once.
+# Or it goes for a while, and then back.
+
+section "Get ready"
+
+prepare glass "Glass Harbour" on deck a
+  cue at 0:02
+prepare night "Night Bus" on deck b
+  sync to glass
+  low to off
+  fader to off
+  cue at 0:02
+
+section "Play"
+
+at start
+  glass.play on
+then after 1 bar
+  glass.filter to +40% over 1 bar
+then after 1 bar
+  glass.filter to center over 1 bar
+every 1 bar, 3 times
+  on beat 3
+    glass.high to off for 1 beat
+then
+  night.play on
+  night.fader to full over 2 bars
+then after 2 bars
+  glass.low to off over 1 bar
+  night.low to flat over 1 bar
+then after 1 bar
+  glass.fader to off over 1 bar
+then after 1 bar
+  glass.play off
+then after 4 bars
+  night.filter to -50% over 1 bar

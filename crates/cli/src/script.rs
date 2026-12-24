@@ -40,6 +40,8 @@ drag CONTROL FRACTION           move a slider, 0 (left or bottom) to 1
 grab CONTROL                    press the mouse on a control, and keep it down
 move RIGHT UP SECONDS           move the pointer by so many pixels, taking that long
 release                         let the mouse button up
+drop FILE CONTROL               drop a file or a folder from the Finder on a control; FILE is from where
+                                the script is, or a synthetic track as for `library`, with its BPM
 plug NAME[:CHANNELS]            connect a sound device
 unplug NAME                     disconnect a sound device
 resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina display
@@ -53,7 +55,7 @@ shot NAME                       save a screenshot";
             session: Session::new(output)?,
             golden,
             folder: PathBuf::new(),
-            parser: Parser::default(),
+            parser: Parser::for_scripts(),
         })
     }
 
@@ -141,6 +143,14 @@ shot NAME                       save a screenshot";
                 self.session.move_by(distance, seconds.parse()?)
             }
             ("release", []) => self.session.release(),
+            ("drop", [track, control]) if track.contains(':') => {
+                let path = self.session.make_track(&Fixture::parse(track)?)?;
+                self.session.drop_file(path, control.parse()?)
+            }
+            ("drop", [file, control]) => {
+                let path = self.folder.join(file);
+                self.session.drop_file(path, control.parse()?)
+            }
             ("plug", [device]) => {
                 let (name, channels) = device.split_once(':').unwrap_or((device, "2"));
                 self.session.stage().plug(name, channels.parse()?);

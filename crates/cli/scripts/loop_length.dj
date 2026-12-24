@@ -1,0 +1,75 @@
+# A loop can be any length. The buttons either side of it halve and double it, as on a club player,
+# before it starts or while it goes round, always from the same place.
+library house:120:60 techno:120:60
+prepare h "house" on deck a
+prepare t "techno" on deck b
+expect a.loop_length == 4
+click a.loop_double
+expect a.loop_length == 8
+expect a.loop == none
+click a.play
+wait 1
+click a.loop
+expect a.loop == 8
+shot longer
+click a.loop_halve
+click a.loop_halve
+click a.loop_halve
+expect a.loop == 1
+wait 2
+expect a.position < 2
+expect main.gap_ms < 60
+shot shorter
+
+# Let go and taken up again, it is as long as it was left, and the other deck has its own.
+click a.loop
+expect a.loop == none
+expect a.loop_length == 1
+key 6
+expect a.loop == 1
+expect b.loop_length == 4
+
+# With its key held, sliding two fingers right or up makes it longer, and left or down shorter.
+key 6
+press 6
+expect a.loop == 1
+swipe 110 0 0.3
+expect a.loop == 4
+swipe 0 -170 0.3
+expect a.loop == 0.5
+lift 6
+expect a.loop == 0.5
+key 6
+press n
+swipe 0 60 0.2
+lift n
+expect b.loop == 8
+click b.loop_halve
+expect b.loop == 4
+click b.loop_double
+key n
+expect b.loop == none
+
+# So does a roll, which leaves the loop's own length alone.
+press shift-6
+expect a.loop == 0.5
+swipe -60 0 0.2
+expect a.loop == 0.25
+lift shift-6
+expect a.loop == none
+expect a.loop_length == 0.5
+
+# There is a shortest and a longest.
+click a.loop_halve
+click a.loop_halve
+click a.loop_halve
+click a.loop_halve
+click a.loop_halve
+expect a.loop_length == 0.03125
+hover b.loop_halve
+shot shortest
+click b.loop_double
+click b.loop_double
+click b.loop_double
+click b.loop_double
+expect b.loop_length == 64

@@ -1,0 +1,87 @@
+# Checking a blend in the headphones before the room hears it, and how loud they are.
+library house:124 techno:131
+double row.0
+double row.1
+expect headphones.mix == 0
+expect headphones.volume == none
+shot without
+click output.headphones
+click choice.2
+expect output.headphones == Headset
+expect headphones.volume == none
+
+# At the bottom they play only the decks that are lit, and at the top only what the room hears.
+click b.monitor
+click a.play
+wait 1
+expect main.peak > 0.1
+expect headphones.peak < 0.001
+drag headphones.mix 1
+wait 1
+expect headphones.peak > 0.1
+drag a.fader 0
+click b.play
+drag b.fader 0
+wait 1
+expect main.peak < 0.001
+expect headphones.peak < 0.001
+
+# In between they play both, and the room hears none of it.
+press `
+swipe 0 -200 0.2
+expect headphones.mix ~ 0.5 0.001
+shot blending
+lift `
+wait 1
+expect headphones.peak > 0.1
+expect main.peak < 0.001
+
+# Two taps put it back, and it goes on working while the mixer is closed.
+key `
+key `
+wait 0.6
+expect headphones.mix == 0
+grab edge.mixer_left
+move 300 0 0.2
+release
+wait 0.2
+expect headphones.mix == none
+press `
+swipe 0 100 0.2
+lift `
+double edge.mixer_left
+wait 0.2
+expect headphones.mix ~ 0.25 0.001
+
+# How loud they are is with the choice of them, and changes nothing for the room.
+double b.fader
+click output.headphones
+expect headphones.volume == 1
+drag headphones.volume 0.5
+expect headphones.volume == 0.5
+shot volume
+wait 1
+expect headphones.peak > 0.02
+drag headphones.volume 0
+wait 1
+expect headphones.peak < 0.001
+expect main.peak > 0.1
+drag headphones.volume 0.3
+click output.headphones
+expect headphones.volume == none
+
+# Next time they are as loud, but play only the decks that are lit.
+restart
+wait 0.2
+expect headphones.mix == 0
+click output.headphones
+expect headphones.volume ~ 0.3 0.001
+double headphones.volume
+wait 0.6
+expect headphones.volume == 1
+
+# There is nothing to turn down once there are none.
+click choice.0
+wait 0.2
+click output.headphones
+expect headphones.volume == none
