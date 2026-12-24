@@ -14,6 +14,9 @@ You need [Rust](https://rustup.rs) and macOS.
 make release MUSIC=~/Music
 ```
 
+`make app` builds `target/Open DJ.app`, to put in Applications. It also opens mixes and music from the
+Finder.
+
 Keep your left hand on the keyboard and your right on the trackpad. The small letter on each control
 is its key. Deck A has the top two rows, deck B the bottom two.
 
@@ -23,15 +26,16 @@ is its key. Deck A has the top two rows, deck B the bottom two.
 | Sync; hold for tempo | `3` | `c` |
 | Headphones; hold for trim | `4` | `v` |
 | Jump four beats; hold to move the track | `5` | `b` |
-| Loop four beats; with shift, roll while held | `6` | `n` |
+| Loop; hold and slide to resize it; with shift, roll while held | `6` | `n` |
 | Hold for key | `7` | `m` |
-| Hold for high, mid, low, level, filter, echo | `q` `w` `e` `r` `t` `y` | `a` `s` `d` `f` `g` `h` |
+| Hold for high, mid, low, fader, filter, echo | `q` `w` `e` `r` `t` `y` | `a` `s` `d` `f` `g` `h` |
 
 **Loading.** Hold `tab` and slide two fingers to choose a track, then press `q` to load it on deck A
-or `a` for deck B. You can also drag it there, or point at it and press Load A or Load B.
+or `a` for deck B. You can also drag it there, from the library or the
+Finder, or point at it and press Load A or Load B.
 
 **Sliders.** Hold the key and slide two fingers up or down; add shift for finer movement. Several held
-together move together. Hold the same EQ band or level on both decks and slide sideways to trade it
+together move together. Hold the same EQ band or fader on both decks and slide sideways to trade it
 between them. To ease one back to where it rests, tap its key twice, or for tempo and trim tap it once
 with shift.
 
@@ -39,7 +43,11 @@ with shift.
 playing one speeds up or slows down a little, to line up the beats by ear. Tap to jump forward four
 beats, and with shift to jump back.
 
-**Effects.** An echo repeats the last beat, quieter each time, and goes on after the level closes, so it
+**Loops.** The loop button shows how many beats it goes round. The arrows beside it halve and double
+that, before the loop starts or while it goes round, from 1/32 of a beat to 16 bars. From the keyboard,
+keep the loop's key down and slide right for longer or left for shorter.
+
+**Effects.** An echo repeats the last beat, quieter each time, and goes on after the fader closes, so it
 can carry a song out. A roll repeats half a beat, and when let go the song is where it would have been
 without it. Changing the key moves a song up or down in semitones without changing its speed.
 
@@ -47,18 +55,18 @@ without it. Changing the key moves a song up or down in semitones without changi
 deck B. Tap space twice for the middle.
 
 Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
-place. Stopped anywhere else, the button reads SET CUE and moves the mark. A lit headphone button
-means you hear that deck in your headphones, whatever its level in the room; light both to hear them
-together. Choose speakers and headphones at the top right of the library.
+place. Stopped anywhere else, the button reads Set Cue and moves the mark. A lit headphone button
+means you hear that deck in your headphones, whatever its fader is at; light both to hear them
+together. Choose speakers and headphones at the top right of the window.
 
-**The window.** Drag the gap between two panels to resize them, or far enough to close the waveforms,
+**The window.** Drag the line between two panels to resize them, or far enough to close the waveforms,
 the mixer or the library. It catches at its original place, and a double click returns it there. Keys
 go on working for whatever is closed.
 
 ## Mixes as text
 
 A mix can be written down, performed by the app, and followed on screen as it happens. Choose File ›
-Perform Mix, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
+Perform Mix, drop it on the window, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
 
 ```
 section "Trade the bass"
@@ -100,7 +108,8 @@ then
 ```
 
 Beats are counted from 1, and `then` is as the last round ends. Beside each moment the app shows when
-in the mix it comes, and counts down to the next.
+in the mix it comes, and counts down to the next. Songs are written in the colour of their deck, what
+is over is dimmed, and the text keeps up by itself until you scroll away from it.
 
 A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
 tempo does not change its key. There is one way to write everything, and a mix that is written
@@ -132,3 +141,7 @@ click b.sync
 wait 3
 expect heard.offset_ms ~ 0 1
 ```
+
+## License
+
+[MIT](LICENSE)

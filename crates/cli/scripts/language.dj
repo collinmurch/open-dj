@@ -15,7 +15,7 @@ prepare h "house" on deck a
   cue at 0:10.1
 expect a.bpm ~ 124 0.01
 expect a.position ~ 10.25 0.03
-expect a.cue == CUE
+expect a.cue == Cue
 h.play on
 at h 0:12
   t.play on

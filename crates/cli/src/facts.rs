@@ -84,6 +84,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         add(format!("{name}.beat"), deck.beat.into());
         add(format!("{name}.bpm"), deck.bpm.into());
         add(format!("{name}.speed"), deck.tempo.into());
+        add(format!("{name}.loop_length"), view.loop_beats(id).into());
     }
     for control in view.controls() {
         let shown = match control {

@@ -134,3 +134,18 @@ pub fn key_that(chord: Option<&str>, is: impl Fn(KeyAction) -> bool) -> Option<&
         .find(|(_, action)| is(*action))
         .map(|(key, _)| key)
 }
+
+/// How to work `control` from the keyboard, in words.
+pub fn how_to(control: Control) -> Option<String> {
+    let key = key_for(control, None)?;
+    let is_loop = matches!(control, Control::Deck(_, DeckControl::Loop));
+    let action = action_for(key, None)?;
+    Some(match action {
+        KeyAction::Press(_) if is_loop => {
+            format!("{key}; hold and slide to resize; with shift, roll")
+        }
+        KeyAction::PressOrRide(pressed, _) if pressed == control => key.to_owned(),
+        KeyAction::Press(_) => key.to_owned(),
+        _ => format!("hold {key} and slide"),
+    })
+}

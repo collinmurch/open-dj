@@ -2,11 +2,13 @@
 
 use crate::DjView;
 use analysis::Analyzed;
+use anyhow::Context as _;
 use engine::{Command, DeckCommand, DeckId, Track, TrackId};
 use gpui::{Context, PathPromptOptions, SharedString, Task, prelude::*};
 use library::{Entry, Library, Summary};
 use std::{
     cell::RefCell,
+    mem,
     path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -16,22 +18,36 @@ use std::{
 pub(crate) const READERS: usize = 3;
 
 impl DjView {
-    pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {
+    /// Asks for a file, or a folder, and does something with it.
+    pub(crate) fn choose(
+        &mut self,
+        is_folder: bool,
+        prompt: &'static str,
+        open: fn(&mut Self, PathBuf, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
+            files: !is_folder,
+            directories: is_folder,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(prompt.into()),
         });
         cx.spawn(async move |view, cx| {
-            if let Ok(Ok(Some(mut folders))) = chosen.await
-                && let Some(folder) = folders.pop()
+            if let Ok(Ok(Some(mut paths))) = chosen.await
+                && let Some(path) = paths.pop()
             {
-                view.update(cx, |view, cx| view.open_folder(folder, cx))
-                    .ok();
+                view.update(cx, |view, cx| open(view, path, cx)).ok();
             }
         })
         .detach();
+    }
+
+    pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        self.choose(true, "Open", Self::open_folder, cx);
+    }
+
+    pub(crate) fn choose_mix(&mut self, cx: &mut Context<Self>) {
+        self.choose(false, "Perform", Self::open_mix, cx);
     }
 
     /// Shows what is in `folder` at once, then reads whatever is new.
@@ -39,6 +55,7 @@ impl DjView {
         self.status = None;
         self.unread = 0;
         self.is_scanning = true;
+        self.adding = Task::ready(());
         let library = self.library.clone();
         let scan = cx.background_spawn(async move {
             let files = library::find(&folder)?;
@@ -58,6 +75,40 @@ impl DjView {
             })
             .ok();
         })];
+    }
+
+    /// A folder is opened and a mix is performed. Music is added to the library, and put on the deck it
+    /// was dropped on.
+    pub fn open_paths(&mut self, paths: &[PathBuf], deck: Option<DeckId>, cx: &mut Context<Self>) {
+        let is_mix = |path: &&PathBuf| path.extension().is_some_and(|end| end == "dj");
+        if let Some(mix) = paths.iter().find(is_mix) {
+            return self.open_mix(mix.clone(), cx);
+        }
+        let (library, paths) = (self.library.clone(), paths.to_vec());
+        // What is being looked through replaces everything, so this has to come after.
+        let scan = match self.is_scanning {
+            true => mem::take(&mut self.library_jobs),
+            false => Vec::new(),
+        };
+        self.adding = cx.spawn(async move |view, cx| {
+            for job in scan {
+                job.await;
+            }
+            let added = cx.background_spawn(async move { add(&library, &paths) });
+            let added = added.await;
+            view.update(cx, |view, cx| match added {
+                Ok(Added::Folder(folder)) => view.open_folder(folder, cx),
+                Ok(Added::Tracks { entries, first }) => {
+                    view.show_entries(entries, cx);
+                    view.select(first, cx);
+                    if let Some(deck) = deck {
+                        view.load_selected(deck, cx);
+                    }
+                }
+                Err(error) => view.report(error, cx),
+            })
+            .ok();
+        });
     }
 
     fn show_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
@@ -91,8 +142,7 @@ impl DjView {
                 }
             })
         };
-        // The scan that led here is the first of these jobs, and is still running.
-        self.library_jobs.extend((0..READERS).map(reader));
+        self.library_jobs = (0..READERS).map(reader).collect();
         cx.notify();
     }
 
@@ -197,6 +247,39 @@ impl DjView {
         let entry = self.entries.iter().find(|entry| entry.id == track);
         entry.map_or_else(SharedString::default, |entry| entry.title.clone().into())
     }
+}
+
+/// What opening something from outside comes to.
+enum Added {
+    /// Not added, but to be opened instead of what is there.
+    Folder(PathBuf),
+    Tracks {
+        entries: Vec<Entry>,
+        first: usize,
+    },
+}
+
+fn add(library: &Mutex<Library>, paths: &[PathBuf]) -> anyhow::Result<Added> {
+    if let [folder] = paths
+        && folder.is_dir()
+    {
+        return Ok(Added::Folder(folder.clone()));
+    }
+    let mut files = Vec::new();
+    for path in paths {
+        files.extend(library::find(path)?);
+    }
+    let first = files
+        .first()
+        .context("This is not music that can be played")?;
+    let mut library = lock(library);
+    library.add(&files)?;
+    let entries = library.entries()?;
+    let first = entries.iter().position(|entry| entry.path == first.path());
+    Ok(Added::Tracks {
+        entries,
+        first: first.context("It is not in the library")?,
+    })
 }
 
 /// Reads a file, and remembers for next time what that teaches.

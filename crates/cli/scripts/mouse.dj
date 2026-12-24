@@ -72,3 +72,13 @@ expect a.fader ~ 0.6 0.001
 expect b.trim ~ 0.2 0.001
 expect crossfader ~ 0.3 0.001
 shot moved
+
+# What was pointed at before a mix was opened is not once it is closed.
+library Glass_Harbour:124:40 Night_Bus:128:40
+hover row.1
+perform mixes/bass_swap.dj
+wait 0.2
+click stop_mix
+click a.load
+wait 0.2
+expect a.deck == "Glass Harbour"

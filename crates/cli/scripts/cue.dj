@@ -3,14 +3,14 @@ library house:120:12
 press tab
 key q
 lift tab
-expect a.cue == CUE
+expect a.cue == Cue
 
 # Stopped anywhere else, it marks that place.
 drag a.overview 0.5
-expect a.cue == "SET CUE"
+expect a.cue == "Set Cue"
 shot moved
 key 1
-expect a.cue == CUE
+expect a.cue == Cue
 expect a.cue_point ~ 6 0.1
 
 # Held at the mark, it plays from there until let go.
@@ -56,7 +56,7 @@ click a.play
 wait 7
 expect a.play == false
 expect a.position == 12
-expect a.cue == CUE
+expect a.cue == Cue
 key 1
 expect a.position ~ 6 0.1
 

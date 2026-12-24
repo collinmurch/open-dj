@@ -1,23 +1,101 @@
+//! How everything looks: the only place for colours, sizes and corners. A part of the interface asks
+//! for what something is, such as `selected`, and never for a colour or a number of its own.
+//!
+//! What shows sound is square, and what is pressed has round corners. The decks' accents are the only
+//! hues, besides `warning`, so that colour always says which deck.
+
 use engine::DeckId;
-use gpui::{Hsla, rgb};
+use gpui::{Font, FontFeatures, Hsla, Pixels, px, rgb, white};
+use std::sync::{Arc, LazyLock};
 
-pub const TEXT_FONT: &str = "IBM Plex Sans";
-pub const NUMBER_FONT: &str = "Lilex";
+/// The system's own.
+pub const TEXT_FONT: &str = ".SystemUIFont";
+/// For the text of a mix, which is lined up by its characters.
+pub const CODE_FONT: &str = "Lilex";
 
-pub fn background() -> Hsla {
-    rgb(0x0f1013).into()
+/// Captions, and the keys on controls.
+pub const CAPTION: Pixels = px(10.0);
+/// Words on the buttons of a deck.
+pub const LABEL: Pixels = px(11.0);
+/// The text of a mix, whose letters are wide.
+pub const CODE: Pixels = px(12.0);
+/// Everything else.
+pub const BODY: Pixels = px(13.0);
+/// The one number on a deck to be read from afar.
+pub const DISPLAY: Pixels = px(26.0);
+
+/// The corners of what is pressed, and of what floats.
+pub const ROUND: Pixels = px(6.0);
+/// The same, for what is small or is inside something with round corners.
+pub const SLIGHTLY_ROUND: Pixels = px(4.0);
+
+/// The height of a button in the title bar, and of anything else that is not played.
+pub const BUTTON: Pixels = px(26.0);
+/// The height of a button that is played.
+pub const PAD: Pixels = px(34.0);
+
+/// From the edge of a pane to what is in it, and between its parts.
+pub const INSET: f32 = 12.0;
+/// Between two panes.
+pub const HAIRLINE: f32 = 1.0;
+
+/// Digits as wide as each other, so that nothing moves as they change.
+pub fn digits() -> Font {
+    static DIGITS: LazyLock<Font> = LazyLock::new(|| Font {
+        features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
+        ..gpui::font(TEXT_FONT)
+    });
+    DIGITS.clone()
 }
 
-pub fn panel() -> Hsla {
+/// Behind everything.
+pub fn pane() -> Hsla {
     rgb(0x17191e).into()
 }
 
-pub fn raised() -> Hsla {
-    rgb(0x23262d).into()
+/// The title bar, which is a little nearer than the panes, as the system's own are.
+pub fn bar() -> Hsla {
+    rgb(0x22252c).into()
 }
 
+/// Sunk into a pane: where sound is drawn, and what slides along.
+pub fn well() -> Hsla {
+    rgb(0x0c0d10).into()
+}
+
+/// Between two panes, and around what floats over them.
+pub fn hairline() -> Hsla {
+    rgb(0x2c3038).into()
+}
+
+/// A button.
+pub fn raised() -> Hsla {
+    rgb(0x252932).into()
+}
+
+/// A button that is pointed at.
 pub fn hovered() -> Hsla {
-    rgb(0x30343d).into()
+    rgb(0x343a46).into()
+}
+
+/// A row that is pointed at, which is always fainter than one that is `selected`.
+pub fn row_hovered() -> Hsla {
+    rgb(0x1f2229).into()
+}
+
+/// The row that keys act on, or that is happening.
+pub fn selected() -> Hsla {
+    rgb(0x343a46).into()
+}
+
+/// What is moved along a slider, while nobody does.
+pub fn handle() -> Hsla {
+    rgb(0x4d5462).into()
+}
+
+/// The brightest there is: a playhead, a beat, or what is in hand. Fainter, it lights what is under it.
+pub fn bright() -> Hsla {
+    white()
 }
 
 pub fn text() -> Hsla {
@@ -25,11 +103,17 @@ pub fn text() -> Hsla {
 }
 
 pub fn muted() -> Hsla {
-    rgb(0x858b96).into()
+    rgb(0x9096a1).into()
 }
 
+/// On something bright.
+pub fn ink() -> Hsla {
+    rgb(0x0c0d10).into()
+}
+
+/// Far from both accents.
 pub fn warning() -> Hsla {
-    rgb(0xff6b5e).into()
+    rgb(0xff4b6b).into()
 }
 
 pub fn accent(deck: DeckId) -> Hsla {

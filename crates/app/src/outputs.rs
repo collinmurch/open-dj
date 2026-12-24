@@ -103,11 +103,23 @@ impl Outputs {
 
     /// What a bus plays through now.
     pub fn current(&self, bus: Bus) -> SharedString {
-        let chosen = self
-            .choices(bus)
-            .into_iter()
-            .find(|choice| choice.is_chosen);
-        chosen.map_or_else(SharedString::default, |choice| choice.label)
+        let route = self.wanted.available(&self.connected);
+        let mut connected = self.connected.iter();
+        let (output, none) = match bus {
+            // Only the menu says if it is the system's choice, as there is little room for names.
+            Bus::Main => (
+                connected.find(|output| match &route.main {
+                    Some(outlet) => output.outlet == *outlet,
+                    None => output.is_default,
+                }),
+                "System output",
+            ),
+            Bus::Headphones => (
+                connected.find(|output| Some(&output.outlet) == route.headphones.as_ref()),
+                "No headphones",
+            ),
+        };
+        output.map_or(none.into(), |output| output.name.clone().into())
     }
 }
 

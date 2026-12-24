@@ -1,0 +1,29 @@
+# Files dragged in from the Finder do what they are for. Music joins the library, and goes on the deck
+# it is dropped on.
+library house:124 techno:131
+drop visitor:128 a.deck
+expect a.deck == visitor
+expect a.bpm ~ 128 0.05
+expect message == "3 tracks"
+expect selected == visitor
+expect row.0 == house
+drop guest:120 row.0
+expect message == "4 tracks"
+expect selected == guest
+expect a.deck == visitor
+expect b.deck == "Drag a track here"
+click a.play
+wait 0.5
+expect main.peak > 0.1
+drop guest:120 b.waveform
+expect b.deck == guest
+expect message == "4 tracks"
+
+# A mix is performed, and a folder is opened, even one without music.
+library Glass_Harbour:124:40 Night_Bus:128:40
+drop mixes/bass_swap.dj row.0
+wait 0.5
+expect performing == true
+click stop_mix
+drop ../tests a.deck
+expect message == ""

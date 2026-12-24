@@ -1,9 +1,10 @@
 //! How the window is shared out between its panels.
 
 use crate::{
-    Control, DjView, theme,
+    Control, DjView,
+    motion::{Glide, Glow},
+    theme::{self, HAIRLINE},
     view::Grip,
-    widgets::{HEADING, PANEL_INSET},
 };
 use gpui::{
     Context, CursorStyle, IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Size, canvas,
@@ -11,19 +12,16 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Around the window's contents, and between its panels.
-pub const GAP: f32 = 8.0;
-pub const BETWEEN_STRIPS: f32 = 2.0;
+/// The height of the title bar.
+pub const BAR: f32 = 40.0;
 
 const LEAST_STRIP: f32 = 32.0;
 const LEAST_DECK_HEIGHT: f32 = 180.0;
 /// Any narrower, and the words on its buttons meet their keys.
-const LEAST_DECK_WIDTH: f32 = 311.0;
-const LEAST_MIXER: f32 = 462.0;
-/// Its heading always shows, as that is where problems are reported and outputs are chosen.
-const CLOSED_LIBRARY: f32 = HEADING + 2.0 * PANEL_INSET;
+const LEAST_DECK_WIDTH: f32 = 326.0;
+pub const LEAST_MIXER: f32 = 462.0;
 /// Room for one row.
-const LEAST_LIBRARY: f32 = CLOSED_LIBRARY + 38.0;
+const LEAST_LIBRARY: f32 = 44.0;
 /// How near an edge must come to its original place to jump to it.
 const SNAP: f32 = 10.0;
 
@@ -97,32 +95,34 @@ impl Default for Layout {
     }
 }
 
-/// The sizes that fit the window. The library has whatever height is left.
+/// The sizes that fit the window.
 #[derive(Clone, Copy, Debug)]
 pub struct Panels {
     pub strip: f32,
     pub decks: f32,
     pub mixer: f32,
-    pub library_open: bool,
+    /// Whatever height is left, or 0 if it is closed.
+    pub library: f32,
 }
 
 impl Panels {
+    /// The height of the moving waveforms, with a line under each.
     fn strips(&self) -> f32 {
         match self.strip {
             0.0 => 0.0,
-            strip => 2.0 * strip + BETWEEN_STRIPS,
+            strip => 2.0 * (strip + HAIRLINE),
         }
     }
 
     /// The middle of an edge, down or across the window.
     fn place_of(&self, edge: Edge, window: Size<Pixels>) -> f32 {
         let center = f32::from(window.width) / 2.0;
-        let waveforms = GAP + self.strips() + GAP / 2.0;
+        let waveforms = BAR + self.strips();
         match edge {
-            Edge::Waveforms => waveforms,
-            Edge::Decks => waveforms + GAP + self.decks,
-            Edge::MixerLeft => center - (self.mixer + GAP) / 2.0,
-            Edge::MixerRight => center + (self.mixer + GAP) / 2.0,
+            Edge::Waveforms => waveforms - HAIRLINE / 2.0,
+            Edge::Decks => waveforms + self.decks + HAIRLINE / 2.0,
+            Edge::MixerLeft => center - (self.mixer + HAIRLINE) / 2.0,
+            Edge::MixerRight => center + (self.mixer + HAIRLINE) / 2.0,
         }
     }
 
@@ -138,10 +138,31 @@ impl Panels {
     /// Whether what an edge resizes is closed.
     fn is_closed_at(&self, edge: Edge) -> bool {
         match edge {
-            Edge::Decks => !self.library_open,
+            Edge::Decks => self.library == 0.0,
             _ => self.size_at(edge) == 0.0,
         }
     }
+
+    /// Part of the way from these to others.
+    fn toward(&self, to: &Self, along: f32, window: Size<Pixels>) -> Self {
+        let between = |from: f32, to: f32| (from + (to - from) * along).round();
+        let mut panels = Self {
+            strip: between(self.strip, to.strip),
+            decks: 0.0,
+            mixer: between(self.mixer, to.mixer),
+            library: between(self.library, to.library),
+        };
+        let line = if panels.library > 0.0 { HAIRLINE } else { 0.0 };
+        panels.decks = Layout::height(window) - panels.strips() - panels.library - line;
+        panels
+    }
+}
+
+/// Panels on their way to where they are now meant to be.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Settling {
+    from: Panels,
+    along: Glide,
 }
 
 /// `least` wins if the two disagree.
@@ -171,25 +192,26 @@ fn close(size: f32, least: f32) -> f32 {
 }
 
 impl Layout {
-    /// What the panels and the edges between them have to share.
+    /// What the panels and the lines between them have to share.
     fn height(window: Size<Pixels>) -> f32 {
-        f32::from(window.height) - 4.0 * GAP
+        f32::from(window.height) - BAR
     }
 
+    /// With the line over it.
     fn least_library(&self) -> f32 {
         match self.library_open {
-            true => LEAST_LIBRARY,
-            false => CLOSED_LIBRARY,
+            true => LEAST_LIBRARY + HAIRLINE,
+            false => 0.0,
         }
     }
 
     fn most_strip(&self, window: Size<Pixels>) -> f32 {
         let room = Self::height(window) - self.least_library() - LEAST_DECK_HEIGHT;
-        ((room - BETWEEN_STRIPS) / 2.0).floor()
+        (room / 2.0 - HAIRLINE).floor()
     }
 
     fn most_mixer(window: Size<Pixels>) -> f32 {
-        f32::from(window.width) - 4.0 * GAP - 2.0 * LEAST_DECK_WIDTH
+        f32::from(window.width) - 2.0 * (LEAST_DECK_WIDTH + HAIRLINE)
     }
 
     pub fn fit(&self, window: Size<Pixels>) -> Panels {
@@ -197,11 +219,15 @@ impl Layout {
             strip: stay_closed(self.strip, LEAST_STRIP, self.most_strip(window)),
             decks: 0.0,
             mixer: stay_closed(self.mixer, LEAST_MIXER, Self::most_mixer(window)),
-            library_open: self.library_open,
+            library: 0.0,
         };
-        let room = Self::height(window) - panels.strips() - self.least_library();
-        let wanted = if self.library_open { self.decks } else { room };
-        panels.decks = within(wanted, LEAST_DECK_HEIGHT, room);
+        let room = Self::height(window) - panels.strips();
+        let most = room - self.least_library();
+        let wanted = if self.library_open { self.decks } else { most };
+        panels.decks = within(wanted, LEAST_DECK_HEIGHT, most);
+        if self.library_open {
+            panels.library = (room - panels.decks - HAIRLINE).max(1.0);
+        }
         panels
     }
 
@@ -210,24 +236,23 @@ impl Layout {
         let original = Self::default();
         match edge {
             Edge::Waveforms => {
-                let strips = place - GAP - GAP / 2.0;
-                let strip = (strips - BETWEEN_STRIPS) / 2.0;
+                let strip = (place + HAIRLINE / 2.0 - BAR) / 2.0 - HAIRLINE;
                 let strip = close(snap(strip, original.strip, SNAP / 2.0), LEAST_STRIP);
                 self.strip = stay_closed(strip, LEAST_STRIP, self.most_strip(window));
             }
             Edge::Decks => {
-                let panels = self.fit(window);
-                let decks = place - panels.place_of(Edge::Waveforms, window) - GAP;
-                let room = Self::height(window) - panels.strips();
-                self.library_open = room - decks > (CLOSED_LIBRARY + LEAST_LIBRARY) / 2.0;
+                let strips = self.fit(window).strips();
+                let decks = place - HAIRLINE / 2.0 - BAR - strips;
+                let room = Self::height(window) - strips;
+                self.library_open = room - decks > LEAST_LIBRARY / 2.0;
                 if self.library_open {
                     let decks = snap(decks, original.decks, SNAP);
-                    self.decks = within(decks, LEAST_DECK_HEIGHT, room - LEAST_LIBRARY);
+                    self.decks = within(decks, LEAST_DECK_HEIGHT, room - self.least_library());
                 }
             }
             Edge::MixerLeft | Edge::MixerRight => {
                 let from_center = (place - f32::from(window.width) / 2.0).abs();
-                let mixer = snap(2.0 * from_center - GAP, original.mixer, 2.0 * SNAP);
+                let mixer = snap(2.0 * from_center - HAIRLINE, original.mixer, 2.0 * SNAP);
                 let mixer = close(mixer, LEAST_MIXER);
                 self.mixer = stay_closed(mixer, LEAST_MIXER, Self::most_mixer(window));
             }
@@ -248,8 +273,37 @@ impl Layout {
 }
 
 impl DjView {
+    /// Where the panels are meant to be.
     pub fn panels(&self) -> Panels {
         self.layout.fit(self.window_size)
+    }
+
+    /// Whether one is still opening or closing.
+    pub(crate) fn is_settling(&self) -> bool {
+        self.settling.is_some()
+    }
+
+    /// Where the panels are, on their way there. To be called once before drawing.
+    pub(crate) fn settle_panels(&mut self) -> Panels {
+        let panels = self.panels();
+        let Some(Settling { from, along }) = self.settling else {
+            return panels;
+        };
+        let along = along.place(&self.motion);
+        if along >= 1.0 {
+            self.settling = None;
+            return panels;
+        }
+        from.toward(&panels, along, self.window_size)
+    }
+
+    fn begin_settling(&mut self) {
+        let mut along = Glide::at(0.0);
+        along.go(1.0, &self.motion);
+        self.settling = Some(Settling {
+            from: self.shown,
+            along,
+        });
     }
 
     fn grip_edge(&mut self, edge: Edge, pointer: Point<Pixels>, cx: &mut Context<Self>) {
@@ -261,6 +315,7 @@ impl DjView {
         cx.notify();
     }
 
+    /// Follows the hand, but opens and closes by itself.
     pub(crate) fn pull_edge(
         &mut self,
         edge: Edge,
@@ -269,29 +324,37 @@ impl DjView {
         cx: &mut Context<Self>,
     ) {
         let place = edge.along(pointer) + offset;
+        let was_closed = self.panels().is_closed_at(edge);
         self.layout.pull(edge, place, self.window_size);
+        if self.panels().is_closed_at(edge) != was_closed {
+            self.begin_settling();
+        }
         cx.notify();
     }
 
-    /// The gap between two panels, which can be dragged. Double clicked, it goes back where it was
-    /// to begin with.
+    /// The line between two panels, which can be dragged from a little way off. Double clicked, it goes
+    /// back where it was to begin with.
     pub(crate) fn edge(&self, edge: Edge, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        const REACH: f32 = 8.0;
         const LINE: f32 = 2.0;
         const HANDLE: f32 = 40.0;
 
         let control = Control::Edge(edge);
         let held = matches!(self.grip, Some(Grip::Edge { edge: held, .. }) if held == edge);
-        let pointed = self.grip.is_none() && self.hovered == Some(control);
+        let is_worked = held || self.is_pointed(control);
+        let glow = self.motion.glow(control, Glow::Pointed, is_worked);
         let closed = self.panels().is_closed_at(edge);
-        let line = div()
-            .rounded_full()
-            .bg(if held { theme::text() } else { theme::muted() })
-            .map(|line| match (edge.is_upright(), held || pointed) {
-                (true, true) => line.w(px(LINE)).h_full(),
-                (false, true) => line.h(px(LINE)).w_full(),
+        let color = if held { theme::text() } else { theme::muted() };
+        let line = |long: bool| {
+            let line = div().absolute().rounded_full();
+            let middle = px((REACH - LINE) / 2.0);
+            match (edge.is_upright(), long) {
+                (true, true) => line.left(middle).w(px(LINE)).h_full(),
+                (false, true) => line.top(middle).h(px(LINE)).w_full(),
                 (true, false) => line.w(px(LINE)).h(px(HANDLE)),
                 (false, false) => line.h(px(LINE)).w(px(HANDLE)),
-            });
+            }
+        };
         // The pointer may leave the edge while dragging it.
         let keep_cursor = held.then(|| {
             canvas(
@@ -301,24 +364,49 @@ impl DjView {
             .absolute()
             .size_0()
         });
+        let place = self.shown.place_of(edge, self.window_size);
+        let beside = match edge {
+            // With nothing between them, each still has a place of its own.
+            Edge::MixerLeft if closed => REACH,
+            Edge::MixerRight if closed => 0.0,
+            // Not over what is in the title bar.
+            Edge::Waveforms if closed => 0.0,
+            _ => REACH / 2.0,
+        };
+        let across = f32::from(self.window_size.height) - REACH;
+        let place = match edge.is_upright() {
+            true => place - beside,
+            // The bottom of the window is an edge too, once the library is closed.
+            false => (place - beside).min(across),
+        };
+        let top = BAR + self.shown.strips();
         self.area(control, cx)
-            .flex_none()
+            .absolute()
+            .map(|area| match edge.is_upright() {
+                true => area
+                    .left(px(place))
+                    .w(px(REACH))
+                    .top(px(top))
+                    .h(px(self.shown.decks)),
+                false => area.top(px(place)).h(px(REACH)).left_0().w_full(),
+            })
+            .block_mouse_except_scroll()
             .flex()
             .items_center()
             .justify_center()
             .cursor(edge.cursor())
-            .map(|area| match edge.is_upright() {
-                true => area.w(px(GAP)).h_full(),
-                false => area.h(px(GAP)).w_full(),
+            .when(glow > 0.0, |area| {
+                area.child(line(true).bg(color.opacity(glow)))
             })
             // Something closed leaves a handle to open it by.
-            .when(held || pointed || closed, |area| area.child(line))
+            .when(closed, |area| area.child(line(false).bg(theme::muted())))
             .children(keep_cursor)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, event: &MouseDownEvent, _, cx| {
                     if event.click_count == 2 {
                         view.layout.reset(edge);
+                        view.begin_settling();
                         view.save_settings(cx);
                         cx.notify();
                     } else {

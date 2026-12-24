@@ -12,6 +12,10 @@ pub enum Control {
     OpenFolder,
     /// Puts away the mix being performed.
     StopMix,
+    /// Goes back to where the mix is, after looking elsewhere in its text.
+    Follow,
+    /// Beside the library, or the text of a mix.
+    Scrollbar,
     /// The boundary between two panels.
     Edge(Edge),
     /// Opens the list of places a bus can play.
@@ -52,12 +56,15 @@ pub enum DeckControl {
     Echo,
     Fader,
     Loop,
+    /// Makes the loop half as long, or the next one if there is none.
+    LoopHalve,
+    LoopDouble,
     /// Higher or lower, at the same speed.
     Key,
 }
 
 impl DeckControl {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::Panel,
         Self::Waveform,
         Self::Load,
@@ -75,6 +82,8 @@ impl DeckControl {
         Self::Echo,
         Self::Fader,
         Self::Loop,
+        Self::LoopHalve,
+        Self::LoopDouble,
         Self::Key,
     ];
 
@@ -97,6 +106,8 @@ impl DeckControl {
             Self::Echo => "echo",
             Self::Fader => "fader",
             Self::Loop => "loop",
+            Self::LoopHalve => "loop_halve",
+            Self::LoopDouble => "loop_double",
             Self::Key => "key",
         }
     }
@@ -125,10 +136,51 @@ impl Control {
                 Self::Crossfader,
                 Self::OpenFolder,
                 Self::StopMix,
+                Self::Follow,
+                Self::Scrollbar,
                 Self::Output(Bus::Main),
                 Self::Output(Bus::Headphones),
             ])
             .chain(Edge::ALL.map(Self::Edge))
+    }
+
+    /// What it is, for whoever points at it or has it read out.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Crossfader => "Crossfader",
+            Self::OpenFolder => "Open Folder",
+            Self::StopMix => "Close Mix",
+            Self::Follow => "Back to Now",
+            Self::Scrollbar => "Scroll",
+            Self::Edge(_) => "Drag to resize; double click to put back",
+            Self::Output(Bus::Main) => "Speakers",
+            Self::Output(Bus::Headphones) => "Headphones",
+            Self::Choice(_) => "Output",
+            Self::Row(_) => "Track",
+            Self::Line(_) => "Line",
+            Self::Deck(_, control) => match control {
+                DeckControl::Panel => "Deck",
+                DeckControl::Waveform => "Waveform",
+                DeckControl::Load => "Load",
+                DeckControl::Play => "Play or pause",
+                DeckControl::Cue => "Cue",
+                DeckControl::Sync => "Sync to the other deck",
+                DeckControl::Monitor => "Hear in the headphones",
+                DeckControl::Overview => "Place in the track",
+                DeckControl::Tempo => "Tempo",
+                DeckControl::Trim => "Trim",
+                DeckControl::Eq(Band::Low) => "Low",
+                DeckControl::Eq(Band::Mid) => "Mid",
+                DeckControl::Eq(Band::High) => "High",
+                DeckControl::Filter => "Filter",
+                DeckControl::Echo => "Echo",
+                DeckControl::Fader => "Fader",
+                DeckControl::Loop => "Loop",
+                DeckControl::LoopHalve => "Halve the loop",
+                DeckControl::LoopDouble => "Double the loop",
+                DeckControl::Key => "Key",
+            },
+        }
     }
 
     /// Whether a button that switches something is lit. `None` for every other control.
@@ -313,6 +365,8 @@ impl fmt::Display for Control {
             Self::Crossfader => formatter.write_str("crossfader"),
             Self::OpenFolder => formatter.write_str("open_folder"),
             Self::StopMix => formatter.write_str("stop_mix"),
+            Self::Follow => formatter.write_str("follow"),
+            Self::Scrollbar => formatter.write_str("scrollbar"),
             Self::Edge(edge) => formatter.write_str(edge.name()),
             Self::Output(Bus::Main) => formatter.write_str("output.main"),
             Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),

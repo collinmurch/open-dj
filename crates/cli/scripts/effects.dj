@@ -79,13 +79,17 @@ expect b.echo ~ 0.8 0.001
 t.echo snap to off
 expect b.echo == 0
 
-# The mouse moves them too, and a double click returns them.
+# The mouse moves them too, and a double click eases them back, fast at first.
 drag b.echo 0.3
 expect b.echo ~ 0.3 0.01
 double b.echo
+expect b.echo > 0.1
+expect b.echo < 0.49
+wait 0.5
 expect b.echo == 0
 drag a.echo 0.5
 double a.echo
+wait 0.5
 expect a.echo == 0
 drag b.key 0.9
 expect b.key > 0.8

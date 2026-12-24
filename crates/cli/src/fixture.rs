@@ -1,5 +1,9 @@
 use anyhow::ensure;
-use std::{f64::consts::TAU, fs, path::Path};
+use std::{
+    f64::consts::TAU,
+    fs,
+    path::{Path, PathBuf},
+};
 
 const RATE: u32 = 44_100;
 
@@ -31,7 +35,7 @@ impl<'a> Fixture<'a> {
 
     /// Kicks on the beat, hats off it and panned, and a bass note chosen by the name. Tracks of
     /// two minutes or more have an intro, a break and an outro without kicks.
-    pub fn write(&self, folder: &Path) -> anyhow::Result<()> {
+    pub fn write(&self, folder: &Path) -> anyhow::Result<PathBuf> {
         let spec = hound::WavSpec {
             channels: 2,
             sample_rate: RATE,
@@ -40,9 +44,10 @@ impl<'a> Fixture<'a> {
         };
         let path = folder.join(format!("{}.wav", self.name.replace('_', " ")));
         let Some(bpm) = self.bpm else {
-            return Ok(fs::write(path, "not audio")?);
+            fs::write(&path, "not audio")?;
+            return Ok(path);
         };
-        let mut writer = hound::WavWriter::create(path, spec)?;
+        let mut writer = hound::WavWriter::create(&path, spec)?;
         let beat = 60.0 / bpm;
         let first = 0.25;
         let letters = self.name.bytes().map(u32::from).sum::<u32>();
@@ -75,7 +80,7 @@ impl<'a> Fixture<'a> {
             }
         }
         writer.finalize()?;
-        Ok(())
+        Ok(path)
     }
 }
 

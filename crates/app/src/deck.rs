@@ -2,31 +2,31 @@ use crate::{
     Control, DeckControl, DjView,
     browser::Carried,
     keys, theme, waveform,
-    widgets::{Face, clock, key_hint, number},
+    widgets::{Face, clock, key_hint, number, ring},
 };
 use engine::{CueAction, DeckId};
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Stateful,
-    div, prelude::*, px,
+    Context, Div, ExternalPaths, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent,
+    SharedString, div, prelude::*, px,
 };
 
 const ENDING_SECONDS: f64 = 30.0;
 
 impl DjView {
-    /// Lets a library row be dropped on `area` to load it.
-    fn accepts_tracks(
-        &self,
-        id: DeckId,
-        area: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        area.when(cx.has_active_drag(), |area| {
-            area.border_color(theme::accent(id).opacity(0.35))
+    /// Over a deck while something is dragged, to load it by dropping it there.
+    fn drop_target(&self, id: DeckId, cx: &mut Context<Self>) -> Option<Div> {
+        let accent = theme::accent(id);
+        cx.has_active_drag().then(|| {
+            ring(accent.opacity(0.35), px(0.0))
+                .drag_over::<Carried>(move |style, _, _, _| style.border_color(accent))
+                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(accent))
+                .on_drop(cx.listener(move |view, carried: &Carried, _, cx| {
+                    view.load(id, carried.0.clone(), cx);
+                }))
+                .on_drop(cx.listener(move |view, dropped: &ExternalPaths, _, cx| {
+                    view.open_paths(dropped.paths(), Some(id), cx);
+                }))
         })
-        .drag_over::<Carried>(move |style, _, _, _| style.border_color(theme::accent(id)))
-        .on_drop(cx.listener(move |view, carried: &Carried, _, cx| {
-            view.load(id, carried.0.clone(), cx);
-        }))
     }
 
     pub(crate) fn waveform_strip(
@@ -36,14 +36,11 @@ impl DjView {
     ) -> impl IntoElement + use<> {
         let control = Control::Deck(id, DeckControl::Waveform);
         let deck = *self.snapshot.deck(id);
-        let strip = self
-            .area(control, cx)
-            .h(px(self.panels().strip))
+        self.area(control, cx)
+            .h(px(self.shown.strip))
             .w_full()
             .overflow_hidden()
-            .border_1()
-            .border_color(theme::panel())
-            .bg(theme::panel())
+            .bg(theme::well())
             .when(deck.track.is_some(), |strip| {
                 strip.cursor_grab().on_mouse_down(
                     MouseButton::Left,
@@ -53,6 +50,7 @@ impl DjView {
                 )
             })
             .child(waveform::scrolling(id, deck, self.drawn(id)))
+            .children(self.waveform_veil(id))
             .children(keys::key_for(control, self.chord).map(|key| {
                 key_hint(key, theme::muted())
                     .absolute()
@@ -60,10 +58,22 @@ impl DjView {
                     .right(px(4.0))
                     .px(px(4.0))
                     .py(px(2.0))
-                    .rounded_sm()
-                    .bg(theme::panel().opacity(0.85))
-            }));
-        self.accepts_tracks(id, strip, cx)
+                    .rounded(theme::SLIGHTLY_ROUND)
+                    .bg(theme::well().opacity(0.85))
+            }))
+            .children(self.drop_target(id, cx))
+    }
+
+    /// Over the waveform of a track that has just been loaded, clearing.
+    fn waveform_veil(&self, id: DeckId) -> Option<Div> {
+        let clear = self.arrivals[id as usize].1.place(&self.motion);
+        let veil = || {
+            div()
+                .absolute()
+                .inset_0()
+                .bg(theme::well().opacity(1.0 - clear))
+        };
+        (clear < 1.0).then(veil)
     }
 
     pub(crate) fn deck_panel(
@@ -79,7 +89,7 @@ impl DjView {
             .flex()
             .items_center()
             .gap_3()
-            .h(px(32.0))
+            .h(px(30.0))
             .child(
                 div()
                     .flex_1()
@@ -90,7 +100,7 @@ impl DjView {
             )
             .children(deck.bpm.map(|bpm| {
                 number(format!("{bpm:.2}"))
-                    .text_size(px(26.0))
+                    .text_size(theme::DISPLAY)
                     .text_color(accent)
             }));
 
@@ -115,13 +125,14 @@ impl DjView {
             .slider_area(at(DeckControl::Overview), cx)
             .flex_1()
             .overflow_hidden()
-            .rounded_md()
-            .bg(theme::background())
+            .rounded(theme::SLIGHTLY_ROUND)
+            .bg(theme::well())
             .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
                 let overview = Control::Deck(id, DeckControl::Overview);
                 view.point_at(overview, event.position, cx);
             }))
-            .child(waveform::overview(id, deck, self.drawn(id), pointed));
+            .child(waveform::overview(id, deck, self.drawn(id), pointed))
+            .children(self.waveform_veil(id));
 
         let mut button = |control, face| {
             let needs_track = matches!(control, DeckControl::Cue | DeckControl::Play);
@@ -141,25 +152,14 @@ impl DjView {
                 Face::Text(cue_label(deck.cue_action).into()),
             ),
             button(DeckControl::Play, Face::Icon(play)),
-            button(DeckControl::Sync, Face::Text("SYNC".into())),
-            button(
-                DeckControl::Loop,
-                Face::Text(loop_label(deck.looping.map(|looping| looping.beats))),
-            ),
+            button(DeckControl::Sync, Face::Text("Sync".into())),
         ]);
+        let buttons = buttons.child(self.loop_buttons(id, cx));
 
-        let body = self
-            .place(at(DeckControl::Panel))
+        self.place(at(DeckControl::Panel))
             .flex_1()
             .min_w_0()
-            .p_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(match self.is_shown_by_mix(at(DeckControl::Panel)) {
-                true => accent,
-                false => theme::panel(),
-            })
-            .bg(theme::panel())
+            .p(px(theme::INSET))
             .flex()
             .gap_3()
             .child(
@@ -177,28 +177,49 @@ impl DjView {
             .child(
                 div()
                     .flex()
-                    .child(self.slider(at(DeckControl::Key), "KEY", accent, cx))
-                    .child(self.slider(at(DeckControl::Tempo), "TEMPO", accent, cx)),
-            );
-        self.accepts_tracks(id, body, cx)
+                    .child(self.slider(at(DeckControl::Key), "Key", accent, cx))
+                    .child(self.slider(at(DeckControl::Tempo), "Tempo", accent, cx)),
+            )
+            .children(self.mix_ring(at(DeckControl::Panel), px(0.0)))
+            .children(self.drop_target(id, cx))
+    }
+
+    /// Goes round as many beats as it says, with a button on either side for half as many and twice.
+    fn loop_buttons(&self, id: DeckId, cx: &mut Context<Self>) -> Div {
+        const STEP: f32 = 20.0;
+        const WIDTH: f32 = 46.0;
+
+        let accent = theme::accent(id);
+        let beats = beats_label(self.loop_beats(id));
+        let mut button = |control, face, width| {
+            let button = self.button(Control::Deck(id, control), face, accent, cx);
+            button.flex_none().w(px(width)).rounded_none()
+        };
+        let halve = button(DeckControl::LoopHalve, Face::Icon("less"), STEP);
+        let toggle = button(DeckControl::Loop, Face::Both("loop", beats), WIDTH);
+        let double = button(DeckControl::LoopDouble, Face::Icon("more"), STEP);
+        div()
+            .flex_none()
+            .flex()
+            .gap(px(theme::HAIRLINE))
+            .child(halve.rounded_l(theme::ROUND))
+            .child(toggle)
+            .child(double.rounded_r(theme::ROUND))
     }
 }
 
-/// What repeats, in beats.
-pub fn loop_label(beats: Option<f64>) -> SharedString {
-    match beats {
-        None => "LOOP".into(),
-        Some(beats) if beats < 1.0 && (1.0 / beats).fract() == 0.0 => {
-            format!("1/{:.0}", 1.0 / beats).into()
-        }
-        Some(beats) => format!("{beats}").into(),
+fn beats_label(beats: f64) -> SharedString {
+    if beats < 1.0 && (1.0 / beats).fract() == 0.0 {
+        format!("1/{:.0}", 1.0 / beats).into()
+    } else {
+        format!("{beats}").into()
     }
 }
 
 /// Says so when pressing would move the cue point, rather than go to it.
 pub fn cue_label(action: CueAction) -> &'static str {
     match action {
-        CueAction::Set => "SET CUE",
-        CueAction::Return | CueAction::Listen => "CUE",
+        CueAction::Set => "Set Cue",
+        CueAction::Return | CueAction::Listen => "Cue",
     }
 }

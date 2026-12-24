@@ -1,4 +1,4 @@
-# A track can be pulled along by its waveform. At normal speed 158 pixels are one second.
+# A track can be pulled along by its waveform. At normal speed 160 pixels are one second.
 library house:120 techno:126
 double row.0
 double row.1
@@ -6,7 +6,7 @@ wait 0.2
 
 # Stopped: it moves, is heard moving, and stays where it is let go.
 grab a.waveform
-move -316 0 1
+move -320 0 1
 expect a.held == true
 expect a.position ~ 2 0.05
 expect main.peak > 0.05
@@ -18,7 +18,7 @@ expect a.held == false
 expect a.play == false
 expect a.position ~ 2 0.02
 grab a.waveform
-move 158 0 0.5
+move 160 0 0.5
 release
 expect a.position ~ 1 0.03
 

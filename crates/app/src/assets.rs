@@ -18,7 +18,11 @@ icons!(
     "speaker",
     "folder",
     "chevron",
-    "check"
+    "check",
+    "close",
+    "less",
+    "more",
+    "loop"
 );
 
 impl AssetSource for Assets {
@@ -33,9 +37,8 @@ impl AssetSource for Assets {
 }
 
 pub fn load_fonts(cx: &App) -> anyhow::Result<()> {
-    cx.text_system().add_fonts(vec![
-        Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/Lilex-Regular.ttf")),
-    ])
+    cx.text_system()
+        .add_fonts(vec![Cow::Borrowed(include_bytes!(
+            "../assets/fonts/Lilex-Regular.ttf"
+        ))])
 }

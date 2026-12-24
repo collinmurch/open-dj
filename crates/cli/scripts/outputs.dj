@@ -1,7 +1,7 @@
 # Choosing where sound plays, as devices come and go.
 library house:124
 double row.0
-expect output.main == "System output (Speakers)"
+expect output.main == Speakers
 expect output.headphones == "No headphones"
 click a.monitor
 expect message == "Choose a headphone output to hear this deck in"
@@ -9,6 +9,8 @@ click a.play
 wait 1
 expect main.peak > 0.1
 expect headphones.peak == 0
+click output.main
+expect choice.0 == "System output (Speakers)"
 click output.headphones
 shot menu
 click choice.2
@@ -47,7 +49,7 @@ expect output.headphones == "Mixer 3/4"
 unplug Mixer
 wait 3
 expect message == "The main output was unplugged. Playing through the system output."
-expect output.main == "System output (Speakers)"
+expect output.main == Speakers
 expect output.headphones == "No headphones"
 wait 1
 expect main.peak > 0.1

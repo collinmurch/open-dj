@@ -2,57 +2,149 @@
 
 use crate::{
     Control, DjView,
-    language::{Line, section, without_comment},
+    language::{Line, Shade, section, shades, without_comment},
+    motion::{Glow, Motion},
     performance::Performance,
-    theme,
-    widgets::{number, panel},
+    scroll::{MARGIN, Scroll},
+    theme::{self, HAIRLINE},
+    widgets::number,
 };
 use gpui::{
-    Context, FontWeight, MouseButton, ScrollStrategy, SharedString, Task, UniformListScrollHandle,
-    div, prelude::*, px, uniform_list,
+    Context, FontWeight, HighlightStyle, MouseButton, Pixels, SharedString, StyledText, Task, div,
+    prelude::*, px, uniform_list,
 };
 use std::{collections::HashMap, ops::Range};
 
+const ROW: Pixels = px(22.0);
+/// Where the times are.
+const GUTTER: f32 = 64.0;
+
+enum Kind {
+    Title,
+    Note,
+    Code,
+}
+
+struct Row {
+    text: SharedString,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    kind: Kind,
+}
+
+impl Row {
+    fn new(line: &str, shades: Vec<(Range<usize>, Shade)>) -> Self {
+        let (text, kind) = if let Some(title) = section(without_comment(line)) {
+            (title, Kind::Title)
+        } else if let Some(note) = line.trim_start().strip_prefix('#') {
+            (note.trim_start(), Kind::Note)
+        } else {
+            (line, Kind::Code)
+        };
+        let color = |shade| match shade {
+            Shade::Word | Shade::Note => theme::muted(),
+            Shade::Track(deck) => theme::accent(deck),
+        };
+        let shades = shades
+            .into_iter()
+            .filter(|_| matches!(kind, Kind::Code))
+            .map(|(range, shade)| (range, color(shade).into()));
+        Self {
+            text: text.to_owned().into(),
+            highlights: shades.collect(),
+            kind,
+        }
+    }
+}
+
+/// What an `every` goes round.
+struct Rounds {
+    /// Its first line.
+    start: usize,
+    /// The last line of each round.
+    ends: Vec<usize>,
+}
+
 /// A mix as it was written, and when everything in it happens.
 pub(crate) struct Page {
-    text: Vec<SharedString>,
+    pub(crate) name: SharedString,
+    rows: Vec<Row>,
     /// For each row that waits for a moment, which lines do, as it may be repeated.
     moments: HashMap<usize, Vec<usize>>,
+    /// For each row that repeats what is under it.
+    rounds: HashMap<usize, Rounds>,
+    /// For each line, how many rows are over and done with when it is the one waited for.
+    done: Vec<usize>,
     /// How many seconds into the mix each line is performed, once that is known.
     pub(crate) times: Vec<f64>,
     /// Finds `times`.
     pub(crate) timing: Option<Task<()>>,
-    scroll: UniformListScrollHandle,
+    pub(crate) scroll: Scroll,
     /// The row that was happening when last drawn.
     row_drawn: Option<usize>,
-    /// That row is out of sight, so the text stays where it is.
+    /// Since it was last drawn.
+    pub(crate) is_scrolled_by_hand: bool,
+    /// Someone is looking at another part, so the text stays where it is.
     is_elsewhere: bool,
 }
 
 impl Page {
-    pub(crate) fn new(text: Vec<String>, lines: &[Line]) -> Self {
+    pub(crate) fn new(name: SharedString, text: &[String], lines: &[Line]) -> Self {
+        let rows = text.iter().zip(shades(text));
+        let rows = rows.map(|(line, shades)| Row::new(line, shades));
+        let rows = rows.collect::<Vec<_>>();
         let mut moments = HashMap::<_, Vec<_>>::new();
+        let mut rounds = HashMap::new();
         for (index, line) in lines.iter().enumerate() {
             if line.is_moment {
                 moments.entry(line.row).or_default().push(index);
+            } else if text[line.row].starts_with("every") {
+                let start = || lines.iter().position(|under| under.row > line.row);
+                let rounds = rounds.entry(line.row).or_insert_with(|| Rounds {
+                    start: start().unwrap_or(index),
+                    ends: Vec::new(),
+                });
+                rounds.ends.push(index);
             }
         }
+        let mut first = rows.len();
+        let done = lines.iter().rev().map(|line| {
+            first = first.min(line.row);
+            // The notes and titles over a moment are about it.
+            let is_over = |row: &&Row| !matches!(row.kind, Kind::Code) || row.text.is_empty();
+            first - rows[..first].iter().rev().take_while(is_over).count()
+        });
+        let mut done = done.collect::<Vec<_>>();
+        done.reverse();
         Self {
-            text: text.into_iter().map(SharedString::from).collect(),
+            name,
+            rows,
             moments,
+            rounds,
+            done,
             times: Vec::new(),
             timing: None,
-            scroll: UniformListScrollHandle::new(),
+            scroll: Scroll::new(ROW),
             row_drawn: None,
+            is_scrolled_by_hand: false,
             is_elsewhere: false,
         }
     }
 
-    /// Keeps the row that is happening in sight, unless someone is looking at another.
-    pub(crate) fn follow(&self, row: usize) {
-        if !self.is_elsewhere {
-            self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+    /// Keeps the row that is happening in sight, unless someone is looking at another. To be called
+    /// before drawing. Returns whether the text has moved.
+    fn follow(&mut self, row: Option<usize>, height: f32, motion: &Motion) -> bool {
+        let has_moved = self.scroll.advance(self.rows.len(), height, motion);
+        let Some(row) = row else { return has_moved };
+        let is_in_sight = self.scroll.shows(row);
+        if std::mem::take(&mut self.is_scrolled_by_hand) {
+            self.is_elsewhere = !is_in_sight;
         }
+        let has_changed = self.row_drawn.replace(row) != Some(row);
+        let is_lost = !is_in_sight && !self.scroll.is_gliding();
+        if !self.is_elsewhere && (has_changed || is_lost) {
+            self.scroll.center(row, motion);
+        }
+        has_moved
     }
 }
 
@@ -82,15 +174,39 @@ impl Performance {
         let time = page.times.get(*next.or(moments.last())?)?;
         Some(clock(*time).into())
     }
+
+    /// Which round it is, beside a row whose rounds are going by.
+    fn round_beside(&self, row: usize) -> Option<SharedString> {
+        let Rounds { start, ends } = self.page.as_ref()?.rounds.get(&row)?;
+        let now = self.marked();
+        let round = ends.partition_point(|end| *end < now) + 1;
+        (now >= *start && round <= ends.len()).then(|| format!("{round} of {}", ends.len()).into())
+    }
 }
 
 impl DjView {
-    fn page(&self) -> Option<&Page> {
+    pub(crate) fn page(&self) -> Option<&Page> {
         self.performance.as_ref()?.page.as_ref()
+    }
+
+    pub(crate) fn page_mut(&mut self) -> Option<&mut Page> {
+        self.performance.as_mut()?.page.as_mut()
     }
 
     pub(crate) fn is_showing_mix(&self) -> bool {
         self.page().is_some()
+    }
+
+    /// Whether the text of the mix is somewhere else than the mix.
+    pub(crate) fn is_looking_elsewhere(&self) -> bool {
+        self.page().is_some_and(|page| page.is_elsewhere)
+    }
+
+    pub(crate) fn look_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = self.page_mut() {
+            page.is_elsewhere = false;
+        }
+        cx.notify();
     }
 
     pub(crate) fn time_beside(&self, row: usize) -> Option<SharedString> {
@@ -98,82 +214,128 @@ impl DjView {
         performance.time_beside(row, self.snapshot.waited)
     }
 
-    /// Notices whether someone has scrolled away from the line that is happening, to look at another.
-    /// To be called before drawing, while it is known where everything was last drawn.
-    pub(crate) fn notice_scrolling(&mut self) {
-        let performance = self.performance.as_mut();
-        let Some(page) = performance.and_then(|performance| performance.page.as_mut()) else {
-            return;
+    /// Returns whether the text of the mix has moved.
+    pub(crate) fn follow_mix(&mut self, height: f32) -> bool {
+        let Some(performance) = &mut self.performance else {
+            return false;
         };
-        let bounds = self.bounds.borrow();
-        let is_drawn = bounds.keys().any(|on| matches!(on, Control::Line(_)));
-        let row = page.row_drawn;
-        page.is_elsewhere =
-            is_drawn && row.is_some_and(|row| !bounds.contains_key(&Control::Line(row + 1)));
+        let row = performance.row_now();
+        let page = performance.page.as_mut();
+        page.is_some_and(|page| page.follow(row, height, &self.motion))
     }
 
-    pub(crate) fn mix_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let list = self.performance.as_mut().and_then(|performance| {
-            let row = performance.row_now();
-            let page = performance.page.as_mut()?;
-            page.row_drawn = row;
+    pub(crate) fn mix_panel(
+        &self,
+        has_moved: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let row = self.line_now().map(|line| line - 1);
+        let list = self.page().map(|page| {
             let rows = cx.processor(|view, rows: Range<usize>, _, cx| {
                 rows.map(|row| view.mix_row(row, cx)).collect::<Vec<_>>()
             });
-            let list = uniform_list("mix", page.text.len(), rows).size_full();
-            Some(list.track_scroll(&page.scroll))
+            uniform_list("mix", page.rows.len(), rows)
+                .track_scroll(&page.scroll.handle)
+                .py(px(MARGIN))
+                .size_full()
         });
-        let is_open = self.panels().library_open;
-        panel()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.browser_heading(cx))
-            .when(is_open, |panel| {
-                panel.child(div().flex_1().min_h_0().children(list))
-            })
+        let line = div()
+            .absolute()
+            .top_0()
+            .left(px(GUTTER))
+            .w(px(HAIRLINE))
+            .h_full()
+            .bg(theme::hairline());
+        let words = self.label(Control::Follow);
+        let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
+            let back = self
+                .plain_button(Control::Follow, "loop", words, cx)
+                .border_1()
+                .border_color(theme::handle())
+                .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)));
+            div()
+                .absolute()
+                .bottom(px(theme::INSET))
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(back)
+        });
+        div()
+            .relative()
+            .size_full()
+            .children(list)
+            .child(line)
+            .children(self.scrollbar(has_moved, row, cx))
+            .children(back)
     }
 
     fn mix_row(&self, row: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let text = self.page().and_then(|page| page.text.get(row));
-        let text = text.cloned().unwrap_or_default();
-        let is_now = self.line_now() == Some(row + 1);
-        let title =
-            section(without_comment(&text)).map(|title| SharedString::from(title.to_owned()));
-        let is_title = title.is_some();
-        let is_note = text.trim_start().starts_with('#');
-        let color = match (is_now || is_title, is_note) {
-            (true, _) => theme::text(),
-            (false, true) => theme::text().opacity(0.75),
-            (false, false) => theme::muted(),
-        };
         let control = Control::Line(row + 1);
-        self.area(control, cx)
-            .h(px(20.0))
-            .px_3()
-            .rounded_sm()
-            .text_size(px(12.0))
-            .text_color(color)
-            .when(!is_note && !is_title, |line| {
-                line.font_family(theme::NUMBER_FONT)
+        let is_now = self.line_now() == Some(row + 1);
+        let performance = self.performance.as_ref();
+        let round = performance.and_then(|performance| performance.round_beside(row));
+        let page = self.page();
+        let done = performance
+            .zip(page)
+            .and_then(|(performance, page)| page.done.get(performance.marked()));
+        let is_done = done.is_none_or(|done| row < *done);
+        let written = page.and_then(|page| page.rows.get(row)).map(|row| {
+            let text =
+                StyledText::new(row.text.clone()).with_highlights(row.highlights.iter().cloned());
+            div()
+                .flex_1()
+                .truncate()
+                .map(|written| match row.kind {
+                    Kind::Title => written.font_weight(FontWeight::SEMIBOLD),
+                    Kind::Note => written.text_color(theme::muted()),
+                    Kind::Code => written.font_family(theme::CODE_FONT).text_size(theme::CODE),
+                })
+                .child(text)
+        });
+        // It was the last to happen, and fades as the next one lights.
+        let glow = self.motion.glow(control, Glow::Performed, is_now);
+        let time = number(self.time_beside(row).unwrap_or_default())
+            .w(px(GUTTER - theme::INSET))
+            .pr(px(theme::INSET))
+            .text_right()
+            .text_size(theme::LABEL)
+            .map(|time| match is_now {
+                true => time.font_weight(FontWeight::SEMIBOLD),
+                false => time.text_color(theme::muted()),
+            });
+        self.list_row(control, ROW, is_now, cx)
+            .pl_0()
+            .when(!is_now && glow > 0.0, |line| {
+                line.bg(theme::pane().blend(theme::selected().opacity(glow)))
             })
-            .when(is_title, |line| line.font_weight(FontWeight::SEMIBOLD))
-            .cursor_pointer()
-            .hover(|style| style.bg(theme::raised()))
-            .when(is_now, |line| line.bg(theme::hovered()))
+            .child(
+                div()
+                    .w(px(3.0))
+                    .h_full()
+                    .mr(px(theme::INSET - 3.0))
+                    .when(is_now, |bar| bar.bg(theme::text())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .when(is_done && !is_now, |line| line.opacity(0.45))
+                    .child(time)
+                    .children(written)
+                    .children(round.map(|round| {
+                        number(round)
+                            .pr(px(theme::INSET))
+                            .text_size(theme::LABEL)
+                            .text_color(theme::muted())
+                    })),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| view.press(control, cx)),
             )
-            .flex()
-            .gap_4()
-            .child(
-                number(self.time_beside(row).unwrap_or_default())
-                    .w(px(36.0))
-                    .text_right(),
-            )
-            .child(title.unwrap_or(text))
     }
 }
