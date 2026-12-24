@@ -11,6 +11,7 @@ extern crate std;
 mod command;
 mod deck;
 mod dsp;
+mod headphones;
 mod mixer;
 mod rehearsal;
 mod score;
@@ -31,6 +32,9 @@ pub mod range {
 
     pub const CROSSFADER: RangeInclusive<f32> = 0.0..=1.0;
     pub const FADER: RangeInclusive<f32> = 0.0..=1.0;
+    /// From only the monitored decks to only what the room hears.
+    pub const HEADPHONE_MIX: RangeInclusive<f32> = 0.0..=1.0;
+    pub const HEADPHONE_VOLUME: RangeInclusive<f32> = 0.0..=1.0;
     pub const EQ_DB: RangeInclusive<f32> = -26.0..=6.0;
     pub const TRIM_DB: RangeInclusive<f32> = -12.0..=12.0;
     pub const FILTER: RangeInclusive<f32> = -1.0..=1.0;

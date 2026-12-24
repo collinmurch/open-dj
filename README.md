@@ -51,13 +51,17 @@ keep the loop's key down and slide right for longer or left for shorter.
 can carry a song out. A roll repeats half a beat, and when let go the song is where it would have been
 without it. Changing the key moves a song up or down in semitones without changing its speed.
 
+**Headphones.** A lit headphone button means you hear that deck in your headphones, whatever its fader
+is at; light both to hear them together. To hear how they blend before the room does, hold `` ` `` and
+slide up: Phones goes from only the lit decks to exactly what the room hears, and two taps put it back.
+Choose speakers and headphones at the top right of the window. Once there are headphones, how loud they
+are is there too.
+
 **The crossfader.** Hold space and slide sideways. With space down, `q` cuts to deck A and `a` to
 deck B. Tap space twice for the middle.
 
 Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
-place. Stopped anywhere else, the button reads Set Cue and moves the mark. A lit headphone button
-means you hear that deck in your headphones, whatever its fader is at; light both to hear them
-together. Choose speakers and headphones at the top right of the window.
+place. Stopped anywhere else, the button reads Set Cue and moves the mark.
 
 **The window.** Drag the line between two panels to resize them, or far enough to close the waveforms,
 the mixer or the library. It catches at its original place, and a double click returns it there. Keys
@@ -121,7 +125,7 @@ line to go on from five seconds before it, forwards or back; a section leads to 
 It stays marked, counting down, until it happens. It sounds as it would have if the mix had been
 played that far, because it has been: the engine goes through it again from the top, silently, in
 about a tenth of a second. Songs that are not on a deck take about half a second more to read. Your
-headphones go on hearing the decks you chose.
+headphones are never up to the mix, and stay as you set them.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work

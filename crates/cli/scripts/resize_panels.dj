@@ -7,7 +7,7 @@ click b.play
 click b.sync
 expect edge.waveforms == 110
 expect edge.decks == 270
-expect edge.mixer_left == 500
+expect edge.mixer_left == 536
 
 # Taller waveforms push the decks down, and the library gives up the room.
 hover edge.waveforms
@@ -55,13 +55,13 @@ grab edge.mixer_left
 move -40 0 0.2
 release
 wait 0.2
-expect edge.mixer_right == 580
+expect edge.mixer_right == 616
 shot mixer_wide
 grab edge.mixer_right
 move -75 0 0.2
 release
 wait 0.2
-expect edge.mixer_left == 462
+expect edge.mixer_left == 498
 shot mixer_narrow
 grab edge.mixer_left
 move 150 0 0.2
@@ -76,10 +76,10 @@ press space
 swipe 100 0 0.2
 lift space
 grab edge.mixer_right
-move 247 0 0.2
+move 265 0 0.2
 release
 wait 0.2
-expect edge.mixer_left == 500
+expect edge.mixer_left == 536
 expect crossfader ~ 0.75 0.001
 double crossfader
 
@@ -123,9 +123,9 @@ release
 wait 0.2
 expect edge.decks == 390
 expect edge.mixer_left == 626
-resize 1116 640
+resize 1152 640
 expect edge.decks < 390
-expect edge.mixer_left == 462
+expect edge.mixer_left == 498
 shot smallest
 grab edge.waveforms
 move 0 -300 0.2

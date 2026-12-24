@@ -243,7 +243,6 @@ impl Deck {
                 self.bend = (self.bend + seconds).clamp(-most, most);
             }
             DeckCommand::ToggleMonitor => self.monitor.target = 1.0 - self.monitor.target,
-            DeckCommand::Monitor(on) => self.monitor.target = f32::from(u8::from(on)),
             DeckCommand::TrimDb(db, pace) => self.trim_db.go(db, pace.seconds(beat)),
             DeckCommand::EqDb(band, db, pace) => self.eq.go(band, db, pace.seconds(beat)),
             DeckCommand::Fader(level, pace) => self.fader.go(level, pace.seconds(beat)),

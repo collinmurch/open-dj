@@ -156,13 +156,16 @@ fn going_elsewhere_in_a_mix_leaves_the_headphones_alone() {
     let mut rig = played(&steps, 7);
     let next = rehearsed(&steps, 9);
     let commands = [
-        Command::Deck(A, Monitor(true)),
+        Command::Deck(A, ToggleMonitor),
+        Command::HeadphoneMix(0.25, Pace::AT_ONCE),
+        Command::HeadphoneVolume(0.5, Pace::AT_ONCE),
         Command::Become(Box::new(next.engine)),
     ];
     let (main, cue) = (&mut [][..], &mut [][..]);
     rig.engine.render(commands, Output { main, cue });
-    let monitors = rig.engine.snapshot().decks.map(|deck| deck.monitor);
-    assert_eq!(monitors, [true, false]);
+    let now = rig.engine.snapshot();
+    assert_eq!(now.decks.map(|deck| deck.monitor), [true, false]);
+    assert_eq!((now.headphone_mix, now.headphone_volume), (0.25, 0.5));
     assert!(peak(&rig.run(0.5).1) > 0.1);
 }
 

@@ -9,9 +9,17 @@ use crate::{
 use engine::{Band, DeckId};
 use gpui::{Context, Div, Stateful, div, prelude::*, px, relative};
 
+/// What will be heard once there are headphones.
+const FAINT: f32 = 0.4;
+
 impl DjView {
     pub(crate) fn mixer_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let channels = DeckId::ALL.map(|id| self.channel(id, cx));
+        let [channel_a, channel_b] = DeckId::ALL.map(|id| self.channel(id, cx));
+        // Between the decks, as it belongs to neither.
+        let headphone_mix = self
+            .slider(Control::HeadphoneMix, "Phones", theme::muted(), cx)
+            .flex_none()
+            .when(!self.outputs.has_headphones(), |mix| mix.opacity(FAINT));
         let [monitor_a, monitor_b] = DeckId::ALL.map(|id| self.monitor_button(id, cx));
         let crossfader = self.slider(Control::Crossfader, "Crossfader", theme::muted(), cx);
         let hint = |position| {
@@ -30,7 +38,16 @@ impl DjView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().flex_1().min_h_0().flex().gap_6().children(channels))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .gap_3()
+                    .child(channel_a)
+                    .child(headphone_mix)
+                    .child(channel_b),
+            )
             .child(
                 div()
                     .flex()
@@ -124,9 +141,8 @@ impl DjView {
         self.button(control, Face::Icon("headphones"), theme::accent(id), cx)
             .flex_none()
             .w(px(40.0))
-            // Lit but dim: it will be heard once there are headphones.
             .when(deck.monitor && !self.outputs.has_headphones(), |button| {
-                button.opacity(0.4)
+                button.opacity(FAINT)
             })
     }
 }

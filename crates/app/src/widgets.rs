@@ -410,6 +410,12 @@ pub fn key_hint(key: &'static str, color: Hsla) -> Div {
             .border_l_1()
             .border_r_1()
             .border_b_1(),
+        // Such a small mark at the top of its line is lost at the usual size.
+        "`" => hint
+            .text_size(theme::BODY)
+            .line_height(theme::BODY)
+            .pt(px(6.0))
+            .child(key),
         _ => hint.child(key),
     }
 }

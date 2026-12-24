@@ -141,13 +141,12 @@ impl Move {
 type Draft = (Line, Option<Move>);
 
 /// Everything a track has, with an example of what may follow it under `prepare`, and in a move.
-const PARTS: [(&str, Option<&str>, Option<&str>); 16] = [
+const PARTS: [(&str, Option<&str>, Option<&str>); 15] = [
     ("play", None, Some("on, or off")),
     ("jump", None, Some("to 2:25")),
     ("roll", None, Some("1/2 beat for 1 bar")),
     ("cue", Some("at 2:25"), None),
     ("sync", Some("to somebody"), Some("to somebody, or off")),
-    ("monitor", Some("on"), Some("on, or off")),
     ("loop", Some("4 beats"), Some("4 beats, or off")),
     ("bpm", Some("to 127.5"), Some("to 127.5 over 2 bars")),
     (
@@ -189,7 +188,7 @@ every LENGTH, N times           from the moment before, go round that often. Ind
 then                            as the last round of an `every` ends
 
 Under a moment there are moves, which all begin together:
-NAME.play on|off                also .monitor, to hear it in the headphones
+NAME.play on|off                start or stop the track
 NAME.sync to NAME|off           follow the beats of the track on the other deck
 NAME.jump to TIME               go to the beat nearest TIME
 NAME.loop LENGTH|off            go round that much again and again
@@ -387,7 +386,7 @@ NAME.SLIDER to VALUE for LENGTH at once, then back to where it was last put";
         for control in DeckControl::ALL {
             let control = Control::Deck(deck, control);
             if let Some(fraction) = control.resting_fraction()
-                && let Some(step) = control.slide(fraction, Pace::AT_ONCE)
+                && let Some(step) = control.step(fraction, Pace::AT_ONCE)
             {
                 self.put.insert(control, fraction);
                 drafts.push((Line::new(row, Act::Step(step)), None));
@@ -455,7 +454,6 @@ NAME.SLIDER to VALUE for LENGTH at once, then back to where it was last put";
                 );
                 (DeckCommand::Sync(true), DeckControl::Sync)
             }
-            ("monitor", [value]) => (DeckCommand::Monitor(is_on(value)?), DeckControl::Monitor),
             ("cue", ["at", time]) => (DeckCommand::CueBeat(clock(time)?), DeckControl::Cue),
             ("jump", ["to", time]) => (DeckCommand::SeekBeat(clock(time)?), DeckControl::Overview),
             ("loop", ["off"]) => (DeckCommand::Loop(None), DeckControl::Loop),
@@ -536,7 +534,7 @@ NAME.SLIDER to VALUE for LENGTH at once, then back to where it was last put";
                     _ => {
                         let put = self.put.get(&control).copied();
                         let before = put.or(control.resting_fraction());
-                        before.and_then(|before| control.slide(before, Pace::AT_ONCE))
+                        before.and_then(|before| control.step(before, Pace::AT_ONCE))
                     }
                 };
                 let back = Line {
@@ -598,7 +596,7 @@ fn slide(control: Control, words: &[&str], is_setting: bool) -> anyhow::Result<M
     let has_no_pace = is_setting || (is_key && !words.contains(&"for"));
     let (value, pace, held) = destination(words, has_no_pace)?;
     let fraction = control.fraction_showing(&value)?;
-    let step = control.slide(fraction, pace).context("it does not slide")?;
+    let step = control.step(fraction, pace).context("it does not slide")?;
     Ok(Move {
         act: Act::Step(step),
         control,

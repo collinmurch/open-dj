@@ -37,6 +37,10 @@ impl Rig {
         let commands = commands
             .into_iter()
             .map(|command| Command::Deck(deck, command));
+        self.set(commands);
+    }
+
+    pub fn set(&mut self, commands: impl IntoIterator<Item = Command>) {
         let output = Output {
             main: &mut [],
             cue: &mut [],

@@ -27,6 +27,33 @@ fn headphones_hear_a_deck_whose_fader_is_down() {
 }
 
 #[test]
+fn headphones_can_hear_what_the_room_does() {
+    let mut rig = playing(tone);
+    rig.set([
+        Command::HeadphoneMix(1.0, Pace::AT_ONCE),
+        Command::Deck(A, Fader(0.5, Pace::AT_ONCE)),
+        Command::Deck(A, ToggleMonitor),
+    ]);
+    rig.run(0.2);
+    let (main, cue) = rig.run(0.5);
+    assert_eq!(main, cue);
+    assert!(peak(&main) > 0.1);
+}
+
+#[test]
+fn only_the_headphones_hear_their_volume() {
+    let mut rig = playing(tone);
+    rig.send(A, [ToggleMonitor]);
+    rig.run(0.2);
+    let (loud, _) = rig.run(0.5);
+    rig.set([Command::HeadphoneVolume(0.0, Pace::AT_ONCE)]);
+    rig.run(0.2);
+    let (main, cue) = rig.run(0.5);
+    assert!((peak(&main) - peak(&loud)).abs() < 1e-3);
+    assert_eq!(peak(&cue), 0.0);
+}
+
+#[test]
 fn stereo_survives() {
     let mut rig = playing(|time| [tone(time)[0], 0.0]);
     let (main, _) = rig.run(0.5);

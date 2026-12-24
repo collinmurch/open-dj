@@ -14,7 +14,7 @@ use crate::{
     widgets::HANDLE,
 };
 use analysis::Analyzed;
-use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, Step, TrackId, range};
+use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, TrackId, range};
 use gpui::{
     Bounds, Context, ExternalPaths, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString, Size,
@@ -144,6 +144,8 @@ pub struct DjView {
     settings_path: PathBuf,
     saving: Task<()>,
     pub(crate) layout: Layout,
+    /// Where it was last put, to be there next time.
+    headphone_volume: f32,
     pub(crate) settling: Option<Settling>,
     /// The panels as last drawn.
     pub(crate) shown: Panels,
@@ -171,8 +173,8 @@ pub struct DjView {
     pub(crate) chord: Option<&'static str>,
     /// How far fingers have gone towards the next library row, while they move the selection.
     browsing: Option<Pixels>,
-    /// The last slider whose key went down, and when, until fingers move it.
-    tapped: Option<(Control, Instant)>,
+    /// The sliders whose keys have just gone down, and when, until fingers move them.
+    tapped: Vec<(Control, Instant)>,
     /// `None` once the fingers leave, though the trackpad goes on reporting movement.
     touch: Option<Touch>,
     /// How far along the overview under the pointer it is.
@@ -191,9 +193,11 @@ impl DjView {
         &self.snapshot
     }
 
-    /// Every control on screen.
+    /// Every control on screen that can be used.
     pub fn controls(&self) -> Vec<Control> {
-        self.bounds.borrow().keys().copied().collect()
+        let bounds = self.bounds.borrow();
+        let open = bounds.keys().filter(|control| !self.is_closed(**control));
+        open.copied().collect()
     }
 
     /// The words on a control whose words change.
@@ -264,7 +268,11 @@ impl DjView {
                 is_list_closed || self.is_showing_mix()
             }
             Control::Deck(_, DeckControl::Waveform) => panels.strip == 0.0,
+            Control::HeadphoneVolume => {
+                self.menu != Some(Bus::Headphones) || !self.outputs.has_headphones()
+            }
             Control::Crossfader
+            | Control::HeadphoneMix
             | Control::Deck(
                 _,
                 DeckControl::Monitor
@@ -321,6 +329,7 @@ impl DjView {
             settings_path,
             saving: Task::ready(()),
             layout: settings.layout,
+            headphone_volume: settings.headphone_volume,
             settling: None,
             shown: settings.layout.fit(window_size),
             arrivals: [(None, Glide::at(1.0)); 2],
@@ -338,7 +347,7 @@ impl DjView {
             rides: Vec::new(),
             chord: None,
             browsing: None,
-            tapped: None,
+            tapped: Vec::new(),
             touch: None,
             pointed: 0.0,
             bounds: Rc::default(),
@@ -366,6 +375,7 @@ impl DjView {
             Ok(entries) => view.entries = entries,
             Err(error) => view.report(error, cx),
         }
+        view.slide(Control::HeadphoneVolume, settings.headphone_volume, cx);
         view.watch_outputs(cx);
         view
     }
@@ -390,6 +400,7 @@ impl DjView {
         let settings = Settings {
             outputs: self.outputs.wanted().clone(),
             layout: self.layout,
+            headphone_volume: self.headphone_volume,
         };
         let path = self.settings_path.clone();
         let before = std::mem::replace(&mut self.saving, Task::ready(()));
@@ -492,8 +503,10 @@ impl DjView {
     }
 
     fn slide_at(&mut self, control: Control, fraction: f32, pace: Pace, cx: &mut Context<Self>) {
-        let step = control.slide(fraction, pace);
-        if let Some(command) = step.and_then(Step::command) {
+        if control == Control::HeadphoneVolume {
+            self.headphone_volume = fraction.clamp(0.0, 1.0);
+        }
+        if let Some(command) = control.slide(fraction, pace) {
             self.send(command, cx);
         }
     }
@@ -556,6 +569,10 @@ impl DjView {
         pointer: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
+        // A menu can still be seen as it closes.
+        if self.is_closed(control) {
+            return;
+        }
         let Some((along, length)) = self.fraction_at(control, pointer) else {
             return;
         };
@@ -637,7 +654,13 @@ impl DjView {
                 id, moving: true, ..
             }) => self.send_deck(id, DeckCommand::Release, cx),
             Some(Grip::Button(control)) => self.lift(control, cx),
-            Some(Grip::Edge { .. }) => self.save_settings(cx),
+            Some(
+                Grip::Edge { .. }
+                | Grip::Slider {
+                    control: Control::HeadphoneVolume,
+                    ..
+                },
+            ) => self.save_settings(cx),
             _ => {}
         }
         if self.grip.take().is_some() {
@@ -731,7 +754,7 @@ impl DjView {
             if distance == 0.0 {
                 continue;
             }
-            self.tapped = None;
+            self.tapped.retain(|(tapped, _)| *tapped != control);
             self.rides[index].moved = true;
             if let Control::Deck(id, DeckControl::Waveform) = control {
                 self.move_track(id, index, moved.x, cx);
@@ -820,13 +843,15 @@ impl DjView {
         cx.notify();
     }
 
-    /// Whether this is the second of two quick taps.
+    /// Whether this is the second of two quick taps, whatever else is tapped between them.
     fn is_double_tap(&mut self, control: Control, cx: &mut Context<Self>) -> bool {
         const DOUBLE_TAP: Duration = Duration::from_millis(350);
 
         let now = cx.background_executor().now();
-        let before = self.tapped.replace((control, now));
-        before.is_some_and(|(tapped, at)| tapped == control && now - at < DOUBLE_TAP)
+        self.tapped.retain(|(_, at)| now - *at < DOUBLE_TAP);
+        let is_second = self.tapped.iter().any(|(tapped, _)| *tapped == control);
+        self.tapped.push((control, now));
+        is_second
     }
 
     /// Ends a ride. Returns whether it was only a tap: short, and without moving anything.
@@ -844,6 +869,9 @@ impl DjView {
     pub(crate) fn rest(&mut self, control: Control, cx: &mut Context<Self>) {
         if let Some(rest) = control.resting_fraction() {
             self.slide_at(control, rest, Pace::Gentle, cx);
+            if control == Control::HeadphoneVolume {
+                self.save_settings(cx);
+            }
         }
     }
 

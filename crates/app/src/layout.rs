@@ -19,7 +19,7 @@ const LEAST_STRIP: f32 = 32.0;
 const LEAST_DECK_HEIGHT: f32 = 180.0;
 /// Any narrower, and the words on its buttons meet their keys.
 const LEAST_DECK_WIDTH: f32 = 326.0;
-pub const LEAST_MIXER: f32 = 462.0;
+pub const LEAST_MIXER: f32 = 498.0;
 /// Room for one row.
 const LEAST_LIBRARY: f32 = 44.0;
 /// How near an edge must come to its original place to jump to it.
@@ -89,7 +89,7 @@ impl Default for Layout {
         Self {
             strip: 110.0,
             decks: 270.0,
-            mixer: 500.0,
+            mixer: 536.0,
             library_open: true,
         }
     }

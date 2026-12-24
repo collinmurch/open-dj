@@ -31,7 +31,7 @@ const fn press_or_ride(deck: DeckId, press: DeckControl, ride: DeckControl) -> K
 
 /// All under the left hand, as the right is on the trackpad. Deck A has the top two rows and deck B
 /// the bottom two, with the sliders in the middle so that each is next to its twin.
-pub const KEYMAP: [(&str, KeyAction); 30] = {
+pub const KEYMAP: [(&str, KeyAction); 31] = {
     use DeckControl::*;
     use DeckId::*;
     use KeyAction::*;
@@ -63,6 +63,7 @@ pub const KEYMAP: [(&str, KeyAction); 30] = {
         ("n", press(B, Loop)),
         ("m", ride(B, Key)),
         ("space", Ride(Control::Crossfader)),
+        ("`", Ride(Control::HeadphoneMix)),
         ("tab", Browse),
         ("up", MoveSelection(-1)),
         ("down", MoveSelection(1)),
@@ -85,6 +86,7 @@ pub const CHORDS: [(&str, &str, KeyAction); 4] = {
 /// The key itself, and whether shift is held. macOS reports a shifted digit as its symbol.
 pub fn without_shift(key: &str, shift: bool) -> (&str, bool) {
     match key {
+        "~" => ("`", true),
         "!" => ("1", true),
         "@" => ("2", true),
         "#" => ("3", true),

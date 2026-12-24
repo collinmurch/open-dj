@@ -45,6 +45,9 @@ pub enum Command {
     Deck(DeckId, DeckCommand),
     /// 0 is fully deck A, 1 is fully deck B.
     Crossfader(f32, Pace),
+    /// 0 is only the monitored decks, 1 is only what the room hears. No score can ask for this.
+    HeadphoneMix(f32, Pace),
+    HeadphoneVolume(f32, Pace),
     /// Adds to the end of the score, which the engine performs by itself, in time with the music.
     Later(Step),
     /// Forgets the rest of the score. What it was moving goes on to where it was going.
@@ -52,7 +55,7 @@ pub enum Command {
     /// Stops every control that is on its way somewhere, where it has got to.
     Settle,
     /// Goes over to an engine that has been somewhere else, such as one that has rehearsed. The
-    /// headphones go on hearing the same decks.
+    /// headphones stay as they are.
     Become(Box<Engine>),
 }
 
@@ -147,7 +150,6 @@ pub enum DeckCommand {
     ToggleSync,
     Sync(bool),
     ToggleMonitor,
-    Monitor(bool),
     TrimDb(f32, Pace),
     EqDb(Band, f32, Pace),
     Fader(f32, Pace),

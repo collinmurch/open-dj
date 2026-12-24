@@ -4,11 +4,22 @@ use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
 /// Choices that outlive the window.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub outputs: Route,
     pub layout: Layout,
+    pub headphone_volume: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            outputs: Route::default(),
+            layout: Layout::default(),
+            headphone_volume: 1.0,
+        }
+    }
 }
 
 impl Settings {

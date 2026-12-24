@@ -156,10 +156,22 @@ impl DjView {
                 .into_any_element()
         });
         let rows = rows.collect::<Vec<_>>();
+        let volume = (bus == Bus::Headphones && self.outputs.has_headphones()).then(|| {
+            let volume = self.slider(Control::HeadphoneVolume, "Volume", theme::muted(), cx);
+            div()
+                .px_2()
+                .pt_2()
+                .pb_1()
+                .mb_1()
+                .border_b(px(HAIRLINE))
+                .border_color(theme::handle())
+                .child(volume)
+        });
         floating()
             .mt_1()
             .p_1()
             .w(px(280.0))
+            .children(volume)
             .children(rows)
             .when(is_open, |menu| {
                 menu.occlude()
