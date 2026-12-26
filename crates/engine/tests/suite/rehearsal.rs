@@ -159,6 +159,25 @@ fn going_elsewhere_in_a_mix_leaves_the_headphones_alone() {
 }
 
 #[test]
+fn going_elsewhere_while_paused_waits_there_in_silence() {
+    let steps = mix();
+    for count in 5..steps.len() {
+        let (mut rig, mut there) = (played(&steps, 7), rehearsed(&steps, count));
+        let next = rehearsed(&steps, count);
+        rig.set([Command::Pause]);
+        rig.run(0.5);
+        rig.set([Command::Become(Box::new(next.engine))]);
+        let held = rig.engine.snapshot();
+        assert!(held.paused, "{count}");
+        assert_eq!(peak(&rig.run(1.0).0), 0.0, "{count}");
+        rig.set([Command::Resume]);
+        rig.run(2.0);
+        there.run(2.0);
+        assert_eq!(place(&rig), place(&there), "{count}");
+    }
+}
+
+#[test]
 fn an_echo_from_long_before_is_still_there() {
     let song = |bpm| track(RATE, 60.0, steady(bpm, 0.0, 60.0), tone);
     let steps = [

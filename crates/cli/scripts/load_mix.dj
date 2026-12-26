@@ -24,11 +24,19 @@ expect b.play == true
 expect b.fader ~ 0.167 0.02
 click stop_mix
 
-# Any line can be gone to instead.
+# Any line can be gone to first, and it still waits.
 drop mixes/bass_swap.dj a.deck
 wait 0.5
 expect a.play == false
-click line.11
+click line.16
+wait 0.5
+expect line == 17
+expect a.play == false
+expect a.position ~ 5 0.5
+expect play_all == Play
+wait 1.2
+expect redrawing == false
+click play_all
 wait 0.5
 expect a.play == true
 expect play_all == Pause

@@ -313,6 +313,12 @@ impl Deck {
         self.gate.target = 0.0;
     }
 
+    /// At once, for one that has not been heard yet.
+    pub fn silence(&mut self) {
+        self.ghost = None;
+        self.gate.set(0.0);
+    }
+
     pub fn resume(&mut self) {
         if mem::take(&mut self.resumes) {
             if !self.playing {

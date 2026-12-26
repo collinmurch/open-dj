@@ -61,7 +61,7 @@ pub enum Command {
     /// Goes on from there, with the decks that `Pause` stopped, unless they have been used since.
     Resume,
     /// Goes over to an engine that has been somewhere else, such as one that has rehearsed. The
-    /// headphones stay as they are.
+    /// headphones stay as they are, and if the score is paused, so is the other.
     Become(Box<Engine>),
 }
 

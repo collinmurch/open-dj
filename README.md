@@ -34,10 +34,13 @@ folder = "~/Music"
 
 [mixes]
 folder = "~/Developer/open-dj/mixes"
+lead_in_seconds = 5
 ```
 
 Every mix in the mixes folder, however deep, is in the Mixes tab. Without one, they are looked for among
 your music. A folder or a track that you open or drop in is there until you quit.
+
+Clicking a line of a mix goes to `lead_in_seconds` before it: 5 unless you say, and 0 for the line itself.
 
 ### Playing
 
@@ -155,12 +158,13 @@ which line is wrong before it starts.
 
 Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. A mix
 and its songs stop and go as one, though: pausing either deck while it plays pauses the whole mix, and
-either play button plays it again. Click a line to go on from five seconds before it, forwards or
-back; a section leads to the first line in it, and one inside an `every` to its first round. It stays
-marked, counting down, until it happens. It sounds as it would have if the mix had been played that
-far, because it has been: the engine goes through it again from the top, silently, in about a tenth of
-a second. Songs that are not on a deck take about half a second more to read. Your headphones are
-never up to the mix, and stay as you set them.
+either play button plays it again. Click a line to go to five seconds before it, or as many as your
+settings say, forwards or back. The mix goes on from there if it is playing, and waits there if it is
+paused; a section leads to the first line in it, and one inside an `every` to its first round. The
+line stays marked, counting down, until it happens. It sounds as it would have if the mix had been
+played that far, because it has been: the engine goes through it again from the top, silently, in
+about a tenth of a second. Songs that are not on a deck take about half a second more to read. Your
+headphones are never up to the mix, and stay as you set them.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work

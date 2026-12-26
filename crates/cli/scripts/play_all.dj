@@ -106,7 +106,7 @@ expect b.fader == 1
 expect a.play == false
 expect b.play == true
 
-# Paused, it goes on from any line that is clicked.
+# Paused, it waits at any line that is clicked.
 perform mixes/bass_swap.dj
 wait 1
 click play_all
@@ -114,6 +114,10 @@ wait 0.5
 expect a.play == false
 click line.11
 wait 0.5
+expect a.play == false
+expect play_all == Play
+click play_all
+wait 0.2
 expect a.play == true
 expect play_all == Pause
 click play_all

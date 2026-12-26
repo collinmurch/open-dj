@@ -59,37 +59,50 @@ wait 3
 expect line == 17
 expect redrawing == false
 
-# From there any line can be gone to, as often as one likes.
+# Paused, any line can be gone to, as often as one likes, and it waits there without a sound.
+click line.22
+wait 0.1
+wait 0.5
+expect main.peak == 0
+expect line == 22
+expect line.22 == "-0:04"
+expect a.play == false
+expect a.position ~ 6.8 0.1
+wait 1.2
+expect redrawing == false
+shot elsewhere
 click line.22
 wait 0.5
-expect line == 22
+expect a.position ~ 6.8 0.1
+expect play_all == Play
+click play_all
+wait 0.5
 expect a.play == true
 expect b.play == true
-expect a.position ~ 7.4 0.2
-click line.22
-wait 0.5
-expect a.position ~ 7.4 0.2
-click a.play
-wait 0.2
-click line.22
-wait 0.5
-expect a.position ~ 7.4 0.2
-expect a.play == true
+expect a.position ~ 7.3 0.1
+expect phase_error ~ 0 0.0001
 
-# Stopped on the way to a line, it waits there.
+# Playing, it goes on from there.
+click line.22
+wait 0.5
+expect a.position ~ 7.3 0.1
+expect play_all == Pause
+
+# What is pressed on the way counts too.
 hover line.22
 swipe 0 -200 0.3
 click line.12
 click a.play
 wait 0.5
 expect play_all == Play
-expect a.play == false
 expect line == 12
 wait 3
 expect line == 12
 expect a.position ~ 2.2 0.3
 click line.17
+click play_all
 wait 0.5
+expect line == 17
 expect play_all == Pause
 
 # Once it is over, or put away, a deck is only a deck.

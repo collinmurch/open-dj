@@ -90,25 +90,28 @@ fn click_every_line(path: &Path) -> anyhow::Result<()> {
     let first = mix.lines.iter().find(|line| waits(&line.act)).unwrap().row + 1;
     for line in 1..=mix.lines.iter().map(|line| line.row + 1).max().unwrap() {
         let next = mix.lines.iter().find(|next| next.row + 1 >= line).unwrap();
-        let mut place = None;
-        for before in ["click a.play", "wait 0.7", "click play_all"] {
-            script.line(&format!("click line.{line}"))?;
-            script.line("wait 0.2")?;
-            script.line(&format!("expect line == {}", first.max(next.row + 1)))?;
-            script.line("expect play_all == Pause")?;
-            let mut facts = script.session().facts()?;
-            // How it sounds, and what is pointed at, depends on what was before.
-            facts.retain(|name, _| {
-                ["a.", "b.", "crossfader"]
-                    .iter()
-                    .any(|part| name.starts_with(part))
-            });
-            let facts = format!("{facts:?}");
-            let place = place.get_or_insert_with(|| facts.clone());
-            assert_eq!(*place, facts, "{name}, line {line}");
-            script.line(before)?;
-            script.line("wait 0.1")?;
+        // Playing, it goes on from there, and paused, it waits there.
+        for (toggle, button) in [("wait 0.1", "Pause"), ("click play_all", "Play")] {
+            script.line(toggle)?;
+            let mut places = Vec::new();
+            for _ in 0..2 {
+                script.line("wait 0.7")?;
+                script.line(&format!("click line.{line}"))?;
+                script.line("wait 0.2")?;
+                script.line(&format!("expect line == {}", first.max(next.row + 1)))?;
+                script.line(&format!("expect play_all == {button}"))?;
+                let mut facts = script.session().facts()?;
+                // How it sounds, and what is pointed at, depends on what was before.
+                facts.retain(|name, _| {
+                    let mut parts = ["a.", "b.", "crossfader"].iter();
+                    parts.any(|part| name.starts_with(part))
+                });
+                places.push(facts);
+            }
+            assert_eq!(places[0], places[1], "{name}, line {line}");
         }
+        script.line("click play_all")?;
+        script.line("wait 0.1")?;
     }
     Ok(())
 }

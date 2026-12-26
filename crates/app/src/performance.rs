@@ -42,11 +42,8 @@ pub(crate) struct Performance {
     target: usize,
     /// Finds the way there.
     going: Option<Task<()>>,
-    /// It is not to play once it is there: it was paused on the way, or only loaded.
-    pauses_on_arrival: bool,
-    /// So it was when last asked to go somewhere, or it was something before the mix that may have been.
-    /// That is no reason to be paused once there.
-    was_paused: bool,
+    /// It is not to play as soon as it is open.
+    opens_paused: bool,
     /// What the mix has moved lately, and until when to say so.
     shown: Vec<(Control, Instant)>,
     /// When that was last seen to.
@@ -86,12 +83,6 @@ impl Performance {
     /// The way to the start is still to be found, and until then the engine is where it was.
     fn is_opening(&self) -> bool {
         self.page.is_some() && self.sent == 0 && (self.loads.is_none() || self.is_going())
-    }
-
-    /// Whether it is to wait once it is where it is going. A deck's own button can have paused it too,
-    /// which only the engine knows.
-    fn waits_on_arrival(&self, is_paused: bool) -> bool {
-        self.pauses_on_arrival || (is_paused && !self.was_paused)
     }
 
     /// Of the next line to be sent, unless one sent before it has yet to be put on its deck. One
@@ -178,8 +169,7 @@ impl DjView {
             next: Next::Unread,
             target: 0,
             going: None,
-            pauses_on_arrival: waits,
-            was_paused: true,
+            opens_paused: waits,
             shown: Vec::new(),
             seen: cx.background_executor().now(),
             _ticking: ticking,
@@ -358,16 +348,14 @@ impl DjView {
         None
     }
 
-    /// Goes on from a little before a line of the text, or before the next that does anything. What is
-    /// playing goes on until that is ready.
+    /// Goes to a little before a line of the text, or before the next that does anything, and goes on from
+    /// there unless it is paused. What is playing goes on until that is ready.
     pub(crate) fn go_to_line(&mut self, number: usize, cx: &mut Context<Self>) {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
         let mut lines = performance.lines.iter();
         if let Some(target) = lines.position(|line| line.row + 1 >= number) {
-            performance.pauses_on_arrival = false;
-            performance.was_paused = self.remote.snapshot().paused;
             self.go_to(&mut performance, target, cx);
         }
         self.performance = Some(performance);
@@ -383,8 +371,10 @@ impl DjView {
         let end = later.nth(1).map_or(lines.len(), |load| load.line);
         let mut rehearsal = Rehearsal::new(lines.clone(), loads.clone());
         rehearsal.end = end.min(target + AHEAD);
+        let settings = self.settings.clone().unwrap_or_default();
+        let lead = f64::from(settings.mixes.lead_in_seconds);
         let going = cx.spawn(async move |view, cx| {
-            let ready = rehearsal.go_to(target, &view, cx).await;
+            let ready = rehearsal.go_to(target, lead, &view, cx).await;
             view.update(cx, |view, cx| {
                 if let Some(performance) = &mut view.performance {
                     performance.going = None;
@@ -411,29 +401,30 @@ impl DjView {
 
     /// Goes over to an engine that has rehearsed.
     fn go_on_from(&mut self, engine: Engine, cx: &mut Context<Self>) {
-        let is_paused = self.remote.snapshot().paused;
         let Some(performance) = &mut self.performance else {
             return;
         };
-        let waits = performance.waits_on_arrival(is_paused);
+        let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.sent = performance.performed + snapshot.to_perform;
         performance.is_ready = false;
         performance.next = Next::Unread;
         performance.shown.clear();
-        performance.pauses_on_arrival = false;
+        if is_opening {
+            // A pause of what was there before is not one of the mix.
+            self.send(Command::DropScore, cx);
+        }
         self.send(Command::Become(Box::new(engine)), cx);
-        if waits {
+        if is_opening && opens_paused {
             self.send(Command::Pause, cx);
         }
     }
 
-    /// The engine that the mix goes over to knows nothing of a pause while the way there is found.
-    pub(crate) fn pause_on_arrival(&mut self, pauses: bool) {
+    /// Until the mix is open, the engine knows nothing of it.
+    pub(crate) fn open_paused(&mut self, is_paused: bool) {
         if let Some(performance) = &mut self.performance {
-            let is_on_its_way = performance.is_going() || performance.is_opening();
-            performance.pauses_on_arrival = pauses && is_on_its_way;
+            performance.opens_paused = is_paused;
         }
     }
 
@@ -443,13 +434,13 @@ impl DjView {
             .is_some_and(Performance::is_opening)
     }
 
-    /// Whether the mix is waiting to be played, or will be as soon as it is where it is going.
+    /// Whether the mix is waiting to be played, or will be as soon as it is open.
     pub(crate) fn is_performance_paused(&self) -> bool {
         let Some(performance) = &self.performance else {
             return false;
         };
-        match performance.is_going() || performance.is_opening() {
-            true => performance.waits_on_arrival(self.snapshot.paused),
+        match performance.is_opening() {
+            true => performance.opens_paused,
             false => self.snapshot.paused,
         }
     }

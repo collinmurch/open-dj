@@ -121,7 +121,12 @@ impl Engine {
         }
         self.headphones = other.headphones.clone();
         // One that was still fading out goes with the one it made way for.
+        let is_held = other.score.is_held;
         self.leaving = Some((other, 1.0));
+        if is_held {
+            self.apply(Command::Pause);
+            self.decks.iter_mut().for_each(Deck::silence);
+        }
     }
 
     /// In frames per second.

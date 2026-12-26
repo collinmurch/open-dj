@@ -33,10 +33,12 @@ pub struct Library {
     pub folder: Folder,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mixes {
     pub folder: Option<Folder>,
+    /// How long before a line of a mix to go to, when it is clicked.
+    pub lead_in_seconds: u32,
 }
 
 impl Default for Settings {
@@ -54,6 +56,15 @@ impl Default for Library {
         let home = env::home_dir().unwrap_or_default();
         Self {
             folder: Folder(home.join("Music")),
+        }
+    }
+}
+
+impl Default for Mixes {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            lead_in_seconds: 5,
         }
     }
 }

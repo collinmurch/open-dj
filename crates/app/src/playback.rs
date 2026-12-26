@@ -49,7 +49,7 @@ impl DjView {
             Playback::Stopped if self.tab() == Tab::Mixes => self.play_selected_mix(cx),
             Playback::Stopped => {}
         }
-        self.pause_on_arrival(playback == Playback::Playing);
+        self.open_paused(playback == Playback::Playing);
         // Nothing is drawn while the window is out of sight.
         self.telling = cx.spawn(async move |view, cx| {
             cx.background_executor().timer(SOON).await;
