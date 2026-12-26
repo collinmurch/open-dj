@@ -78,7 +78,7 @@ library Glass_Harbour:124:40 Night_Bus:128:40
 hover row.1
 perform mixes/bass_swap.dj
 wait 0.2
-click stop_mix
+click eject_mix
 click a.load
 wait 0.2
 expect a.deck == "Glass Harbour"

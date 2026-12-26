@@ -1,8 +1,9 @@
 use crate::{Script, session::Session};
-use analysis::{analyze, decode, find_beats};
+use analysis::{decode, find_beats, read};
 use anyhow::Context as _;
 use engine::{
-    Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Track, TrackId,
+    Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Timeline, Track,
+    TrackId,
 };
 use std::{
     path::PathBuf,
@@ -17,7 +18,7 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
 
     let path = script.session().output().join("music/one.wav");
     let start = Instant::now();
-    let analyzed = analyze(TrackId(1), &path)?;
+    let track = Arc::new(read(TrackId(1), &path, None)?);
     report("load a six-minute WAV", start.elapsed());
     let start = Instant::now();
     let audio = decode(&path)?;
@@ -28,7 +29,7 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
 
     let mut engine = Engine::new(48_000.0);
     let commands = DeckId::ALL.into_iter().flat_map(|id| {
-        let load = DeckCommand::Load(Arc::clone(&analyzed.track));
+        let load = DeckCommand::Load(track.clone());
         [load, DeckCommand::TogglePlay].map(|command| Command::Deck(id, command))
     });
     let sync = Command::Deck(DeckId::B, DeckCommand::ToggleSync);
@@ -53,10 +54,14 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     }
     report("mix 10.7 ms of two synced decks", start.elapsed() / blocks);
 
-    let steps = long_mix(&analyzed.track);
+    let steps = long_mix(&track);
     let start = Instant::now();
-    Engine::rehearse(48_000.0, &steps, steps.len(), 0.0).context("it never ends")?;
-    report("go to the end of a 13 minute mix", start.elapsed());
+    let timeline = Timeline::new(48_000.0, &steps);
+    report("go through a 13 minute mix once", start.elapsed());
+    let start = Instant::now();
+    let way = timeline.way(steps.len(), 0.0).context("it never ends")?;
+    timeline.go(&way, &steps);
+    report("  then to its end", start.elapsed());
 
     for line in ["click row.0", "click a.load", "click row.1", "click b.load"] {
         script.line(line)?;

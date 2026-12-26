@@ -2,7 +2,7 @@ use crate::{DeckId, deck::Deck};
 
 /// Keeps one deck on the other's beats. The follower's position is computed from the leader's,
 /// never corrected towards it, so it cannot drift.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Sync {
     follower: DeckId,
     lock: Option<Lock>,

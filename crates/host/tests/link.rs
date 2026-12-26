@@ -1,5 +1,6 @@
 use engine::{
-    Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Track, TrackId,
+    Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Timeline, Track,
+    TrackId,
 };
 use host::{Renderer, Unresponsive, link};
 use std::sync::Arc;
@@ -7,6 +8,12 @@ use std::sync::Arc;
 fn track(id: u64) -> Arc<Track> {
     let frames = vec![[0.1; 2]; 48_000];
     Arc::new(Track::new(TrackId(id), 48_000.0, frames, None))
+}
+
+/// An engine that has performed so many of `steps`.
+fn rehearsed(steps: &[Step], count: usize) -> Engine {
+    let timeline = Timeline::new(48_000.0, steps);
+    timeline.go(&timeline.way(count, 0.0).unwrap(), steps)
 }
 
 fn render(renderer: &mut Renderer) {
@@ -41,7 +48,7 @@ fn replaced_tracks_are_freed_on_the_interface_side() {
     remote.send(load(track(2))).unwrap();
     render(&mut renderer);
     assert!(watch.upgrade().is_some());
-    remote.send(load(track(3))).unwrap();
+    remote.snapshot();
     assert!(watch.upgrade().is_none());
 }
 
@@ -59,11 +66,8 @@ fn engines_that_were_taken_over_from_are_freed_on_the_interface_side() {
         render(&mut renderer);
     }
     assert!(remote.is_settled());
-    assert_eq!(remote.snapshot().decks[0].track, None);
     assert!(watch.upgrade().is_some());
-    remote
-        .send(Command::Crossfader(0.5, Pace::AT_ONCE))
-        .unwrap();
+    assert_eq!(remote.snapshot().decks[0].track, None);
     assert!(watch.upgrade().is_none());
 }
 
@@ -80,9 +84,7 @@ fn tracks_in_a_score_are_freed_on_the_interface_side() {
             render(&mut renderer);
         }
         assert!(watch.upgrade().is_some());
-        remote
-            .send(Command::Crossfader(0.5, Pace::AT_ONCE))
-            .unwrap();
+        remote.snapshot();
         assert!(watch.upgrade().is_none());
     };
     let song = track(1);
@@ -100,7 +102,7 @@ fn tracks_in_a_score_are_freed_on_the_interface_side() {
     forget(song, replaced);
     let song = track(1);
     let steps = [wait(), load(song.clone())];
-    let next = Engine::rehearse(48_000.0, &steps, 0, 0.0).unwrap();
+    let next = rehearsed(&steps, 0);
     drop(steps);
     forget(
         song,
@@ -116,7 +118,7 @@ fn a_track_both_engines_have_is_freed_too() {
     let load = |track| DeckCommand::Load(track);
     let steps = [Step::Deck(DeckId::A, load(song.clone()))];
     remote.send(Command::Deck(DeckId::A, load(song))).unwrap();
-    let next = Engine::rehearse(48_000.0, &steps, 1, 0.0).unwrap();
+    let next = rehearsed(&steps, 1);
     drop(steps);
     remote.send(Command::Become(Box::new(next))).unwrap();
     render(&mut renderer);
@@ -126,9 +128,7 @@ fn a_track_both_engines_have_is_freed_too() {
     for _ in 0..4 {
         render(&mut renderer);
     }
-    remote
-        .send(Command::Crossfader(0.5, Pace::AT_ONCE))
-        .unwrap();
+    remote.snapshot();
     assert!(watch.upgrade().is_none());
 }
 

@@ -70,8 +70,6 @@ impl Remote {
         if self.commands.is_abandoned() {
             return Err(Unresponsive);
         }
-        while self.left.pop().is_ok() {}
-        self.tracks.retain(|track| Arc::strong_count(track) > 1);
         match &command {
             Command::Deck(_, DeckCommand::Load(track))
             | Command::Later(Step::Deck(_, DeckCommand::Load(track))) => {
@@ -97,8 +95,11 @@ impl Remote {
         latest.find(|track| track.id == id).cloned()
     }
 
-    /// The engine's state now. Between audio blocks, playheads are carried forward.
+    /// The engine's state now. Between audio blocks, playheads are carried forward. Also frees what the
+    /// engine has let go of, as this is asked often, and tracks are large.
     pub fn snapshot(&mut self) -> Snapshot {
+        while self.left.pop().is_ok() {}
+        self.tracks.retain(|track| Arc::strong_count(track) > 1);
         let Published { snapshot, at, .. } = *self.published.read();
         match at {
             Some(at) => snapshot.after(at.elapsed().as_secs_f64().min(0.05)),

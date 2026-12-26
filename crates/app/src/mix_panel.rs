@@ -6,18 +6,19 @@ use crate::{
     motion::{Glow, Motion},
     performance::Performance,
     scroll::{MARGIN, Scroll},
-    theme::{self, HAIRLINE},
+    theme,
     widgets::{Face, number},
 };
+use engine::Timeline;
 use gpui::{
-    Context, FontWeight, HighlightStyle, MouseButton, Pixels, SharedString, StyledText, Task, div,
-    prelude::*, px, uniform_list,
+    Context, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, Pixels, SharedString,
+    StyledText, Task, div, prelude::*, px, uniform_list,
 };
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 const ROW: Pixels = px(22.0);
-/// Where the times are.
-const GUTTER: f32 = 64.0;
+/// As wide as the times get.
+const TIME: Pixels = px(40.0);
 
 enum Kind {
     Title,
@@ -74,9 +75,9 @@ pub(crate) struct Page {
     rounds: HashMap<usize, Rounds>,
     /// For each line, how many rows are over and done with when it is the one waited for.
     done: Vec<usize>,
-    /// How many seconds into the mix each line is performed, once that is known.
-    pub(crate) times: Vec<f64>,
-    /// Finds `times`.
+    /// When each line is performed, once that is known.
+    pub(crate) timeline: Option<Arc<Timeline>>,
+    /// Finds `timeline`.
     pub(crate) timing: Option<Task<()>>,
     pub(crate) scroll: Scroll,
     /// The row that was happening when last drawn.
@@ -121,7 +122,7 @@ impl Page {
             moments,
             rounds,
             done,
-            times: Vec::new(),
+            timeline: None,
             timing: None,
             scroll: Scroll::new(ROW),
             row_drawn: None,
@@ -151,11 +152,11 @@ impl Page {
 impl Performance {
     /// How long until the line to look out for, when the last moment was so many seconds ago.
     fn remaining(&self, waited: f64) -> Option<f64> {
-        let times = &self.page.as_ref()?.times;
-        let next = times.get(self.marked())?;
+        let timeline = self.page.as_ref()?.timeline.as_ref()?;
+        let next = timeline.time(self.marked())?;
         let done = &self.lines[..self.performed];
         let last = done.iter().rposition(Line::waits);
-        let last = last.map_or(0.0, |last| times[last]);
+        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
         Some(next - last - waited)
     }
 
@@ -171,8 +172,8 @@ impl Performance {
         let page = self.page.as_ref()?;
         let moments = page.moments.get(&row)?;
         let next = moments.iter().find(|index| **index >= self.performed);
-        let time = page.times.get(*next.or(moments.last())?)?;
-        Some(clock(*time).into())
+        let time = page.timeline.as_ref()?.time(*next.or(moments.last())?)?;
+        Some(clock(time).into())
     }
 
     /// Which round it is, beside a row whose rounds are going by.
@@ -230,34 +231,29 @@ impl DjView {
                 .py(px(MARGIN))
                 .size_full()
         });
-        let line = div()
-            .absolute()
-            .top_0()
-            .left(px(GUTTER))
-            .w(px(HAIRLINE))
-            .h_full()
-            .bg(theme::hairline());
+        let now = self.performance.as_ref().and_then(Performance::row_now);
+        let now = self.page().zip(now);
+        let is_above = now.is_some_and(|(page, row)| page.scroll.is_above(row));
+        let arrow = if is_above { "up" } else { "down" };
         let words = self.label(Control::Follow);
         let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
             let back = self
-                .plain_button(Control::Follow, Face::Both("loop", words), cx)
+                .plain_button(Control::Follow, Face::Both(arrow, words), cx)
                 .border_1()
                 .border_color(theme::handle())
                 .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)));
             div()
                 .absolute()
-                .bottom(px(theme::INSET))
+                .map(|side| match is_above {
+                    true => side.top(px(theme::INSET)),
+                    false => side.bottom(px(theme::INSET)),
+                })
                 .w_full()
                 .flex()
                 .justify_center()
                 .child(back)
         });
-        div()
-            .relative()
-            .size_full()
-            .children(list)
-            .child(line)
-            .children(back)
+        div().relative().size_full().children(list).children(back)
     }
 
     fn mix_row(&self, row: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -286,13 +282,13 @@ impl DjView {
         // It was the last to happen, and fades as the next one lights.
         let glow = self.motion.glow(control, Glow::Performed, is_now);
         let time = number(self.time_beside(row).unwrap_or_default())
-            .w(px(GUTTER - theme::INSET))
-            .pr(px(theme::INSET))
+            .flex_none()
+            .w(TIME)
             .text_right()
             .text_size(theme::LABEL)
             .map(|time| match is_now {
                 true => time.font_weight(FontWeight::SEMIBOLD),
-                false => time.text_color(theme::muted()),
+                false => time.text_color(theme::faint()),
             });
         self.list_row(control, ROW, is_now, cx)
             .pl_0()
@@ -325,7 +321,14 @@ impl DjView {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, _, cx| view.press(control, cx)),
+                // The text may have moved since the first of two clicks, and the second is still about
+                // that line.
+                cx.listener(
+                    move |view, event: &MouseDownEvent, _, cx| match event.click_count {
+                        2 => view.play_from_there(cx),
+                        _ => view.press(control, cx),
+                    },
+                ),
             )
     }
 }

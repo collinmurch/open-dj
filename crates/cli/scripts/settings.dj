@@ -28,7 +28,7 @@ expect message == "settings.toml: line 1: unknown field `foldr`, expected `folde
 expect performing == true
 expect a.play == true
 expect main.gap_ms < 5
-click stop_mix
+click eject_mix
 click tab.music
 expect row.1 == "Night Bus"
 

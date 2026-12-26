@@ -51,10 +51,10 @@ expect b.fader ~ 0.2 0.02
 expect b.low > 0
 expect performing == true
 
-# Stopped, all is silent, and everything stays as it is, even what was on its way.
-click stop_mix
+# Ejected, all is silent, and everything stays as it is, even what was on its way.
+click eject_mix
 expect performing == false
-expect stop_mix == none
+expect eject_mix == none
 expect a.filter ~ 0.405 0.01
 expect row.0 == "Glass Harbour"
 expect title == ~/music

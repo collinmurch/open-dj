@@ -1,0 +1,58 @@
+# A click on a line of a mix goes there, and a double click plays it from there too.
+library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
+drop mixes/bass_swap.dj a.deck
+wait 0.5
+expect play_all == Play
+
+# Clicked, a mix that waits goes on waiting.
+click line.16
+wait 0.5
+expect line == 17
+expect a.play == false
+expect main.peak == 0
+expect play_all == Play
+
+# Double clicked, it plays, and nothing is heard of where it was.
+double line.22
+wait 0.5
+expect line == 22
+expect play_all == Pause
+expect a.play == true
+expect b.play == true
+expect a.position ~ 7.3 0.2
+expect phase_error ~ 0 0.0001
+
+# While it plays, either goes on from there.
+click line.17
+wait 0.5
+expect line == 17
+expect play_all == Pause
+expect a.position ~ 5.4 0.4
+double line.22
+wait 0.5
+expect line == 22
+expect play_all == Pause
+expect a.position ~ 7.3 0.2
+
+# Once asked to play, it does from wherever the last click was, even before it has got there.
+click play_all
+wait 0.3
+expect play_all == Play
+double line.22
+click line.17
+wait 0.5
+expect line == 17
+expect play_all == Pause
+expect a.play == true
+expect a.position ~ 5.4 0.4
+
+
+# Double clicked as soon as it is loaded, it does not wait.
+click eject_mix
+drop mixes/bass_swap.dj a.deck
+wait 0.1
+double line.15
+wait 0.6
+expect play_all == Pause
+expect a.play == true
+expect line == 17

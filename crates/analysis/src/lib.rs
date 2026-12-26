@@ -6,29 +6,16 @@ pub use decode::{Audio, EXTENSIONS, decode};
 pub use grid::find_beats;
 pub use waveform::Waveform;
 
-use anyhow::{Context as _, anyhow};
+use anyhow::Context as _;
 use engine::{Track, TrackId};
-use std::{path::Path, sync::Arc, thread};
+use std::path::Path;
 
-/// Everything a deck needs to play and draw a file.
-#[derive(Clone, Debug)]
-pub struct Analyzed {
-    pub track: Arc<Track>,
-    pub waveform: Arc<Waveform>,
-}
-
-pub fn analyze(id: TrackId, path: &Path) -> anyhow::Result<Analyzed> {
+/// Everything a deck needs to play a file. What is `known` of it from before is not found again.
+pub fn read(id: TrackId, path: &Path, known: Option<Track>) -> anyhow::Result<Track> {
     let audio = decode(path).with_context(|| {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         format!("{name} could not be read")
     })?;
-    let (grid, waveform) = thread::scope(|scope| {
-        let grid = scope.spawn(|| find_beats(&audio));
-        let waveform = Waveform::new(&audio);
-        (grid.join(), waveform)
-    });
-    let grid = grid.map_err(|_| anyhow!("finding beats failed"))?;
-    let track = Arc::new(Track::new(id, audio.sample_rate, audio.frames, grid));
-    let waveform = Arc::new(waveform);
-    Ok(Analyzed { track, waveform })
+    let grid = known.map_or_else(|| find_beats(&audio), |known| known.grid);
+    Ok(Track::new(id, audio.sample_rate, audio.frames, grid))
 }

@@ -1,6 +1,6 @@
-use crate::rig::{Rig, peak, place, steady, tone, track};
+use crate::rig::{Rig, peak, place, rehearse, steady, tone, track};
 use engine::{
-    Band, Command, DeckCommand::*, DeckId::*, Engine, Moment::*, Output, Pace, Step, Track,
+    Band, Command, DeckCommand::*, DeckId::*, Moment::*, Output, Pace, Step, Timeline, Track,
 };
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ fn played(steps: &[Step], count: usize) -> Rig {
 }
 
 fn rehearsed(steps: &[Step], count: usize) -> Rig {
-    let engine = Engine::rehearse(RATE, steps, count, 0.0).expect("it gets there");
+    let engine = rehearse(RATE, steps, count, 0.0).expect("it gets there");
     Rig { engine, rate: RATE }
 }
 
@@ -77,7 +77,7 @@ fn a_rehearsed_mix_goes_on_as_if_it_had_been_played() {
 fn a_rehearsal_can_stop_a_little_before() {
     let steps = mix();
     for count in [18, 20, 23] {
-        let mut early = Engine::rehearse(RATE, &steps, count, 5.0)
+        let mut early = rehearse(RATE, &steps, count, 5.0)
             .map(|engine| Rig { engine, rate: RATE })
             .unwrap();
         assert!(early.engine.snapshot().performed < count as u64);
@@ -86,7 +86,7 @@ fn a_rehearsal_can_stop_a_little_before() {
         there.run(64.0 / RATE);
         assert_eq!(place(&early), place(&there), "{count}");
     }
-    let start = Engine::rehearse(RATE, &steps, 6, 5.0).unwrap();
+    let start = rehearse(RATE, &steps, 6, 5.0).unwrap();
     assert_eq!(start.snapshot().decks[0].position, 0.0);
 }
 
@@ -111,7 +111,7 @@ fn what_never_comes_is_not_waited_for() {
         Step::Wait(Reaches(A, 5.0)),
         Step::Deck(A, Play(true)),
     ];
-    assert!(Engine::rehearse(RATE, &steps, 3, 0.0).is_none());
+    assert!(rehearse(RATE, &steps, 3, 0.0).is_none());
 }
 
 #[test]
@@ -205,14 +205,63 @@ fn an_echo_from_long_before_is_still_there() {
 #[test]
 fn a_rehearsal_tells_when_everything_happens() {
     let steps = mix();
-    let times = Engine::times(RATE, &steps);
-    assert_eq!(times.len(), steps.len());
+    let timeline = Timeline::new(RATE, &steps);
     // Beats last half a second here.
     for (index, expected) in [(0, 0.0), (5, 2.5), (8, 4.5), (13, 9.5), (23, 21.0)] {
-        assert!((times[index] - expected).abs() < 0.01, "{index}: {times:?}");
+        let time = timeline.time(index).unwrap();
+        assert!((time - expected).abs() < 0.01, "{index}: {time}");
     }
     let endless = [Step::Deck(A, Play(false)), Step::Wait(Reaches(A, 5.0))];
     let song = track(RATE, 10.0, steady(120.0, 0.0, 10.0), tone);
     let endless = [&[Step::Deck(A, Load(song))][..], &endless].concat();
-    assert_eq!(Engine::times(RATE, &endless), [0.0, 0.0]);
+    let timeline = Timeline::new(RATE, &endless);
+    assert_eq!([1, 2].map(|step| timeline.time(step)), [Some(0.0), None]);
+}
+
+#[test]
+fn every_place_in_a_long_mix_is_as_if_played() {
+    let song = track(RATE, 200.0, steady(120.0, 0.0, 200.0), tone);
+    let songs = (0..6).flat_map(|index| {
+        let deck = [A, B][index % 2];
+        let start = [Load(song.clone()), Sync(true), Play(true)];
+        let bars = (0..10).flat_map(move |bar| {
+            let level = if bar % 2 == 0 { 0.4 } else { 1.0 };
+            let moves = [
+                Fader(level, Pace::Beats(9.0)),
+                Echo(1.0 - level, Pace::Beats(4.0)),
+            ];
+            let moves = moves.map(|command| Step::Deck(deck, command));
+            moves.into_iter().chain([Step::Wait(Seconds(9.7))])
+        });
+        let start = start.map(|command| Step::Deck(deck, command));
+        start.into_iter().chain(bars)
+    });
+    let steps = songs.collect::<Vec<_>>();
+    let timeline = Timeline::new(RATE, &steps);
+    for count in (20..steps.len()).step_by(47) {
+        let way = timeline.way(count, 0.0).unwrap();
+        let mut there = Rig {
+            engine: timeline.go(&way, &steps),
+            rate: RATE,
+        };
+        there.run(64.0 / RATE);
+        assert_eq!(place(&there), place(&played(&steps, count)), "{count}");
+    }
+}
+
+#[test]
+fn an_echo_left_on_for_long_sounds_the_same() {
+    let song = track(RATE, 600.0, steady(120.0, 0.0, 600.0), tone);
+    let steps = [
+        Step::Deck(A, Load(song)),
+        Step::Deck(A, Play(true)),
+        Step::Deck(A, Echo(0.5, Pace::AT_ONCE)),
+        Step::Wait(Seconds(500.0)),
+    ];
+    let (mut played, mut there) = (played(&steps, 4), rehearsed(&steps, 4));
+    there.run(64.0 / RATE);
+    let ((one, _), (other, _)) = (there.run(2.0), played.run(2.0));
+    let apart = one.iter().zip(&other);
+    let apart = apart.map(|(one, other)| (one[0] - other[0]).abs());
+    assert!(apart.fold(0.0, f32::max) < 2e-3);
 }

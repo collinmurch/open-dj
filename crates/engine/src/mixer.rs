@@ -3,7 +3,10 @@ use crate::{
     headphones::Headphones, range, score::Score, sync::Sync,
 };
 use alloc::{boxed::Box, sync::Arc};
-use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+use core::{
+    f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2},
+    mem,
+};
 
 pub const CHUNK: usize = 64;
 /// How long going over to another engine takes: too short to notice, and too long to click.
@@ -19,7 +22,7 @@ pub struct Output<'a> {
     pub cue: &'a mut [Frame],
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Engine {
     decks: [Deck; 2],
     sample_rate: f64,
@@ -33,8 +36,8 @@ pub struct Engine {
     /// The same once it is silent, for whoever may free it.
     left: Option<Box<Engine>>,
     /// Audio is always mixed in whole chunks, so the caller's block size cannot change the mix.
-    main: [Frame; CHUNK],
-    cue: [Frame; CHUNK],
+    main: Box<[Frame]>,
+    cue: Box<[Frame]>,
     unread: usize,
     frames: u64,
     commands: u64,
@@ -51,8 +54,8 @@ impl Engine {
             score: Score::default(),
             leaving: None,
             left: None,
-            main: [Frame::default(); CHUNK],
-            cue: [Frame::default(); CHUNK],
+            main: [Frame::default(); CHUNK].into(),
+            cue: [Frame::default(); CHUNK].into(),
             unread: 0,
             frames: 0,
             commands: 0,
@@ -104,8 +107,43 @@ impl Engine {
         on_decks.chain(self.score.tracks())
     }
 
-    pub(crate) fn is_echoing(&self) -> bool {
-        self.decks.iter().any(Deck::is_echoing)
+    /// How much the echo that lasts longest fades in a chunk, as a power of e. `None` while there is
+    /// none.
+    pub(crate) fn echo_fades(&self) -> Option<f32> {
+        let fades = self.decks.iter().filter_map(|deck| deck.echo.fades(CHUNK));
+        fades.reduce(f32::min)
+    }
+
+    /// Where it has got to, without what takes up nearly all of its size: sound, tracks and steps
+    /// still to do. It can go on, but not be heard.
+    pub(crate) fn outline(&self) -> Self {
+        let mut outline = self.clone();
+        outline.score.empty(false);
+        (outline.main, outline.cue) = Default::default();
+        for deck in &mut outline.decks {
+            deck.track = None;
+            deck.echo.empty(false);
+        }
+        outline
+    }
+
+    /// The engine this is an outline of, after it did the steps `before`, with none still to do.
+    pub(crate) fn filled_in(&self, before: &[Step]) -> Self {
+        let Self { main, cue, .. } = Self::new(self.sample_rate);
+        let mut engine = Self {
+            main,
+            cue,
+            ..self.clone()
+        };
+        engine.score.empty(true);
+        for (id, deck) in DeckId::ALL.into_iter().zip(&mut engine.decks) {
+            deck.track = before.iter().rev().find_map(|step| match step {
+                Step::Deck(on, DeckCommand::Load(track)) if *on == id => Some(track.clone()),
+                _ => None,
+            });
+            deck.echo.empty(true);
+        }
+        engine
     }
 
     fn become_other(&mut self, mut other: Box<Self>) {
@@ -113,9 +151,11 @@ impl Engine {
             other.set_sample_rate(self.sample_rate);
         }
         (other.frames, other.commands) = (self.frames, self.commands);
-        core::mem::swap(self, &mut *other);
+        mem::swap(self, &mut *other);
         // What has been mixed is heard to its end.
-        (self.main, self.cue, self.unread) = (other.main, other.cue, other.unread);
+        mem::swap(&mut self.main, &mut other.main);
+        mem::swap(&mut self.cue, &mut other.cue);
+        self.unread = other.unread;
         for (deck, before) in self.decks.iter_mut().zip(&other.decks) {
             deck.keep_monitor(before);
         }
@@ -379,17 +419,12 @@ impl Engine {
         };
 
         self.crossfader.advance(CHUNK as f64 / self.sample_rate);
-        // In the middle both decks are as loud as they get, so that cutting one in leaves the other
-        // alone. Two at once are twice as strong, which leaves this much for each.
-        let toward_b = self.crossfader.value * 2.0 - 1.0;
-        let crossfade =
-            [toward_b, -toward_b].map(|away| libm::cosf(away.max(0.0) * FRAC_PI_2) * FRAC_1_SQRT_2);
         let beat = self.beat();
-        for ((deck, end), gain) in self.decks.iter_mut().zip(ends).zip(crossfade) {
-            if heard {
-                deck.render(end, gain, beat, &mut self.main, &mut self.cue);
-            } else {
-                deck.pass(end, gain, beat, CHUNK);
+        if heard {
+            self.mix(ends, beat);
+        } else {
+            for (deck, end) in self.decks.iter_mut().zip(ends) {
+                deck.pass(end, beat, CHUNK);
             }
         }
         for id in DeckId::ALL {
@@ -397,5 +432,17 @@ impl Engine {
         }
         let seconds = CHUNK as f64 / self.sample_rate;
         self.score.advance(seconds, self.beat());
+    }
+
+    /// Mixes a chunk of the decks while each goes to its end of it.
+    fn mix(&mut self, ends: [f64; 2], beat: f64) {
+        // In the middle both decks are as loud as they get, so that cutting one in leaves the other
+        // alone. Two at once are twice as strong, which leaves this much for each.
+        let toward_b = self.crossfader.value * 2.0 - 1.0;
+        let crossfade =
+            [toward_b, -toward_b].map(|away| libm::cosf(away.max(0.0) * FRAC_PI_2) * FRAC_1_SQRT_2);
+        for ((deck, end), gain) in self.decks.iter_mut().zip(ends).zip(crossfade) {
+            deck.render(end, gain, beat, &mut self.main, &mut self.cue);
+        }
     }
 }

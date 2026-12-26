@@ -45,7 +45,7 @@ wait 1
 click tab.performance
 expect line.11 != none
 expect performing == true
-click stop_mix
+click eject_mix
 expect tab == Music
 expect tab.performance == none
 
@@ -87,17 +87,17 @@ wait 1
 expect tab.performance == bass_swap
 expect title == bass_swap
 
-# It can be stopped from its tab too, with a button that is there while that is pointed at.
+# It can be ejected from its tab too, with a button that is there while that is pointed at.
 expect a.play == true
-expect tab.stop == none
+expect tab.eject == none
 hover tab.performance
-shot stopping
+shot ejecting
 hover tab.mixes
-expect tab.stop == none
+expect tab.eject == none
 hover tab.performance
-click tab.stop
+click tab.eject
 expect performing == false
-expect tab.stop == none
+expect tab.eject == none
 expect a.play == false
 expect title == ~/music
 
@@ -117,7 +117,7 @@ release
 wait 0.5
 expect performing == true
 expect play_all == Play
-click stop_mix
+click eject_mix
 bring visitor:126 a.deck
 shot music_from_finder
 release

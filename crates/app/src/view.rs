@@ -13,10 +13,10 @@ use crate::{
     settings_store::SettingsStore,
     state::State,
     tabs::{Tab, Tabs},
-    theme, waveform,
+    theme,
+    waveform::{self, Drawn},
     widgets::HANDLE,
 };
-use analysis::Analyzed;
 use desktop::{Desktop, NowPlaying};
 use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, TrackId, range};
 use gpui::{
@@ -139,10 +139,10 @@ pub struct DjView {
     pub(crate) unread: usize,
     /// How to draw every track read for a deck so far, without its sound, which is nearly all of its
     /// size and only for the engine.
-    pub(crate) drawn: HashMap<TrackId, Analyzed>,
+    pub(crate) drawn: HashMap<TrackId, Drawn>,
     pub(crate) loading: [Option<Task<()>>; 2],
     /// Replacing these cancels whatever the library was still working through.
-    pub(crate) library_jobs: Vec<Task<()>>,
+    pub(crate) library_job: Task<()>,
     /// Adding files from outside to it.
     pub(crate) adding: Task<()>,
     /// Looking for what is in a folder, so `music` is out of date.
@@ -236,7 +236,7 @@ impl DjView {
                 let choice = self.outputs.choices(self.menu?).into_iter().nth(index);
                 choice.map(|choice| choice.label)
             }
-            Control::Follow => Some("Back to Now".into()),
+            Control::Follow => Some("Scroll to Now".into()),
             Control::PlayAll => Some(self.play_or_pause_label()),
             Control::Tab(tab) => Some(self.tab_label(tab)),
             Control::Mix(index) => self.mixes.name(index),
@@ -293,8 +293,8 @@ impl DjView {
         match control {
             // What is opening is not there to be used yet.
             _ if self.is_settling() => true,
-            Control::StopMix => self.page().is_none(),
-            Control::StopTab => {
+            Control::EjectMix => self.page().is_none(),
+            Control::EjectTab => {
                 let tab = Control::Tab(Tab::Performance);
                 self.pointed_row != Some(tab) || self.is_closed(tab)
             }
@@ -367,7 +367,7 @@ impl DjView {
             unread: 0,
             drawn: HashMap::new(),
             loading: [None, None],
-            library_jobs: Vec::new(),
+            library_job: Task::ready(()),
             adding: Task::ready(()),
             is_scanning: false,
             settings: None,
@@ -576,6 +576,12 @@ impl DjView {
             self.send_deck(id, DeckCommand::Loop(Some(beats)), cx);
         }
         cx.notify();
+    }
+
+    /// Whether the key or button of a deck's loop is held down.
+    fn is_loop_held(&self, id: DeckId) -> bool {
+        let control = Control::Deck(id, DeckControl::Loop);
+        self.is_held(control) || self.rides.iter().any(|ride| ride.control == control)
     }
 
     pub(crate) fn slide(&mut self, control: Control, fraction: f32, cx: &mut Context<Self>) {
@@ -973,23 +979,31 @@ impl DjView {
         if stroke.key == "escape" && self.menu.take().is_some() {
             cx.notify();
         }
-        if stroke.modifiers.platform || stroke.modifiers.control || stroke.modifiers.alt {
+        if stroke.modifiers.platform || stroke.modifiers.control {
             return;
         }
         let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
-        let Some(action) = keys::action_for(key, self.chord) else {
+        let Some(mut action) = keys::action_for(key, self.chord) else {
             return;
         };
+        if DeckId::ALL.into_iter().any(|id| self.is_loop_held(id)) {
+            action = action.with_loop_held();
+        }
+        if stroke.modifiers.alt && !action.heeds_option() {
+            return;
+        }
         if event.is_held && !matches!(action, KeyAction::MoveSelection(_)) {
             return;
         }
         self.chord = keys::chord_of(key).or(self.chord);
         match action {
-            // It acts at once, and while it is down fingers make it longer or shorter.
+            // It acts at once, unless option says not to. While it is down, fingers and arrows make it
+            // longer or shorter.
             KeyAction::Press(control @ Control::Deck(id, DeckControl::Loop)) => {
-                match shift {
-                    true => self.roll(id, ROLL_BEATS, cx),
-                    false => self.press(control, cx),
+                if shift {
+                    self.roll(id, ROLL_BEATS, cx);
+                } else if !stroke.modifiers.alt {
+                    self.press(control, cx);
                 }
                 self.ride(control, cx);
             }
@@ -1012,6 +1026,13 @@ impl DjView {
                 }
             }
             KeyAction::MoveSelection(rows) => self.move_selection(rows, cx),
+            KeyAction::ResizeLoops(times) => {
+                for id in DeckId::ALL {
+                    if self.is_loop_held(id) {
+                        self.resize_loop(id, times, cx);
+                    }
+                }
+            }
         }
     }
 

@@ -93,7 +93,7 @@ pub fn handle() -> Hsla {
     rgb(0x4d5462).into()
 }
 
-/// The brightest there is: a playhead, a beat, or what is in hand. Fainter, it lights what is under it.
+/// The brightest there is: a playhead, or what is in hand. Fainter, it lights what is under it.
 pub fn bright() -> Hsla {
     white()
 }
@@ -104,6 +104,11 @@ pub fn text() -> Hsla {
 
 pub fn muted() -> Hsla {
     rgb(0x9096a1).into()
+}
+
+/// Beside what is read, for when it is looked for.
+pub fn faint() -> Hsla {
+    rgb(0x5f6673).into()
 }
 
 /// On something bright.
@@ -121,6 +126,11 @@ pub fn accent(deck: DeckId) -> Hsla {
         DeckId::A => rgb(0xff9142).into(),
         DeckId::B => rgb(0x3fbdf5).into(),
     }
+}
+
+/// A beat of a deck's track. Not grey, as what is between two panes is.
+pub fn beat(deck: DeckId) -> Hsla {
+    accent(deck).opacity(0.5)
 }
 
 /// Low, mid and high, drawn back to front.

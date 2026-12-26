@@ -108,10 +108,20 @@ impl Scroll {
         above > -self.row / 2.0 && above + self.row / 2.0 < self.height
     }
 
+    /// How far down a row is in the middle.
+    fn centered(&self, row: usize) -> f32 {
+        let middle = MARGIN + (row as f32 + 0.5) * self.row;
+        (middle - self.height / 2.0).clamp(0.0, self.most())
+    }
+
+    /// Whether bringing a row to the middle goes up.
+    pub fn is_above(&self, row: usize) -> bool {
+        self.centered(row) < self.top()
+    }
+
     /// Brings a row to the middle.
     pub fn center(&mut self, row: usize, motion: &Motion) {
-        let middle = MARGIN + (row as f32 + 0.5) * self.row;
-        let top = (middle - self.height / 2.0).clamp(0.0, self.most());
+        let top = self.centered(row);
         let mut glide = Glide::at(self.top());
         glide.go(top, motion);
         self.glide = Some(glide);

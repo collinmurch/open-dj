@@ -19,7 +19,7 @@ use std::{
 };
 
 /// The engine holds a thousand steps, and a mix may be longer.
-const AHEAD: usize = 256;
+pub(crate) const AHEAD: usize = 256;
 /// How often to see to a performance while the window is not being drawn.
 const TICK: Duration = Duration::from_millis(100);
 /// Long enough to notice what an instant change was.
@@ -42,6 +42,8 @@ pub(crate) struct Performance {
     target: usize,
     /// Finds the way there.
     going: Option<Task<()>>,
+    /// Paused, it is to be played once it is there.
+    plays_there: bool,
     /// It is not to play as soon as it is open.
     opens_paused: bool,
     /// What the mix has moved lately, and until when to say so.
@@ -169,6 +171,7 @@ impl DjView {
             next: Next::Unread,
             target: 0,
             going: None,
+            plays_there: false,
             opens_paused: waits,
             shown: Vec::new(),
             seen: cx.background_executor().now(),
@@ -179,7 +182,7 @@ impl DjView {
     }
 
     /// Stops the music, and puts the mix away. The decks can go on from there without it.
-    pub(crate) fn stop_mix(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn eject_mix(&mut self, cx: &mut Context<Self>) {
         self.send(Command::Pause, cx);
         self.put_mix_away(cx);
     }
@@ -264,7 +267,7 @@ impl DjView {
             && page.timing.is_none()
         {
             let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
-            page.timing = Some(self.find_times(rehearsal, cx));
+            page.timing = Some(self.find_timeline(rehearsal, cx));
         }
         let lines = performance.lines.clone();
         while performance.sent - performance.performed < AHEAD
@@ -361,20 +364,28 @@ impl DjView {
         self.performance = Some(performance);
     }
 
+    /// Plays the mix from the line last gone to. On the way there, nothing is heard of where it was.
+    pub(crate) fn play_from_there(&mut self, cx: &mut Context<Self>) {
+        let is_paused = self.is_performance_paused();
+        self.open_paused(false);
+        match &mut self.performance {
+            Some(performance) if performance.is_going() => performance.plays_there = is_paused,
+            Some(_) if is_paused => self.send(Command::Resume, cx),
+            _ => {}
+        }
+    }
+
     fn go_to(&self, performance: &mut Performance, target: usize, cx: &mut Context<Self>) {
         let Some(loads) = &performance.loads else {
             return;
         };
-        let lines = &performance.lines;
-        // The engine is given one track ahead, as there may be no time to read it later.
-        let mut later = loads.iter().filter(|load| load.line > target);
-        let end = later.nth(1).map_or(lines.len(), |load| load.line);
-        let mut rehearsal = Rehearsal::new(lines.clone(), loads.clone());
-        rehearsal.end = end.min(target + AHEAD);
+        let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
+        let page = performance.page.as_ref();
+        let timeline = page.and_then(|page| page.timeline.clone());
         let settings = self.settings.clone().unwrap_or_default();
         let lead = f64::from(settings.mixes.lead_time);
         let going = cx.spawn(async move |view, cx| {
-            let ready = rehearsal.go_to(target, lead, &view, cx).await;
+            let ready = rehearsal.go_to(target, lead, timeline, &view, cx).await;
             view.update(cx, |view, cx| {
                 if let Some(performance) = &mut view.performance {
                     performance.going = None;
@@ -384,6 +395,7 @@ impl DjView {
                     Err(error) => {
                         if let Some(performance) = &mut view.performance {
                             performance.target = 0;
+                            performance.plays_there = false;
                             if performance.sent == 0 {
                                 view.put_mix_away(cx);
                             }
@@ -405,6 +417,7 @@ impl DjView {
             return;
         };
         let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
+        let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.sent = performance.performed + snapshot.to_perform;
@@ -418,6 +431,8 @@ impl DjView {
         self.send(Command::Become(Box::new(engine)), cx);
         if is_opening && opens_paused {
             self.send(Command::Pause, cx);
+        } else if plays_there {
+            self.send(Command::Resume, cx);
         }
     }
 
@@ -425,6 +440,7 @@ impl DjView {
     pub(crate) fn open_paused(&mut self, is_paused: bool) {
         if let Some(performance) = &mut self.performance {
             performance.opens_paused = is_paused;
+            performance.plays_there = false;
         }
     }
 
@@ -451,13 +467,13 @@ impl DjView {
         self.performance.as_ref().is_some_and(is_moving)
     }
 
-    fn find_times(&self, mut rehearsal: Rehearsal, cx: &mut Context<Self>) -> Task<()> {
+    fn find_timeline(&self, mut rehearsal: Rehearsal, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |view, cx| {
             // A track that cannot be read is reported when it is needed.
-            let times = rehearsal.times(&view, cx).await.unwrap_or_default();
+            let timeline = rehearsal.timeline(&view, cx).await.ok();
             view.update(cx, |view, cx| {
                 if let Some(page) = view.page_mut() {
-                    page.times = times;
+                    page.timeline = timeline.map(Arc::new);
                     cx.notify();
                 }
             })

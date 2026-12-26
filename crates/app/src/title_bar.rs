@@ -51,9 +51,9 @@ impl DjView {
         } else {
             theme::muted()
         };
-        let stop = is_mix.then(|| {
-            self.plain_button(Control::StopMix, Face::Icon("stop"), cx)
-                .on_click(cx.listener(|view, _, _, cx| view.stop_mix(cx)))
+        let eject = is_mix.then(|| {
+            self.plain_button(Control::EjectMix, Face::Icon("eject"), cx)
+                .on_click(cx.listener(|view, _, _, cx| view.eject_mix(cx)))
         });
         let inset = if window.is_fullscreen() {
             theme::INSET
@@ -81,7 +81,7 @@ impl DjView {
                     .child(self.title()),
             )
             .child(self.play_or_pause_button(cx))
-            .children(stop)
+            .children(eject)
             .child(
                 div()
                     .flex_1()

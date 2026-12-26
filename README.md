@@ -53,7 +53,7 @@ is its key. Deck A has the top two rows, deck B the bottom two.
 | Sync; hold for tempo | `3` | `c` |
 | Headphones; hold for trim | `4` | `v` |
 | Jump four beats; hold to move the track | `5` | `b` |
-| Loop; hold and slide to resize it; with shift, roll while held | `6` | `n` |
+| Loop; hold with option and slide, or press arrows, to resize it; hold with shift to roll | `6` | `n` |
 | Hold for key | `7` | `m` |
 | Hold for high, mid, low, fader, filter, echo | `q` `w` `e` `r` `t` `y` | `a` `s` `d` `f` `g` `h` |
 
@@ -72,7 +72,9 @@ beats, and with shift to jump back.
 
 **Loops.** The loop button shows how many beats it goes round. The arrows beside it halve and double
 that, before the loop starts or while it goes round, from 1/32 of a beat to 16 bars. From the keyboard,
-keep the loop's key down and slide right for longer or left for shorter.
+hold option and the loop's key, and slide right for longer or left for shorter, or press the arrow keys.
+Without option the key starts the loop or lets it go as well. The arrow keys work while the button is held
+with the mouse too.
 
 **Effects.** An echo repeats the last beat, quieter each time, and goes on after the fader closes, so it
 can carry a song out. A roll repeats half a beat, and when let go the song is where it would have been
@@ -105,7 +107,7 @@ A mix can be written down, performed by the app, and followed on screen as it ha
 ready to be played from its start. Play loads one and plays it. Edit opens it in the text editor that
 the settings open in. To load one from elsewhere, choose File › Load Mix, drop it on the window, or
 `make release MIX=mixes/tech-house.dj`. Its text has a tab of its own for as long as it lasts, so you
-can go on browsing. The square that shows when you point at that tab, or at the top left, stops the
+can go on browsing. The eject button that shows when you point at that tab, or at the top left, stops the
 music and puts the mix away; to go on without it, press play.
 
 ```
@@ -156,15 +158,15 @@ tempo does not change its key. There is one way to write everything, and a mix t
 otherwise, or could not go as written, such as one that waits for a song that is not playing, says
 which line is wrong before it starts.
 
-Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. A mix
-and its songs stop and go as one, though: pausing either deck while it plays pauses the whole mix, and
-either play button plays it again. Click a line to go to five seconds before it, or as many as your
-settings say, forwards or back. The mix goes on from there if it is playing, and waits there if it is
-paused; a section leads to the first line in it, and one inside an `every` to its first round. The
-line stays marked, counting down, until it happens. It sounds as it would have if the mix had been
-played that far, because it has been: the engine goes through it again from the top, silently, in
-about a tenth of a second. Songs that are not on a deck take about half a second more to read. Your
-headphones are never up to the mix, and stay as you set them.
+Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. A mix and
+its songs stop and go as one, though: pausing either deck while it plays pauses the whole mix, and either
+play button plays it again. Click a line to go to five seconds before it, or as many as your settings
+say, forwards or back. The mix goes on from there if it is playing, and waits there if it is paused,
+unless you double click, which plays it from there; a section leads to the first line in it, and one
+inside an `every` to its first round. The line stays marked, counting down, until it happens. It sounds
+as it would have if the mix had been played that far, because the last of it has been, silently, from the
+nearest place that the engine remembers. That takes a tenth or two of a second, however long the mix is.
+Your headphones are never up to the mix, and stay as you set them.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work
