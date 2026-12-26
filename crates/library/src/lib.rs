@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use std::{
     fs::{self, Metadata},
     hash::{DefaultHasher, Hash as _, Hasher as _},
+    iter,
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -208,27 +209,75 @@ impl File {
 /// collections.
 pub fn find(path: &Path) -> anyhow::Result<Vec<File>> {
     let mut files = Vec::new();
-    let metadata = fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
-    collect(path, &metadata, &mut files)?;
+    walk(path, &mut |path, metadata| {
+        if has_extension(path, &EXTENSIONS)
+            && let Ok(modified) = metadata.modified()
+            && let Ok(modified) = modified.duration_since(UNIX_EPOCH)
+        {
+            files.push(File {
+                path: path.to_owned(),
+                modified: modified.as_millis() as i64,
+            });
+        }
+    })?;
     Ok(files)
 }
 
-fn collect(path: &Path, metadata: &Metadata, files: &mut Vec<File>) -> anyhow::Result<()> {
-    if metadata.is_dir() {
-        for entry in fs::read_dir(path).with_context(|| format!("reading {}", path.display()))? {
-            let entry = entry?;
-            // Of a link itself, not of what it leads to, which may be missing or lead back here.
-            collect(&entry.path(), &entry.metadata()?, files)?;
+/// A mix, written down in a file.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MixFile {
+    /// Where it is in the folder it was found in, such as `summer/beach`.
+    pub name: String,
+    pub path: PathBuf,
+}
+
+/// Every mix in `folder` and the folders within it, by name.
+pub fn find_mixes(folder: &Path) -> anyhow::Result<Vec<MixFile>> {
+    let mut mixes = Vec::new();
+    walk(folder, &mut |path, _| {
+        if is_mix(path) {
+            let name = path.strip_prefix(folder).unwrap_or(path);
+            mixes.push(MixFile {
+                name: name.with_extension("").to_string_lossy().into_owned(),
+                path: path.to_owned(),
+            });
         }
+    })?;
+    mixes.sort();
+    Ok(mixes)
+}
+
+pub fn is_mix(path: &Path) -> bool {
+    has_extension(path, &["dj"])
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    extension.is_some_and(|extension| extensions.contains(&extension.to_lowercase().as_str()))
+}
+
+/// Visits the file at `path`, or every one in that folder and the folders within it.
+fn walk(path: &Path, visit: &mut impl FnMut(&Path, &Metadata)) -> anyhow::Result<()> {
+    let reading = || format!("reading {}", path.display());
+    let metadata = fs::metadata(path).with_context(reading)?;
+    if !metadata.is_dir() {
+        visit(path, &metadata);
         return Ok(());
     }
-    let extension = path.extension().and_then(|extension| extension.to_str());
-    if extension.is_some_and(|extension| EXTENSIONS.contains(&extension.to_lowercase().as_str())) {
-        let modified = metadata.modified()?.duration_since(UNIX_EPOCH)?;
-        files.push(File {
-            path: path.to_owned(),
-            modified: modified.as_millis() as i64,
-        });
+    let mut open = Some(fs::read_dir(path).with_context(reading)?);
+    // By path, as only so many can be open at once.
+    let mut folders = Vec::new();
+    while let Some(folder) = open {
+        for entry in folder.flatten() {
+            // Of a link itself, not of what it leads to, which may be missing or lead back here.
+            match entry.metadata() {
+                Ok(metadata) if metadata.is_dir() => folders.push(entry.path()),
+                Ok(metadata) => visit(&entry.path(), &metadata),
+                Err(_) => {}
+            }
+        }
+        // One that is private, or has just gone, must not hide all the others.
+        open = iter::from_fn(|| folders.pop()).find_map(|folder| fs::read_dir(folder).ok());
     }
     Ok(())
 }

@@ -8,17 +8,19 @@ use anyhow::{Context as _, bail, ensure};
 use app::{Assets, Control, DjView, KEYMAP, Line, Parts};
 use engine::{Frame, Output};
 use gpui::{
-    AppContext as _, Bounds, ExternalPaths, FileDropEvent, HeadlessAppContext, KeyDownEvent,
-    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, Size, TouchPhase,
-    WindowHandle, point, px, size,
+    App, AppContext as _, Bounds, Empty, ExternalPaths, FileDropEvent, HeadlessAppContext,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, OwnedMenuItem, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    ScrollSource, Size, TouchPhase, WindowHandle, point, px, size,
 };
 use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
 use library::Library;
 use std::{
+    cell::RefCell,
     fs,
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
+    rc::Rc,
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -28,6 +30,7 @@ const SAMPLE_RATE: u32 = 48_000;
 const FRAMES_PER_SECOND: u32 = 60;
 const AUDIO_PER_FRAME: usize = (SAMPLE_RATE / FRAMES_PER_SECOND) as usize;
 const WINDOW: Size<Pixels> = size(px(1280.0), px(800.0));
+const SETTINGS: &str = "settings.toml";
 
 /// The real interface and engine, with time that moves only when told to.
 pub struct Session {
@@ -36,6 +39,8 @@ pub struct Session {
     cx: HeadlessAppContext,
     renderer: Renderer,
     stage: Arc<Stage>,
+    /// The file last opened in a text editor.
+    edited: Edited,
     /// What reached each output since the session began.
     main: Vec<Frame>,
     headphones: Vec<Frame>,
@@ -48,22 +53,31 @@ pub struct Session {
     output: PathBuf,
 }
 
+type Edited = Rc<RefCell<Option<PathBuf>>>;
+
 impl Session {
-    /// Starts as if on a new machine. Recordings, screenshots and files go in `output`.
+    /// Starts as if on a new machine, but for music of its own. Recordings, screenshots and files go
+    /// in `output`.
     pub fn new(output: PathBuf) -> anyhow::Result<Self> {
+        let output = path::absolute(output)?;
         if output.exists() {
             fs::remove_dir_all(&output)?;
         }
-        fs::create_dir_all(&output)?;
+        let music = output.join("music");
+        fs::create_dir_all(&music)?;
+        let settings = format!("library.folder = '{}'", music.display());
+        fs::write(output.join(SETTINGS), settings)?;
         let stage = Arc::new(Stage::default());
         stage.plug("Speakers", 2);
         stage.plug("Headset", 2);
-        let (cx, window, renderer) = start(&output, stage.clone())?;
+        let edited = Edited::default();
+        let (cx, window, renderer) = start(&output, stage.clone(), edited.clone())?;
         let mut session = Self {
             window,
             cx,
             renderer,
             stage,
+            edited,
             main: Vec::new(),
             headphones: Vec::new(),
             recent: 0,
@@ -79,7 +93,7 @@ impl Session {
 
     /// Quits and opens again, with the same files and devices.
     pub fn restart(&mut self) -> anyhow::Result<()> {
-        let (cx, window, renderer) = start(&self.output, self.stage.clone())?;
+        let (cx, window, renderer) = start(&self.output, self.stage.clone(), self.edited.clone())?;
         self.window = window;
         self.cx = cx;
         self.renderer = renderer;
@@ -127,6 +141,42 @@ impl Session {
     pub fn open_mix(&mut self, path: &Path) -> anyhow::Result<()> {
         self.window.update(&mut self.cx, |view, _, cx| {
             view.open_mix(path.to_owned(), cx);
+        })?;
+        self.settle()
+    }
+
+    /// Saves other settings from another app, then comes back to this one.
+    pub fn change_settings(&mut self, text: &str) -> anyhow::Result<()> {
+        fs::write(self.output.join(SETTINGS), text)?;
+        let elsewhere = self.cx.open_window(WINDOW, |_, cx| cx.new(|_| Empty))?;
+        for window in [elsewhere.into(), self.window.into()] {
+            self.cx
+                .update_window(window, |_, window, _| window.activate_window())?;
+            self.cx.run_until_parked();
+        }
+        elsewhere.update(&mut self.cx, |_, window, _| window.remove_window())?;
+        self.settle()
+    }
+
+    /// Chooses an item from the menu bar, by the names that lead to it.
+    pub fn choose(&mut self, names: &[&str]) -> anyhow::Result<()> {
+        let [names @ .., name] = names else {
+            bail!("no menu item is named");
+        };
+        let item = self
+            .cx
+            .read_window(&self.window, |_, cx| menu_items(cx, names))??
+            .into_iter()
+            .find(|item| matches!(item, OwnedMenuItem::Action { name: one, .. } if one == name));
+        let Some(OwnedMenuItem::Action {
+            action, disabled, ..
+        }) = item
+        else {
+            bail!("no {name} in the menu");
+        };
+        ensure!(!disabled, "{name} cannot be chosen now");
+        self.cx.update_window(self.window.into(), |_, window, cx| {
+            window.dispatch_action(action, cx);
         })?;
         self.settle()
     }
@@ -316,7 +366,20 @@ impl Session {
 
     pub fn facts(&self) -> anyhow::Result<Facts> {
         let heard = self.heard();
-        self.read(|view| facts::gather(view, &heard, self.is_redrawing))
+        let mut facts = self.read(|view| facts::gather(view, &heard, self.is_redrawing))?;
+        let mixes = self
+            .cx
+            .read_window(&self.window, |_, cx| menu_items(cx, &["File", "Mixes"]))??;
+        let names = mixes.iter().filter_map(|item| match item {
+            OwnedMenuItem::Action { name, .. } => Some(name.as_str()),
+            _ => None,
+        });
+        let names = names.collect::<Vec<_>>().join(", ");
+        facts.insert("mixes".into(), names.as_str().into());
+        let edited = self.edited.borrow();
+        let edited = edited.as_ref().and_then(|path| path.file_name()?.to_str());
+        facts.insert("edited".into(), edited.into());
+        Ok(facts)
     }
 
     /// The sound from the most recent stretch of time.
@@ -459,24 +522,43 @@ impl Session {
 fn start(
     output: &Path,
     stage: Arc<Stage>,
+    edited: Edited,
 ) -> anyhow::Result<(HeadlessAppContext, WindowHandle<DjView>, Renderer)> {
     let text = Arc::new(AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(Assets), || {
         Ok(Some(Box::new(SoftwareRenderer::default())))
     });
-    cx.update(|cx| app::load_fonts(cx))?;
+    let edit = move |path: &Path, _: &App| {
+        edited.replace(Some(path.to_owned()));
+    };
+    cx.update(|cx| app::init(output.join(SETTINGS), Box::new(edit), cx))?;
     let (remote, renderer) = link(f64::from(SAMPLE_RATE));
     let parts = Parts {
         remote,
         audio: stage,
         library: Library::open(&output.join("library.db"))?,
-        settings_path: output.join("settings.json"),
+        state_path: output.join("state.json"),
     };
     let window = cx.open_window(WINDOW, |window, cx| {
         cx.new(|cx| DjView::new(parts, window, cx))
     })?;
     cx.simulate_window_scale_factor_change(window.into(), 1.0);
     Ok((cx, window, renderer))
+}
+
+/// What is in the menu that `names` lead to.
+fn menu_items(cx: &App, names: &[&str]) -> anyhow::Result<Vec<OwnedMenuItem>> {
+    let menus = cx.get_menus().unwrap_or_default().into_iter();
+    let mut items = menus.map(OwnedMenuItem::Submenu).collect::<Vec<_>>();
+    for name in names {
+        let mut menus = items.into_iter().filter_map(|item| match item {
+            OwnedMenuItem::Submenu(menu) => Some(menu),
+            _ => None,
+        });
+        let menu = menus.find(|menu| menu.name == *name);
+        items = menu.with_context(|| format!("no menu {name}"))?.items;
+    }
+    Ok(items)
 }
 
 /// What macOS reports for a key, which may be written after `shift-`.

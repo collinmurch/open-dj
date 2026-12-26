@@ -131,7 +131,7 @@ impl DjView {
         cx: &mut Context<Self>,
     ) {
         self.outputs.choose(bus, outlet);
-        self.save_settings(cx);
+        self.save_state(cx);
         self.watch_outputs(cx);
     }
 

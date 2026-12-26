@@ -1,0 +1,58 @@
+# The settings say where music and mixes are, however deep in there.
+library Glass_Harbour:124:40 house/late/Night_Bus:128:40
+expect message == "2 tracks"
+expect mixes == ""
+
+# They open in a text editor, and are followed on coming back. Mixes are looked for among the music,
+# unless they have a folder of their own.
+expect edited == none
+choose Open DJ > Settings…
+expect edited == settings.toml
+settings library.folder = '{here}/mixes'
+expect message == ""
+expect mixes == "bass_swap, cuts, late_song, long_opening"
+settings library.folder = '{output}/music'; mixes.folder = '{here}'
+expect message == "2 tracks"
+expect row.1 == "Night Bus"
+choose File > Mixes > mixes/bass_swap
+wait 1
+expect performing == true
+expect a.deck == "Glass Harbour"
+expect b.deck == "Night Bus"
+
+# A mistake is pointed out, and changes nothing. What is playing goes on.
+settings library.foldr = '{here}'
+expect message == "settings.toml: line 1: unknown field `foldr`, expected `folder`"
+expect performing == true
+expect a.play == true
+expect main.gap_ms < 5
+click stop_mix
+expect row.1 == "Night Bus"
+
+# Put right, there is nothing left to say. Neither is there if the file was only looked at.
+settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
+expect message == "2 tracks"
+expect mixes == "bass_swap, cuts, late_song, long_opening"
+
+# A folder that is missing is named, and the library stays as it was.
+settings library.folder = '/no/such/folder'
+expect message == "reading /no/such/folder: No such file or directory (os error 2)"
+expect mixes == ""
+expect row.0 == "Glass Harbour"
+
+# With a mistake in them as the app opens, the library is as it was too.
+settings version = 2
+restart
+expect message == "settings.toml: version 2 is not one that this Open DJ knows, which is 1"
+expect row.1 == "Night Bus"
+settings library.folder = '{output}/music/house'
+expect message == "1 track"
+expect row.0 == "Night Bus"
+restart
+expect message == "1 track"
+
+# Another folder can be opened for now. The next time, it is the one in the settings again.
+drop ../scripts row.0
+expect message == ""
+restart
+expect message == "1 track"

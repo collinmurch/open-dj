@@ -3,7 +3,7 @@ use anyhow::{Context as _, bail, ensure};
 use app::{Parser, without_comment};
 use image::RgbaImage;
 use std::{
-    fs,
+    env, fs,
     path::{Path, PathBuf},
     thread,
 };
@@ -23,7 +23,7 @@ impl Script {
     /// What scripts have besides the language of mixes: hands, devices and checks.
     pub const LANGUAGE: &str = "\
 library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, a damaged file
-                                _ in a name is a space
+                                _ in a name is a space, and / puts it in a folder
 folder PATH                     fill the library from real music
 perform PATH                    open a mix, as from the menu, and go on while it plays; PATH is from
                                 where the script is
@@ -42,6 +42,9 @@ move RIGHT UP SECONDS           move the pointer by so many pixels, taking that 
 release                         let the mouse button up
 drop FILE CONTROL               drop a file or a folder from the Finder on a control; FILE is from where
                                 the script is, or a synthetic track as for `library`, with its BPM
+choose MENU > ITEM              choose from the menu bar, through any menus between
+settings LINE[; LINE]...        save the settings as these lines, in another app, and come back; {here}
+                                is where the script is, and {output} what is made as it runs
 plug NAME[:CHANNELS]            connect a sound device
 unplug NAME                     disconnect a sound device
 resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina display
@@ -150,6 +153,18 @@ shot NAME                       save a screenshot";
             ("drop", [file, control]) => {
                 let path = self.folder.join(file);
                 self.session.drop_file(path, control.parse()?)
+            }
+            ("choose", [_, ..]) => {
+                let names = rest.split('>').map(str::trim).collect::<Vec<_>>();
+                self.session.choose(&names)
+            }
+            ("settings", _) => {
+                let here = env::current_dir()?.join(&self.folder);
+                let text = rest
+                    .replace("{here}", &here.to_string_lossy())
+                    .replace("{output}", &self.session.output().to_string_lossy())
+                    .replace("; ", "\n");
+                self.session.change_settings(&text)
             }
             ("plug", [device]) => {
                 let (name, channels) = device.split_once(':').unwrap_or((device, "2"));

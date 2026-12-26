@@ -13,6 +13,7 @@ engine = { path = "crates/engine" }
 analysis = { path = "crates/analysis" }
 library = { path = "crates/library" }
 host = { path = "crates/host" }
+settings = { path = "crates/settings" }
 app = { path = "crates/app" }
 
 anyhow = "1"
@@ -28,6 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "pcm", "aac", "isomp4", "ogg", "vorbis"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 triple_buffer = "9.0.1"
 
 [workspace.lints.rust]

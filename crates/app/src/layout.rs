@@ -407,7 +407,7 @@ impl DjView {
                     if event.click_count == 2 {
                         view.layout.reset(edge);
                         view.begin_settling();
-                        view.save_settings(cx);
+                        view.save_state(cx);
                         cx.notify();
                     } else {
                         view.grip_edge(edge, event.position, cx);

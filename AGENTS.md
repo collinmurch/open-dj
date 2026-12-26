@@ -8,7 +8,8 @@ Each crate does one job:
 
 - **engine** mixes and syncs. It is pure computation: no files, threads or UI.
 - **analysis** decodes tracks, and finds their beats and waveforms.
-- **library** remembers which tracks there are.
+- **library** finds tracks and mixes, and remembers the tracks.
+- **settings** reads what the user has chosen, from a file that they edit.
 - **host** talks to sound devices.
 - **app** is the interface.
 - **cli** drives the real app without a window, for testing.
@@ -16,6 +17,17 @@ Each crate does one job:
 The engine owns everything about the mix. The app sends it commands and draws what it reports back.
 A mix (`mixes/*.dj`) is parsed by the app and performed by the engine, so it keeps time whatever the
 interface is doing. Slow work, such as reading files, never happens while drawing or playing sound.
+
+## Settings and actions
+
+- A setting is a field in the `settings` crate, in the section of the part it is for, and is described
+  in `template.toml`, which new users start from. Raise the version only when an older file would be
+  misread.
+- The app has them in one `SettingsStore`. Whatever depends on one observes the store and does what has
+  changed; nothing else reads the file. The app never writes in it: what it remembers by itself, such as
+  the layout, is in `state.rs`.
+- **`actions.rs`** names everything that can be asked of the app, and **`menus.rs`** says where that is in
+  the menu bar and its shortcut. A menu item only names an action, so that anything else can too.
 
 ## Look and feel
 

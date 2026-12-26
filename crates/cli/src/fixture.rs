@@ -22,10 +22,7 @@ impl<'a> Fixture<'a> {
         let name = parts.next().unwrap_or_default();
         let bpm = parts.next().map(str::parse).transpose()?;
         let seconds = parts.next().unwrap_or("40");
-        ensure!(
-            !name.is_empty() && !name.contains('/'),
-            "bad name in {text:?}"
-        );
+        ensure!(!name.is_empty(), "no name in {text:?}");
         Ok(Self {
             name,
             bpm,
@@ -43,6 +40,9 @@ impl<'a> Fixture<'a> {
             sample_format: hound::SampleFormat::Int,
         };
         let path = folder.join(format!("{}.wav", self.name.replace('_', " ")));
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
         let Some(bpm) = self.bpm else {
             fs::write(&path, "not audio")?;
             return Ok(path);
