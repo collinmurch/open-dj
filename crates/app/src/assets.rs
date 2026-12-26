@@ -19,6 +19,7 @@ icons!(
     "eject",
     "chevron",
     "up",
+    "back",
     "down",
     "check",
     "less",

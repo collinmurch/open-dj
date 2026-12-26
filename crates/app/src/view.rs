@@ -236,7 +236,7 @@ impl DjView {
                 let choice = self.outputs.choices(self.menu?).into_iter().nth(index);
                 choice.map(|choice| choice.label)
             }
-            Control::Follow => Some("Scroll to Now".into()),
+            Control::Follow | Control::ResetMix => Some(control.title().into()),
             Control::PlayAll => Some(self.play_or_pause_label()),
             Control::Tab(tab) => Some(self.tab_label(tab)),
             Control::Mix(index) => self.mixes.name(index),
@@ -302,6 +302,9 @@ impl DjView {
             // It is at the side of the list.
             Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),
+            Control::ResetMix => {
+                is_list_closed || self.tab() != Tab::Performance || !self.has_strayed()
+            }
             Control::Scrollbar => !self.has_scrollbar(),
             Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
             Control::Mix(_) | Control::PlayMix | Control::EditMix => {

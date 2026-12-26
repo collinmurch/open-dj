@@ -24,6 +24,8 @@ pub enum Control {
     EditMix,
     /// Goes back to where the mix is, after looking elsewhere in its text.
     Follow,
+    /// Undoes what hands have changed since the mix last had a say in it.
+    ResetMix,
     /// Beside the library, or the text of a mix.
     Scrollbar,
     /// The side of a pane.
@@ -160,6 +162,7 @@ impl Control {
                 Self::PlayMix,
                 Self::EditMix,
                 Self::Follow,
+                Self::ResetMix,
                 Self::Scrollbar,
                 Self::Output(Bus::Main),
                 Self::Output(Bus::Headphones),
@@ -184,6 +187,7 @@ impl Control {
             Self::PlayMix => "Play",
             Self::EditMix => "Edit",
             Self::Follow => "Scroll to Now",
+            Self::ResetMix => "Reset to Mix",
             Self::Scrollbar => "Scroll",
             Self::Edge(_) => "Drag to resize; double click to put back",
             Self::Output(Bus::Main) => "Speakers",
@@ -430,6 +434,7 @@ impl fmt::Display for Control {
             Self::PlayMix => formatter.write_str("play_mix"),
             Self::EditMix => formatter.write_str("edit_mix"),
             Self::Follow => formatter.write_str("follow"),
+            Self::ResetMix => formatter.write_str("reset_mix"),
             Self::Scrollbar => formatter.write_str("scrollbar"),
             Self::Edge(edge) => formatter.write_str(edge.name()),
             Self::Tab(tab) => formatter.write_str(tab.name()),

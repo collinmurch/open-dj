@@ -56,3 +56,60 @@ wait 0.6
 expect play_all == Pause
 expect a.play == true
 expect line == 17
+
+# With the mix paused, a deck that a hand has started is playing, so a click goes on playing.
+click play_all
+wait 0.3
+expect play_all == Play
+key 2
+wait 0.3
+expect a.play == true
+click line.17
+wait 0.5
+expect line == 17
+expect play_all == Pause
+expect a.play == true
+expect a.position ~ 5.4 0.4
+expect main.peak > 0.1
+
+# So does a double click.
+click play_all
+wait 0.3
+key 2
+wait 0.3
+double line.21
+wait 0.5
+expect line == 21
+expect play_all == Pause
+expect a.play == true
+expect b.play == true
+
+# Once that deck is stopped again, all is paused, and stays so until a double click.
+click play_all
+wait 0.3
+key 2
+key 2
+wait 0.3
+click line.17
+wait 0.5
+expect play_all == Play
+expect a.play == false
+expect main.peak == 0
+double line.17
+wait 0.5
+expect play_all == Pause
+expect a.play == true
+
+# With its decks stopped by hand, a mix is still playing, and goes on from either.
+key 2
+wait 0.3
+click line.17
+wait 0.5
+expect play_all == Pause
+expect a.play == true
+key 2
+wait 0.3
+double line.17
+wait 0.5
+expect play_all == Pause
+expect a.play == true

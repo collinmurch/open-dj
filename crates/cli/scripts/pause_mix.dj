@@ -1,10 +1,10 @@
-# A mix and its decks stop and go as one, whichever button is pressed.
+# The button for everything pauses a mix and its decks, and plays them again as one.
 library Glass_Harbour:124:60 Night_Bus:128:60
 perform mixes/bass_swap.dj
 
-# With one song playing, by its own button.
+# With one song playing.
 wait 1.9
-click a.play
+click play_all
 wait 0.2
 expect play_all == Play
 expect media.state == paused
@@ -14,7 +14,7 @@ expect line == 11
 expect line.11 == "-0:01"
 expect main.peak == 0
 expect redrawing == false
-key 2
+click play_all
 wait 0.5
 expect a.play == true
 expect play_all == Pause
@@ -22,42 +22,43 @@ expect play_all == Pause
 # With both, and a slider on its way. The other song may not be heard yet.
 wait 2.5
 expect b.play == true
-key x
+click play_all
 wait 0.2
 expect a.play == false
 expect b.play == false
-expect b.fader ~ 0.23 0.06
+expect b.fader ~ 0.29 0.05
 expect line == 17
 wait 6
-expect b.fader ~ 0.23 0.06
+expect b.fader ~ 0.29 0.05
 expect a.filter == 0.5
 expect line == 17
 expect redrawing == false
-shot by_deck
+shot by_button
 
-# Any play button plays the mix, still in step.
-click b.play
+# Played again, they are still in step.
+click play_all
 wait 0.3
 expect a.play == true
 expect b.play == true
 expect phase_error ~ 0 0.0001
 
-# Paused by the button for everything, a deck's own does the same.
-click play_all
-wait 0.2
+# A deck's own buttons are only about that deck, and the mix goes on.
 click a.play
 wait 0.3
-expect play_all == Pause
+expect a.play == false
 expect b.play == true
-
-# Going back to its cue stops a song, and so the mix.
+expect play_all == Pause
+click a.play
 click a.cue
 wait 0.2
-expect play_all == Play
-expect b.play == false
-wait 3
+expect a.play == false
+expect a.position ~ 2.19 0.01
+expect b.play == true
+expect play_all == Pause
+click reset_mix
+click play_all
+wait 0.2
 expect line == 17
-expect redrawing == false
 
 # Paused, any line can be gone to, as often as one likes, and it waits there without a sound.
 click line.22
@@ -92,7 +93,7 @@ expect play_all == Pause
 hover line.22
 swipe 0 -200 0.3
 click line.12
-click a.play
+click play_all
 wait 0.5
 expect play_all == Play
 expect line == 12

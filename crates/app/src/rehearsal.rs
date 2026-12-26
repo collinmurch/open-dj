@@ -21,7 +21,7 @@ const SOON_SECONDS: f64 = 2.0;
 pub(crate) struct Load {
     /// Which of the mix's lines it is.
     pub(crate) line: usize,
-    deck: DeckId,
+    pub(crate) deck: DeckId,
     pub(crate) entry: Entry,
 }
 

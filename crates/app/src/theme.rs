@@ -5,7 +5,7 @@
 //! hues, besides `warning`, so that colour always says which deck.
 
 use engine::DeckId;
-use gpui::{Font, FontFeatures, Hsla, Pixels, px, rgb, white};
+use gpui::{Font, FontFeatures, HighlightStyle, Hsla, Pixels, StrikethroughStyle, px, rgb, white};
 use std::sync::{Arc, LazyLock};
 
 /// The system's own.
@@ -109,6 +109,18 @@ pub fn muted() -> Hsla {
 /// Beside what is read, for when it is looked for.
 pub fn faint() -> Hsla {
     rgb(0x5f6673).into()
+}
+
+/// What is written, but will not be done.
+pub fn cancelled() -> HighlightStyle {
+    HighlightStyle {
+        color: Some(faint()),
+        strikethrough: Some(StrikethroughStyle {
+            thickness: px(1.0),
+            color: Some(faint()),
+        }),
+        ..HighlightStyle::default()
+    }
 }
 
 /// On something bright.

@@ -1,0 +1,68 @@
+# Another song can be put on a deck of a mix. What the mix says of the one that is gone is cancelled,
+# until it puts the next one there.
+library Glass_Harbour:124:60 Night_Bus:128:60 Low_Tide:120:60
+perform mixes/three_songs.dj
+wait 3
+click tab.music
+click row.1
+expect selected == "Low Tide"
+click a.load
+click tab.performance
+wait 0.3
+expect a.deck == "Low Tide"
+expect a.play == false
+expect performing == true
+expect play_all == Pause
+expect reset_mix == "Reset to Mix"
+key 2
+wait 0.1
+expect a.play == true
+shot replaced
+
+# The next song comes in when it would have, and what is not about the one that is gone is done.
+wait 2.6
+expect b.play == true
+expect a.deck == "Low Tide"
+expect crossfader > 0.5
+expect a.low > 0.7
+wait 4
+expect line == 23
+expect a.low > 0.7
+expect a.filter == 0.5
+expect a.play == true
+expect crossfader == 1
+shot skipped
+
+# Then the mix loads its next song over it.
+wait 1.5
+expect a.deck == "Glass Harbour"
+expect a.play == false
+wait 2.5
+expect a.play == true
+expect a.low == 0
+expect line == 32
+shot taken_back
+click reset_mix
+wait 0.2
+expect reset_mix == none
+
+# Reset, the song that was replaced is back where it would have been.
+hover line.32
+swipe 0 -300 0.2
+wait 0.3
+click line.13
+wait 0.7
+expect a.deck == "Glass Harbour"
+expect reset_mix == none
+click tab.music
+click row.1
+click a.load
+click tab.performance
+wait 0.5
+expect a.deck == "Low Tide"
+click reset_mix
+wait 0.3
+expect a.deck == "Glass Harbour"
+expect a.play == true
+expect reset_mix == none
+expect main.peak > 0

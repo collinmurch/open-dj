@@ -10,7 +10,7 @@ choose Open DJ > Settings…
 expect edited == settings.toml
 settings library.folder = '{here}/mixes'
 expect message == ""
-expect mixes == "bass_swap, cuts, late_song, long_opening"
+expect mixes == "bass_swap, cuts, late_song, long_opening, three_songs"
 settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
 expect tracks == 2
 expect row.1 == "Night Bus"
@@ -35,7 +35,7 @@ expect row.1 == "Night Bus"
 # Put right, there is nothing left to say. Neither is there if the file was only looked at.
 settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
 expect tracks == 2
-expect mixes == "bass_swap, cuts, late_song, long_opening"
+expect mixes == "bass_swap, cuts, late_song, long_opening, three_songs"
 
 # A folder that is missing is named, and the library stays as it was.
 settings library.folder = '/no/such/folder'

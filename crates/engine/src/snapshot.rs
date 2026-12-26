@@ -9,9 +9,11 @@ pub struct Snapshot {
     pub headphone_volume: f32,
     /// A control is still on its way to where it was eased.
     pub easing: bool,
+    /// Hands have made something other than what the score alone would have.
+    pub strays: bool,
     /// The score waits for `Resume`.
     pub paused: bool,
-    /// How long a beat lasts, on the deck that sets the tempo.
+    /// How long a beat of the score lasts, on the deck that sets the tempo.
     pub beat: f64,
     /// Output frames rendered since the engine started.
     pub frames: u64,
@@ -28,6 +30,8 @@ pub struct Snapshot {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeckSnapshot {
     pub track: Option<TrackId>,
+    /// It is not the track that the score put there, so that nothing the score says of that one is done.
+    pub replaced: bool,
     pub playing: bool,
     /// Stopped by `Pause`, and to play again on `Resume`.
     pub resumes: bool,

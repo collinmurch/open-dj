@@ -2,7 +2,7 @@
 
 use crate::{
     Control, DjView,
-    language::{Line, Shade, section, shades, without_comment},
+    language::{Act, Line, Shade, section, shades, without_comment},
     motion::{Glow, Motion},
     performance::Performance,
     scroll::{MARGIN, Scroll},
@@ -29,6 +29,8 @@ enum Kind {
 struct Row {
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
+    /// All but its indent, and what is noted after it.
+    code: Range<usize>,
     kind: Kind,
 }
 
@@ -49,9 +51,11 @@ impl Row {
             .into_iter()
             .filter(|_| matches!(kind, Kind::Code))
             .map(|(range, shade)| (range, color(shade).into()));
+        let code = without_comment(line).trim_end();
         Self {
             text: text.to_owned().into(),
             highlights: shades.collect(),
+            code: code.len() - code.trim_start().len()..code.len(),
             kind,
         }
     }
@@ -73,6 +77,9 @@ pub(crate) struct Page {
     moments: HashMap<usize, Vec<usize>>,
     /// For each row that repeats what is under it.
     rounds: HashMap<usize, Rounds>,
+    /// For each row that does something, the lines that do it, each time that it is repeated. For one that
+    /// says when, they are those of what is under it.
+    does: HashMap<usize, Vec<Range<usize>>>,
     /// For each line, how many rows are over and done with when it is the one waited for.
     done: Vec<usize>,
     /// When each line is performed, once that is known.
@@ -95,7 +102,18 @@ impl Page {
         let rows = rows.collect::<Vec<_>>();
         let mut moments = HashMap::<_, Vec<_>>::new();
         let mut rounds = HashMap::new();
+        let mut does = HashMap::<_, Vec<_>>::new();
         for (index, line) in lines.iter().enumerate() {
+            let done = if line.is_moment {
+                let is_under = |line: &&Line| !line.waits() && !matches!(line.act, Act::Load(..));
+                let under = lines[index + 1..].iter().take_while(is_under).count();
+                index + 1..index + 1 + under
+            } else {
+                index..index + usize::from(!line.waits())
+            };
+            if !done.is_empty() {
+                does.entry(line.row).or_default().push(done);
+            }
             if line.is_moment {
                 moments.entry(line.row).or_default().push(index);
             } else if text[line.row].starts_with("every") {
@@ -104,6 +122,8 @@ impl Page {
                     start: start().unwrap_or(index),
                     ends: Vec::new(),
                 });
+                let start = rounds.ends.last().map_or(rounds.start, |end| end + 1);
+                does.entry(line.row).or_default().push(start..index);
                 rounds.ends.push(index);
             }
         }
@@ -121,6 +141,7 @@ impl Page {
             rows,
             moments,
             rounds,
+            does,
             done,
             timeline: None,
             timing: None,
@@ -174,6 +195,17 @@ impl Performance {
         let next = moments.iter().find(|index| **index >= self.performed);
         let time = page.timeline.as_ref()?.time(*next.or(moments.last())?)?;
         Some(clock(time).into())
+    }
+
+    /// Whether nothing comes of a row, or for one that says when, of anything under it.
+    fn is_row_cancelled(&self, row: usize) -> bool {
+        let page = self.page.as_ref();
+        let Some(does) = page.and_then(|page| page.does.get(&row)) else {
+            return false;
+        };
+        let next = does.iter().find(|lines| lines.end > self.performed);
+        let mut lines = next.or(does.last()).cloned().into_iter().flatten();
+        lines.all(|line| self.lines[line].waits() || self.is_cancelled(line))
     }
 
     /// Which round it is, beside a row whose rounds are going by.
@@ -235,25 +267,39 @@ impl DjView {
         let now = self.page().zip(now);
         let is_above = now.is_some_and(|(page, row)| page.scroll.is_above(row));
         let arrow = if is_above { "up" } else { "down" };
-        let words = self.label(Control::Follow);
-        let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
-            let back = self
-                .plain_button(Control::Follow, Face::Both(arrow, words), cx)
+        let mut floating = |control: Control, icon| {
+            let face = Face::Both(icon, control.title().into());
+            self.plain_button(control, face, cx)
                 .border_1()
                 .border_color(theme::handle())
-                .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)));
-            div()
-                .absolute()
-                .map(|side| match is_above {
-                    true => side.top(px(theme::INSET)),
-                    false => side.bottom(px(theme::INSET)),
-                })
-                .w_full()
-                .flex()
-                .justify_center()
-                .child(back)
-        });
-        div().relative().size_full().children(list).children(back)
+        };
+        let reset = self
+            .has_strayed()
+            .then(|| floating(Control::ResetMix, "back"));
+        let follow = self
+            .is_looking_elsewhere()
+            .then(|| floating(Control::Follow, arrow));
+        let reset = reset
+            .map(|button| button.on_click(cx.listener(|view, _, _, cx| view.reset_to_mix(cx))));
+        let follow =
+            follow.map(|button| button.on_click(cx.listener(|view, _, _, cx| view.look_back(cx))));
+        let (above, below) = if is_above {
+            (follow, None)
+        } else {
+            (None, follow)
+        };
+        let side = || div().absolute().w_full().flex().justify_center().gap_2();
+        div()
+            .relative()
+            .size_full()
+            .children(list)
+            .child(side().top(px(theme::INSET)).children(above))
+            .child(
+                side()
+                    .bottom(px(theme::INSET))
+                    .children(reset)
+                    .children(below),
+            )
     }
 
     fn mix_row(&self, row: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -266,9 +312,13 @@ impl DjView {
             .zip(page)
             .and_then(|(performance, page)| page.done.get(performance.marked()));
         let is_done = done.is_none_or(|done| row < *done);
+        let is_cancelled = performance.is_some_and(|performance| performance.is_row_cancelled(row));
         let written = page.and_then(|page| page.rows.get(row)).map(|row| {
-            let text =
-                StyledText::new(row.text.clone()).with_highlights(row.highlights.iter().cloned());
+            let highlights = match is_cancelled {
+                true => vec![(row.code.clone(), theme::cancelled())],
+                false => row.highlights.clone(),
+            };
+            let text = StyledText::new(row.text.clone()).with_highlights(highlights);
             div()
                 .flex_1()
                 .truncate()

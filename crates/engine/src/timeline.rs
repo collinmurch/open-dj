@@ -152,6 +152,7 @@ impl Timeline {
             }
             engine.advance(chunk >= way.heard);
         }
+        engine.keep_as_written();
         engine
     }
 }

@@ -42,7 +42,17 @@ fn rendering_never_touches_the_heap() {
     let [first, second, third, fourth] = tracks.clone();
     let (mut main, mut cue) = ([Frame::default(); 512], [Frame::default(); 512]);
 
-    let next = rehearse(48_000.0, &[], 0, 0.0).unwrap();
+    let steps = [
+        Step::Deck(A, Load(tracks[0].clone())),
+        Step::Deck(B, Load(tracks[1].clone())),
+        Step::Deck(A, Play(true)),
+        Step::Deck(B, Play(true)),
+        Step::Wait(Moment::Seconds(0.02)),
+        Step::Deck(A, Play(true)),
+        Step::Deck(B, Load(tracks[2].clone())),
+        Step::Wait(Moment::Seconds(9.0)),
+    ];
+    let next = rehearse(48_000.0, &steps, 0, 0.0).unwrap();
     let next = Command::Become(Box::new(next));
 
     let before = HEAP_CALLS.get();
@@ -112,15 +122,24 @@ fn rendering_never_touches_the_heap() {
             cue: &mut [],
         },
     );
-    for commands in [Some(next), None] {
+    // One with a mix that hands stray from, and then with that put away while the last is still fading.
+    let strayed = [
+        Command::Deck(A, TogglePlay),
+        Command::Deck(B, Load(tracks[0].clone())),
+        Command::Crossfader(0.9, Pace::Gentle),
+    ];
+    let mut render = |commands: &mut dyn Iterator<Item = Command>| {
         let (main, cue) = (&mut main, &mut cue);
         rig.engine.render(commands, Output { main, cue });
-    }
-    let left = (0..4).find_map(|_| {
-        let (main, cue) = (&mut main, &mut cue);
-        rig.engine.render([], Output { main, cue });
-        rig.engine.take_left()
+        rig.engine.snapshot()
+    };
+    render(&mut [next].into_iter());
+    assert!(render(&mut strayed.into_iter()).strays);
+    render(&mut [Command::DropScore].into_iter());
+    (0..4).for_each(|_| {
+        render(&mut [].into_iter());
     });
+    let left = rig.engine.take_left();
     assert_eq!(HEAP_CALLS.get() - before, 0);
     assert!(left.is_some());
     drop(tracks);

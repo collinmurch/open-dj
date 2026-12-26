@@ -20,6 +20,16 @@ pub enum Act {
     Step(Step),
 }
 
+impl Act {
+    /// The deck whose song it is about.
+    pub(crate) fn deck(&self) -> Option<DeckId> {
+        match self {
+            Self::Load(deck, _) | Self::Step(Step::Deck(deck, _)) => Some(*deck),
+            Self::Step(_) => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Line {
     pub act: Act,

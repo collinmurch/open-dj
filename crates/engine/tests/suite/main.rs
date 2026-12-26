@@ -6,5 +6,6 @@ mod pausing;
 mod realtime;
 mod rig;
 mod score;
+mod straying;
 mod sync;
 mod timeline;

@@ -1,5 +1,5 @@
 use crate::{
-    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, LoopSnapshot, Pace, Track,
+    BeatGrid, CueAction, DeckCommand, DeckSnapshot, Frame, LoopSnapshot, Pace, Track, TrackId,
     dsp::{Dial, EASE_SECONDS, Echo, Eq, Filter, Smooth, db_to_gain},
     range,
 };
@@ -287,6 +287,73 @@ impl Deck {
         self.monitor = other.monitor;
     }
 
+    pub fn track_id(&self) -> Option<TrackId> {
+        self.track.as_ref().map(|track| track.id)
+    }
+
+    /// Whether it plays the same as `other`, from the same place. If not, one could be told from the
+    /// other whatever their sliders were.
+    pub fn is_in_place(&self, other: &Self) -> bool {
+        /// Too little to notice.
+        const APART_SECONDS: f64 = 0.01;
+        let most = APART_SECONDS * self.source_frames(self.output_rate);
+        let plays = |deck: &Self| deck.playing || deck.resumes;
+        let is_in_use = self.listening || self.is_held();
+        let looping = |deck: &Self| deck.looping.map(|looping| (looping.start, looping.beats));
+        !is_in_use
+            && self.track_id() == other.track_id()
+            && plays(self) == plays(other)
+            && looping(self) == looping(other)
+            && (self.position - other.position).abs() <= most
+            && (self.cue - other.cue).abs() <= most
+    }
+
+    /// Whether every slider but the tempo is where it is on `other`.
+    pub fn is_set_like(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.trim_db.is_like(&other.trim_db)
+            && self.fader.is_like(&other.fader)
+            && self.filter.dial.is_like(&other.filter.dial)
+            && self.echo.dial.is_like(&other.echo.dial)
+            && self.eq.is_like(&other.eq)
+    }
+
+    /// Goes on with what `other` plays, from where it is, or `waits` there for `resume`.
+    pub fn take_place(&mut self, other: &Self, waits: bool) {
+        self.leave_ghost();
+        self.track = other.track.clone();
+        self.position = other.position;
+        self.cue = other.cue;
+        self.looping = other.looping;
+        self.playing = other.playing && !waits;
+        self.resumes = other.playing && waits;
+        if waits {
+            self.gate.target = 0.0;
+        }
+        self.listening = false;
+        self.held = None;
+        self.motion.set(1.0);
+        (self.bend, self.nudge) = (other.bend, other.nudge);
+    }
+
+    /// Goes to where the sliders of `other` are, and on with them.
+    pub fn put_like(&mut self, other: &Self) {
+        self.trim_db = other.trim_db.clone();
+        self.fader = other.fader.clone();
+        self.filter.dial = other.filter.dial.clone();
+        self.echo.dial = other.echo.dial.clone();
+        self.eq.put_like(&other.eq);
+        (self.key, self.pitch) = (other.key, other.pitch);
+        self.take_tempo(other);
+    }
+
+    pub fn take_tempo(&mut self, other: &Self) {
+        self.tempo = other.tempo;
+        self.tempo_goal = other.tempo_goal;
+        self.tempo_speed = other.tempo_speed;
+        self.is_tempo_held = other.is_tempo_held;
+    }
+
     /// Stops everything that is on its way somewhere.
     pub fn settle(&mut self) {
         self.tempo_goal = None;
@@ -513,19 +580,19 @@ impl Deck {
     }
 
     /// Sets the speed change for the next `count` output frames. Call once for each chunk.
-    pub fn bend(&mut self, count: usize) {
+    pub fn bend(&mut self, count: f64) {
         const DONE: f64 = 1e-7;
         if !self.playing || self.bend.abs() < DONE {
             self.bend = 0.0;
         }
         self.nudge = self.bend / BEND_SECONDS;
-        self.bend -= self.nudge * count as f64 / self.output_rate;
+        self.bend -= self.nudge * count / self.output_rate;
     }
 
     /// Where the playhead will be after `count` output frames, left to itself.
-    pub fn position_after(&self, count: usize) -> f64 {
+    pub fn position_after(&self, count: f64) -> f64 {
         if let Some(target) = self.held {
-            let reach = 1.0 - libm::exp(-(count as f64) / (HAND_SECONDS * self.output_rate));
+            let reach = 1.0 - libm::exp(-count / (HAND_SECONDS * self.output_rate));
             self.position + (target - self.position) * reach
         } else if self.playing {
             self.position + self.source_frames(count) * self.tempo * (1.0 + self.nudge)
@@ -535,10 +602,10 @@ impl Deck {
     }
 
     /// Source frames per `count` output frames at normal speed.
-    pub fn source_frames(&self, count: usize) -> f64 {
-        self.track.as_ref().map_or(0.0, |track| {
-            track.sample_rate / self.output_rate * count as f64
-        })
+    pub fn source_frames(&self, count: f64) -> f64 {
+        self.track
+            .as_ref()
+            .map_or(0.0, |track| track.sample_rate / self.output_rate * count)
     }
 
     pub fn grid(&self) -> Option<&BeatGrid> {
@@ -556,8 +623,8 @@ impl Deck {
     }
 
     /// Moves every control that is on its way somewhere. `beat` is how many seconds one lasts.
-    fn move_controls(&mut self, frames: usize, beat: f64) {
-        let seconds = frames as f64 / self.output_rate;
+    fn move_controls(&mut self, frames: f64, beat: f64) {
+        let seconds = frames / self.output_rate;
         self.eq.advance(seconds);
         for dial in self.dials() {
             dial.advance(seconds);
@@ -586,7 +653,7 @@ impl Deck {
     }
 
     /// As `render`, but nothing is heard, which is most of the work.
-    pub fn pass(&mut self, end: f64, beat: f64, frames: usize) {
+    pub fn pass(&mut self, end: f64, beat: f64, frames: f64) {
         self.move_controls(frames, beat);
         self.echo.pass();
         self.ghost = None;
@@ -608,7 +675,7 @@ impl Deck {
         let frames = main.len();
         let per_frame = Smooth::coefficient(self.output_rate, 1);
         let seconds = frames as f64 / self.output_rate;
-        self.move_controls(frames, beat);
+        self.move_controls(frames as f64, beat);
         self.eq.glide(frames);
         self.filter.glide(frames);
         self.trim.target = db_to_gain(self.trim_db.value);
@@ -621,14 +688,14 @@ impl Deck {
         }
         let start = self.position + self.drift;
         if in_key {
-            let sound = self.source_frames(1) * self.pitch;
+            let sound = self.source_frames(1.0) * self.pitch;
             let behind = (sound - step) * frames as f64;
             step = sound;
             self.drift += behind;
         }
         self.step = step;
         if self.is_held() {
-            let speed = step.abs() / self.source_frames(1);
+            let speed = step.abs() / self.source_frames(1.0);
             self.motion.target = (4.0 * speed).min(1.0) as f32;
         }
         let sounding = self.is_sounding();
@@ -683,10 +750,11 @@ impl Deck {
         self.arrive(end);
     }
 
-    pub fn snapshot(&self, synced: bool) -> DeckSnapshot {
+    pub fn snapshot(&self, synced: bool, replaced: bool) -> DeckSnapshot {
         let rate = self.track.as_ref().map_or(1.0, |track| track.sample_rate);
         DeckSnapshot {
-            track: self.track.as_ref().map(|track| track.id),
+            track: self.track_id(),
+            replaced,
             playing: self.playing,
             resumes: self.resumes,
             synced,

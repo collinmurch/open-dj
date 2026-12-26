@@ -129,6 +129,11 @@ fn a_track_both_engines_have_is_freed_too() {
         render(&mut renderer);
     }
     remote.snapshot();
+    // The mix may be gone back to, for as long as there is one.
+    assert!(watch.upgrade().is_some());
+    remote.send(Command::DropScore).unwrap();
+    render(&mut renderer);
+    remote.snapshot();
     assert!(watch.upgrade().is_none());
 }
 
