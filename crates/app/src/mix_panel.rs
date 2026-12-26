@@ -220,12 +220,7 @@ impl DjView {
         page.is_some_and(|page| page.follow(row, height, &self.motion))
     }
 
-    pub(crate) fn mix_panel(
-        &self,
-        has_moved: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let row = self.line_now().map(|line| line - 1);
+    pub(crate) fn mix_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let list = self.page().map(|page| {
             let rows = cx.processor(|view, rows: Range<usize>, _, cx| {
                 rows.map(|row| view.mix_row(row, cx)).collect::<Vec<_>>()
@@ -262,7 +257,6 @@ impl DjView {
             .size_full()
             .children(list)
             .child(line)
-            .children(self.scrollbar(has_moved, row, cx))
             .children(back)
     }
 

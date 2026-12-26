@@ -226,11 +226,11 @@ impl DjView {
         }
     }
 
-    /// A small button on a row, for what can be done with that. `key` works it.
+    /// A small button on a row, which it selects first, as it is for what is there. `key` works it.
     pub(crate) fn row_button(
         &self,
+        row: Control,
         control: Control,
-        name: &'static str,
         is_lit: bool,
         accent: Hsla,
         key: Option<&'static str>,
@@ -251,8 +251,17 @@ impl DjView {
             .font_weight(FontWeight::SEMIBOLD)
             .bg(background)
             .text_color(ink)
-            .child(name)
+            .child(control.title())
             .children(key.map(|key| key_hint(key, ink)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, _, cx| {
+                    // Not also a press on the row, which a second one would load elsewhere.
+                    cx.stop_propagation();
+                    view.press(row, cx);
+                    view.press(control, cx);
+                }),
+            )
     }
 
     /// A line in a list, as wide as the list is.

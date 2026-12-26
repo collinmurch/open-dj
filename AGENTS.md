@@ -42,6 +42,8 @@ that a new control has nothing to choose:
   else, `slider`, `list_row`, `separator`, `floating` and `ring`. A white ring means that a mix is
   moving a control, and a ring in a deck's colour that something can be dropped there. Around the whole
   board, a white one means that a mix can. What is selected is always brighter than what is pointed at.
+- **`list.rs`** is a `List` of things with one selected, and draws its rows: the music and the mixes are
+  one each, and only add what is their own to a row.
 - **`layout.rs`** says how the window is shared out. Every part that can be resized is a `Pane`, and all
   that differs between them is in its table. **`panes.rs`** draws each, with its edges, by the one `pane`.
 - **`tabs.rs`** has the tabs beside the list at the bottom, and says which one is shown. Each has a list

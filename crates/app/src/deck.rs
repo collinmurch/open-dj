@@ -1,5 +1,7 @@
 use crate::{
-    Control, DeckControl, DjView, keys, theme, waveform,
+    Control, DeckControl, DjView, keys,
+    layout::Pane,
+    theme, waveform,
     widgets::{Face, clock, key_hint, number},
 };
 use engine::{CueAction, DeckId};
@@ -25,7 +27,7 @@ impl DjView {
         let control = Control::Deck(id, DeckControl::Waveform);
         let deck = *self.snapshot.deck(id);
         self.area(control, cx)
-            .h(px(self.shown.waveforms))
+            .h(px(self.shown.size(Pane::Waveforms)))
             .w_full()
             .overflow_hidden()
             .bg(theme::well())

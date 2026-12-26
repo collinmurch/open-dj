@@ -120,6 +120,36 @@ impl DjView {
         page.map_or(tab.title().into(), |page| page.name.clone())
     }
 
+    /// To be called before drawing. Returns whether the list has scrolled since the last time.
+    pub(crate) fn advance_list(&mut self, height: f32) -> bool {
+        match self.tab() {
+            Tab::Music => self.music.advance(height, &self.motion),
+            Tab::Mixes => self.mixes.advance(height, &self.motion),
+            Tab::Performance => self.follow_mix(height),
+        }
+    }
+
+    /// What the chosen tab is for.
+    pub(crate) fn list(&self, has_moved: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (list, mark) = match self.tab() {
+            Tab::Music => (self.browser_panel(cx), None),
+            Tab::Mixes => (self.mixes_panel(cx), None),
+            Tab::Performance => {
+                let now = self.line_now().map(|line| line - 1);
+                (self.mix_panel(cx).into_any_element(), now)
+            }
+        };
+        div()
+            .id("list")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .on_scroll(cx.listener(|view, _, _, cx| view.scrolled_by_hand(cx)))
+            .child(list)
+            .children(self.scrollbar(has_moved, mark, cx))
+    }
+
     fn stop_tab_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         const AROUND: f32 = 3.0;
 

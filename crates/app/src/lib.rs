@@ -7,6 +7,7 @@ mod dragging;
 mod keys;
 mod language;
 mod layout;
+mod list;
 mod menus;
 mod mix;
 mod mix_panel;

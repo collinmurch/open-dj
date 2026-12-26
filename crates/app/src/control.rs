@@ -193,10 +193,10 @@ impl Control {
             Self::Row(_) => "Track",
             Self::Mix(_) => "Mix",
             Self::Line(_) => "Line",
-            Self::Deck(_, control) => match control {
+            Self::Deck(id, control) => match control {
                 DeckControl::Panel => "Deck",
                 DeckControl::Waveform => "Waveform",
-                DeckControl::Load => "Load",
+                DeckControl::Load => ["Load A", "Load B"][id as usize],
                 DeckControl::Play => "Play or pause",
                 DeckControl::Cue => "Cue",
                 DeckControl::Sync => "Sync to the other deck",

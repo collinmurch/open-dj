@@ -4,7 +4,6 @@ use crate::{
     Control, DjView,
     layout::{Edge, Pane, Panes, Side},
     motion::{Glide, Glow},
-    tabs::Tab,
     theme::{self, HAIRLINE},
     view::Grip,
 };
@@ -117,21 +116,6 @@ impl DjView {
                 .child(self.list(has_moved, cx))
         };
         self.pane(Pane::Library, inside, cx)
-    }
-
-    fn list(&self, has_moved: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let list = match self.tab() {
-            Tab::Performance => self.mix_panel(has_moved, cx).into_any_element(),
-            Tab::Mixes => self.mixes_panel(has_moved, cx).into_any_element(),
-            Tab::Music => self.browser_panel(has_moved, cx).into_any_element(),
-        };
-        div()
-            .id("list")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .on_scroll(cx.listener(|view, _, _, cx| view.scrolled_by_hand(cx)))
-            .child(list)
     }
 
     /// A pane with what is in it, which is not made while it is closed, and its edges.

@@ -152,7 +152,7 @@ impl DjView {
                     if view.tab() == Tab::Mixes {
                         view.choose_tab(Tab::Music, cx);
                     }
-                    view.select(first, cx);
+                    view.music.go_to(first);
                     if let Some(deck) = deck {
                         view.load_selected(deck, cx);
                     }
@@ -167,8 +167,7 @@ impl DjView {
         let mut unread = entries.clone();
         unread.retain(|entry| entry.summary.is_none());
         self.unread = unread.len();
-        self.entries = entries;
-        self.selected = self.selected.min(self.entries.len().saturating_sub(1));
+        self.music.replace(entries);
 
         let queue = Rc::new(RefCell::new(unread.into_iter()));
         let reader = |_| {
@@ -199,7 +198,7 @@ impl DjView {
     }
 
     fn show_summary(&mut self, track: TrackId, summary: Summary, cx: &mut Context<Self>) {
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == track) {
+        if let Some(entry) = self.music.items.iter_mut().find(|entry| entry.id == track) {
             entry.summary = Some(summary);
         }
         cx.notify();
@@ -299,7 +298,7 @@ impl DjView {
     }
 
     pub(crate) fn title_of(&self, track: TrackId) -> SharedString {
-        let entry = self.entries.iter().find(|entry| entry.id == track);
+        let entry = self.music.items.iter().find(|entry| entry.id == track);
         entry.map_or_else(SharedString::default, |entry| entry.title.clone().into())
     }
 }

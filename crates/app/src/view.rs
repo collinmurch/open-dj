@@ -1,17 +1,15 @@
 use crate::{
     Bus, Control, DeckControl,
     actions::{OpenFolder, OpenMix, OpenSettings, PlayOrPause, ShowMixes, ShowMusic},
-    browser::ROW,
     deck::cue_label,
     dragging::Cargo,
     keys::{self, KeyAction},
     layout::{Edge, Layout, Pane, Panes},
-    mixes::Mixes,
+    list::List,
     motion::{Glide, Glow, Motion, Peak},
     outputs::Outputs,
     panes::Settling,
     performance::Performance,
-    scroll::Scroll,
     settings_store::SettingsStore,
     state::State,
     tabs::{Tab, Tabs},
@@ -27,7 +25,7 @@ use gpui::{
     Subscription, Task, TouchPhase, Window, canvas, div, point, prelude::*, px,
 };
 use host::{Audio, Remote};
-use library::{Entry, Library};
+use library::{Entry, Library, MixFile};
 use settings::Settings;
 use std::{
     cell::RefCell,
@@ -133,11 +131,10 @@ pub struct DjView {
     pub(crate) snapshot: Snapshot,
     /// Used only on background threads.
     pub(crate) library: Arc<Mutex<Library>>,
-    /// The folder that `entries` are from, but for what was added to them.
+    /// The folder that `music` is from, but for what was added to it.
     pub(crate) folder: Option<PathBuf>,
     pub(crate) home: PathBuf,
-    pub(crate) entries: Vec<Entry>,
-    pub(crate) selected: usize,
+    pub(crate) music: List<Entry>,
     /// How many tracks are still to be read.
     pub(crate) unread: usize,
     /// How to draw every track read for a deck so far, without its sound, which is nearly all of its
@@ -148,11 +145,12 @@ pub struct DjView {
     pub(crate) library_jobs: Vec<Task<()>>,
     /// Adding files from outside to it.
     pub(crate) adding: Task<()>,
-    /// Looking for what is in a folder, so `entries` are out of date.
+    /// Looking for what is in a folder, so `music` is out of date.
     pub(crate) is_scanning: bool,
     /// The settings last followed. `None` until there are some that can be read.
     pub(crate) settings: Option<Settings>,
-    pub(crate) mixes: Mixes,
+    pub(crate) mixes: List<MixFile>,
+    pub(crate) finding_mixes: Task<()>,
     pub(crate) tabs: Tabs,
     /// The mix being performed.
     pub(crate) performance: Option<Performance>,
@@ -205,7 +203,6 @@ pub struct DjView {
     pub(crate) bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
     pub(crate) status: Option<SharedString>,
     status_timer: Task<()>,
-    pub(crate) scroll: Scroll,
     focus: FocusHandle,
     _subscriptions: [Subscription; 2],
 }
@@ -242,30 +239,22 @@ impl DjView {
             Control::Follow => Some("Back to Now".into()),
             Control::PlayAll => Some(self.play_or_pause_label()),
             Control::Tab(tab) => Some(self.tab_label(tab)),
-            Control::Mix(index) => {
-                let mix = self.mixes.files.get(index);
-                mix.map(|mix| mix.name.clone().into())
-            }
+            Control::Mix(index) => self.mixes.name(index),
             Control::Line(number) => self.time_beside(number.checked_sub(1)?),
-            Control::Row(index) => {
-                let entry = self.entries.get(index);
-                entry.map(|entry| entry.title.clone().into())
-            }
+            Control::Row(index) => self.music.name(index),
             _ => None,
         }
     }
 
     pub fn selected(&self) -> Option<&Entry> {
-        self.entries.get(self.selected)
+        self.music.selected()
     }
 
     /// Of the row that is selected in the list that keys act on.
     pub(crate) fn selected_name(&self) -> Option<SharedString> {
         match self.tab() {
-            Tab::Mixes => self.mixes.selected().map(|mix| mix.name.clone().into()),
-            Tab::Music | Tab::Performance => {
-                self.selected().map(|entry| entry.title.clone().into())
-            }
+            Tab::Mixes => self.mixes.selected_name(),
+            Tab::Music | Tab::Performance => self.music.selected_name(),
         }
     }
 
@@ -282,7 +271,7 @@ impl DjView {
 
     /// How many are in the list.
     pub fn tracks(&self) -> usize {
-        self.entries.len()
+        self.music.items.len()
     }
 
     /// What went wrong lately.
@@ -316,7 +305,7 @@ impl DjView {
             Control::Scrollbar => !self.has_scrollbar(),
             Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
             Control::Mix(_) | Control::PlayMix | Control::EditMix => {
-                is_list_closed || self.tab() != Tab::Mixes || self.mixes.files.is_empty()
+                is_list_closed || self.tab() != Tab::Mixes || self.mixes.items.is_empty()
             }
             Control::Row(_) | Control::Deck(_, DeckControl::Load) => {
                 is_list_closed || self.tab() != Tab::Music
@@ -374,8 +363,7 @@ impl DjView {
             library: Arc::new(Mutex::new(library)),
             folder: None,
             home,
-            entries: Vec::new(),
-            selected: 0,
+            music: List::new(),
             unread: 0,
             drawn: HashMap::new(),
             loading: [None, None],
@@ -383,7 +371,8 @@ impl DjView {
             adding: Task::ready(()),
             is_scanning: false,
             settings: None,
-            mixes: Mixes::new(),
+            mixes: List::new(),
+            finding_mixes: Task::ready(()),
             tabs: Tabs::default(),
             performance: None,
             outputs: Outputs::new(audio, state.outputs),
@@ -419,7 +408,6 @@ impl DjView {
             bounds: Rc::default(),
             status: None,
             status_timer: Task::ready(()),
-            scroll: Scroll::new(ROW),
             focus,
             _subscriptions: [
                 cx.observe_global::<SettingsStore>(Self::follow_settings),
@@ -446,7 +434,7 @@ impl DjView {
             ],
         };
         match entries {
-            Ok(entries) => view.entries = entries,
+            Ok(entries) => view.music.replace(entries),
             Err(error) => view.report(error, cx),
         }
         view.slide(Control::HeadphoneVolume, state.headphone_volume, cx);
@@ -542,11 +530,11 @@ impl DjView {
                 self.go_to_line(number, cx);
             }
             Control::Row(index) => {
-                self.selected = index;
+                self.music.select(index);
                 cx.notify();
             }
             Control::Mix(index) => {
-                self.mixes.selected = index;
+                self.mixes.select(index);
                 cx.notify();
             }
             Control::PlayMix => self.play_selected_mix(cx),
@@ -973,25 +961,10 @@ impl DjView {
     }
 
     fn move_selection(&mut self, rows: isize, cx: &mut Context<Self>) {
-        let (selected, count, scroll) = match self.tab() {
-            Tab::Mixes => (
-                &mut self.mixes.selected,
-                self.mixes.files.len(),
-                &mut self.mixes.scroll,
-            ),
-            Tab::Music | Tab::Performance => {
-                (&mut self.selected, self.entries.len(), &mut self.scroll)
-            }
-        };
-        let last = count.saturating_sub(1);
-        *selected = selected.saturating_add_signed(rows).min(last);
-        scroll.reveal(*selected);
-        cx.notify();
-    }
-
-    pub(crate) fn select(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.selected = index;
-        self.scroll.reveal(index);
+        match self.tab() {
+            Tab::Mixes => self.mixes.move_by(rows),
+            Tab::Music | Tab::Performance => self.music.move_by(rows),
+        }
         cx.notify();
     }
 
@@ -1090,7 +1063,6 @@ impl Render for DjView {
         self.tell_desktop();
         self.motion.begin(cx);
         self.shown = self.settle_panes();
-        let library = self.shown.library;
         for id in DeckId::ALL {
             let deck = self.snapshot.deck(id);
             self.marks[id as usize] = self.peaks[id as usize].hear(deck.peak, &self.motion);
@@ -1101,18 +1073,7 @@ impl Render for DjView {
                 clear.go(1.0, &self.motion);
             }
         }
-        let has_moved = match self.tab() {
-            Tab::Performance => self.follow_mix(library),
-            Tab::Mixes => {
-                let rows = self.mixes.files.len();
-                let scroll = &mut self.mixes.scroll;
-                scroll.advance(rows, library, &self.motion)
-            }
-            Tab::Music => {
-                let rows = self.entries.len();
-                self.scroll.advance(rows, library, &self.motion)
-            }
-        };
+        let has_moved = self.advance_list(self.shown.size(Pane::Library));
         let moving = self
             .snapshot
             .decks

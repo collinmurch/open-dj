@@ -141,7 +141,7 @@ impl DjView {
         match (self.tab(), self.page()) {
             (Tab::Performance, Some(page)) => &page.scroll,
             (Tab::Mixes, _) => &self.mixes.scroll,
-            _ => &self.scroll,
+            _ => &self.music.scroll,
         }
     }
 
@@ -154,7 +154,7 @@ impl DjView {
         ) {
             (Tab::Performance, Some(page)) => &mut page.scroll,
             (Tab::Mixes, _) => &mut self.mixes.scroll,
-            _ => &mut self.scroll,
+            _ => &mut self.music.scroll,
         }
     }
 

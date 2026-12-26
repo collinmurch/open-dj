@@ -40,6 +40,8 @@ struct Rule {
 }
 
 impl Pane {
+    const ALL: [Self; 4] = [Self::Waveforms, Self::Mixer, Self::Library, Self::Sidebar];
+
     fn rule(self) -> Rule {
         let (usual, least, growth) = match self {
             Self::Waveforms => (110.0, 32.0, 0.5),
@@ -216,15 +218,17 @@ impl Layout {
 
     pub fn fit(&self, window: Size<Pixels>) -> Panes {
         let mut panes = Panes {
-            waveforms: self.fit_one(Pane::Waveforms, window),
-            mixer: self.fit_one(Pane::Mixer, window),
-            library: 0.0,
-            sidebar: self.fit_one(Pane::Sidebar, window),
+            sizes: Pane::ALL.map(|pane| match pane {
+                // It has whatever the others and the decks leave.
+                Pane::Library => 0.0,
+                _ => self.fit_one(pane, window),
+            }),
             height: height(window),
         };
-        if self.asked(Pane::Library).is_open {
+        if self.is_open(Pane::Library) {
             let decks = self.fit_one(Pane::Library, window);
-            panes.library = (panes.decks() - decks - HAIRLINE).max(1.0);
+            let library = (panes.decks() - decks - HAIRLINE).max(1.0);
+            panes.sizes[Pane::Library as usize] = library;
         }
         panes
     }
@@ -275,32 +279,24 @@ impl Layout {
 /// The size of each pane in the window, or 0 if it is closed.
 #[derive(Clone, Copy, Debug)]
 pub struct Panes {
-    /// Of each.
-    pub waveforms: f32,
-    mixer: f32,
-    pub library: f32,
-    sidebar: f32,
+    sizes: [f32; Pane::ALL.len()],
     /// What they and the decks share.
     height: f32,
 }
 
 impl Panes {
     pub fn is_open(&self, pane: Pane) -> bool {
-        self.inside(pane) > 0.0
+        self.size(pane) > 0.0
     }
 
-    fn inside(&self, pane: Pane) -> f32 {
-        match pane {
-            Pane::Waveforms => self.waveforms,
-            Pane::Mixer => self.mixer,
-            Pane::Library => self.library,
-            Pane::Sidebar => self.sidebar,
-        }
+    /// The room inside it, or for the waveforms, inside each.
+    pub fn size(&self, pane: Pane) -> f32 {
+        self.sizes[pane as usize]
     }
 
     /// The room it takes, down or across the window.
     pub fn extent(&self, pane: Pane) -> f32 {
-        pane.extent(self.inside(pane))
+        pane.extent(self.size(pane))
     }
 
     fn decks(&self) -> f32 {
@@ -311,18 +307,18 @@ impl Panes {
     pub fn size_at(&self, edge: Edge) -> f32 {
         match edge.pane() {
             Pane::Library => self.decks(),
-            pane => self.inside(pane),
+            pane => self.size(pane),
         }
     }
 
     /// Part of the way from these to others.
     pub fn toward(&self, to: &Self, along: f32) -> Self {
-        let between = |from: f32, to: f32| (from + (to - from) * along).round();
+        let between = |pane| {
+            let (from, to) = (self.size(pane), to.size(pane));
+            (from + (to - from) * along).round()
+        };
         Self {
-            waveforms: between(self.waveforms, to.waveforms),
-            mixer: between(self.mixer, to.mixer),
-            library: between(self.library, to.library),
-            sidebar: between(self.sidebar, to.sidebar),
+            sizes: Pane::ALL.map(between),
             height: to.height,
         }
     }

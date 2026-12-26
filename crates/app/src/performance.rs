@@ -242,7 +242,7 @@ impl DjView {
     ) -> anyhow::Result<bool> {
         if performance.loads.is_none() {
             // Every track is found before starting, so that a mix does not fail half way.
-            performance.loads = Some(Load::find_all(&performance.lines, &self.entries)?);
+            performance.loads = Some(Load::find_all(&performance.lines, &self.music.items)?);
             // However the decks were left, a mix begins as if it were gone back to.
             if performance.page.is_some() {
                 self.go_to(performance, 0, cx);
