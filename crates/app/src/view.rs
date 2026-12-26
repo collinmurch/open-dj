@@ -186,7 +186,7 @@ pub struct DjView {
     pub(crate) window_size: Size<Pixels>,
     pub(crate) menu: Option<Bus>,
     pub(crate) hovered: Option<Control>,
-    /// The row of a list under the pointer.
+    /// The row or tab under the pointer, which it still is over a button on it.
     pub(crate) pointed_row: Option<Control>,
     /// What is being dragged over the window.
     pub(crate) cargo: Option<Cargo>,
@@ -305,12 +305,11 @@ impl DjView {
             // What is opening is not there to be used yet.
             _ if self.is_settling() => true,
             Control::StopMix => self.page().is_none(),
-            Control::StopTab => self.is_closed(Control::Tab(Tab::Performance)),
-            Control::Tab(tab) => {
-                is_list_closed
-                    || is_closed(Pane::Sidebar)
-                    || (tab == Tab::Performance && self.page().is_none())
+            Control::StopTab => {
+                let tab = Control::Tab(Tab::Performance);
+                self.pointed_row != Some(tab) || self.is_closed(tab)
             }
+            Control::Tab(tab) => is_list_closed || is_closed(Pane::Sidebar) || !self.has_tab(tab),
             // It is at the side of the list.
             Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),

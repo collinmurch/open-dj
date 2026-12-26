@@ -168,6 +168,11 @@ impl Control {
             .chain(Tab::ALL.map(Self::Tab))
     }
 
+    /// Whether it is a row or a tab, which can have buttons on it while it is pointed at.
+    pub(crate) fn has_buttons(self) -> bool {
+        matches!(self, Self::Row(_) | Self::Mix(_) | Self::Tab(_))
+    }
+
     /// What it is, for whoever points at it or has it read out.
     pub(crate) fn title(self) -> &'static str {
         match self {

@@ -71,8 +71,14 @@ expect performing == true
 expect tab.performance == bass_swap
 expect title == bass_swap
 
-# It can be stopped from its tab too.
+# It can be stopped from its tab too, with a button that is there while that is pointed at.
 expect a.play == true
+expect tab.stop == none
+hover tab.performance
+shot stopping
+hover tab.mixes
+expect tab.stop == none
+hover tab.performance
 click tab.stop
 expect performing == false
 expect tab.stop == none

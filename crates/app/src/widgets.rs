@@ -61,8 +61,7 @@ impl DjView {
     pub(crate) fn area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         self.place(control)
             .on_hover(cx.listener(move |view, inside, _, cx| {
-                if let Control::Row(_) | Control::Mix(_) = control {
-                    // Still so over the buttons on it.
+                if control.has_buttons() {
                     if *inside {
                         view.pointed_row = Some(control);
                     } else if view.pointed_row == Some(control) {
@@ -220,8 +219,11 @@ impl DjView {
 
     /// Whether a row is the one with buttons on it: the one pointed at, or else the one selected.
     pub(crate) fn is_row_in_hand(&self, row: Control, is_selected: bool) -> bool {
-        self.pointed_row
-            .map_or(is_selected, |pointed| pointed == row)
+        match self.pointed_row {
+            // A tab is not in the list.
+            Some(Control::Tab(_)) | None => is_selected,
+            Some(pointed) => pointed == row,
+        }
     }
 
     /// A small button on a row, for what can be done with that. `key` works it.
@@ -412,6 +414,20 @@ impl DjView {
             .child(track)
             .child(caption.h(CAPTION))
     }
+}
+
+/// The height of a `separator`.
+pub const SEPARATOR: f32 = 9.0;
+
+/// Between two groups in one list. It stops short of both sides, unlike the line between two panes.
+pub fn separator() -> Div {
+    div()
+        .flex_none()
+        .h(px(SEPARATOR))
+        .px_2()
+        .flex()
+        .items_center()
+        .child(div().w_full().h(px(theme::HAIRLINE)).bg(theme::handle()))
 }
 
 /// Drawn over the edge of what it is put in, without moving anything.

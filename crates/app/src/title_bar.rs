@@ -80,6 +80,7 @@ impl DjView {
                     .text_color(ink)
                     .child(self.title()),
             )
+            .child(self.play_or_pause_button(cx))
             .children(stop)
             .child(
                 div()
@@ -91,7 +92,6 @@ impl DjView {
                     .text_color(color)
                     .child(words),
             )
-            .child(self.play_or_pause_button(cx))
             .child(self.output_menu(Bus::Main, "speaker", cx))
             .child(self.output_menu(Bus::Headphones, "headphones", cx))
             .on_mouse_down(

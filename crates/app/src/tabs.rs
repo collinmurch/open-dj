@@ -1,12 +1,17 @@
 //! What the pane at the bottom shows, and the tabs that choose it.
 
-use crate::{Control, DjView, layout::Pane, theme, widgets::icon};
+use crate::{
+    Control, DjView,
+    layout::Pane,
+    theme,
+    widgets::{SEPARATOR, icon, separator},
+};
 use gpui::{Context, MouseButton, Role, SharedString, div, prelude::*, px};
 
 const GAP: f32 = 2.0;
 const MARGIN: f32 = 6.0;
 /// Enough to show every tab.
-pub const LEAST_HEIGHT: f32 = 2.0 * MARGIN + 3.0 * TAB + 2.0 * GAP;
+pub const LEAST_HEIGHT: f32 = 2.0 * MARGIN + 3.0 * TAB + 3.0 * GAP + SEPARATOR;
 const TAB: f32 = 26.0;
 const ICON: f32 = 14.0;
 
@@ -37,12 +42,19 @@ impl Tab {
         }
     }
 
-    /// A performance has a button there instead, to stop it.
-    fn icon(self) -> Option<&'static str> {
+    fn icon(self) -> &'static str {
         match self {
-            Self::Music => Some("music"),
-            Self::Mixes => Some("mix"),
-            Self::Performance => None,
+            Self::Music => "music",
+            Self::Mixes => "mix",
+            Self::Performance => "speaker",
+        }
+    }
+
+    /// Whether it is only there for as long as what it shows is.
+    fn is_passing(self) -> bool {
+        match self {
+            Self::Music | Self::Mixes => false,
+            Self::Performance => true,
         }
     }
 }
@@ -76,8 +88,15 @@ impl DjView {
     /// The one that is shown.
     pub fn tab(&self) -> Tab {
         match self.tabs.chosen {
-            Tab::Performance if self.page().is_none() => self.tabs.before,
-            chosen => chosen,
+            chosen if self.has_tab(chosen) => chosen,
+            _ => self.tabs.before,
+        }
+    }
+
+    pub(crate) fn has_tab(&self, tab: Tab) -> bool {
+        match tab {
+            Tab::Music | Tab::Mixes => true,
+            Tab::Performance => self.page().is_some(),
         }
     }
 
@@ -107,7 +126,7 @@ impl DjView {
         let control = Control::StopTab;
         self.worked(control, Role::Button, cx)
             .flex_none()
-            // The square is as far in as the other icons.
+            // The square is as far in as the icon at the other end.
             .m(px(-AROUND))
             .p(px(AROUND))
             .rounded(theme::SLIGHTLY_ROUND)
@@ -118,45 +137,49 @@ impl DjView {
             .on_click(cx.listener(|view, _, _, cx| view.stop_mix(cx)))
     }
 
+    fn tab_row(&self, tab: Tab, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let control = Control::Tab(tab);
+        let is_shown = self.tab() == tab;
+        let background = match is_shown {
+            true => theme::selected(),
+            false => self.shade(control, theme::pane(), theme::row_hovered()),
+        };
+        let ink = if is_shown {
+            theme::text()
+        } else {
+            theme::muted()
+        };
+        let label = self.tab_label(tab);
+        let stop = !self.is_closed(Control::StopTab) && tab == Tab::Performance;
+        self.area(control, cx)
+            .role(Role::Tab)
+            .aria_label(label.clone())
+            .aria_selected(is_shown)
+            .flex_none()
+            .h(px(TAB))
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(theme::ROUND)
+            .bg(background)
+            .child(icon(tab.icon(), ICON, ink))
+            .child(div().flex_1().truncate().child(label))
+            .children(stop.then(|| self.stop_tab_button(cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, _, cx| view.press(control, cx)),
+            )
+    }
+
+    /// The tabs that are always there, and under a line of their own, those that come and go.
     pub(crate) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let tabs = Tab::ALL
-            .into_iter()
-            .filter(|tab| *tab != Tab::Performance || self.page().is_some());
-        let tabs = tabs.map(|tab| {
-            let control = Control::Tab(tab);
-            let is_shown = self.tab() == tab;
-            let background = match is_shown {
-                true => theme::selected(),
-                false => self.shade(control, theme::pane(), theme::row_hovered()),
-            };
-            let ink = if is_shown {
-                theme::text()
-            } else {
-                theme::muted()
-            };
-            let label = self.tab_label(tab);
-            self.area(control, cx)
-                .role(Role::Tab)
-                .aria_label(label.clone())
-                .aria_selected(is_shown)
-                .flex_none()
-                .h(px(TAB))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded(theme::ROUND)
-                .bg(background)
-                .child(match tab.icon() {
-                    Some(name) => icon(name, ICON, ink).into_any_element(),
-                    None => self.stop_tab_button(cx).into_any_element(),
-                })
-                .child(div().truncate().child(label))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |view, _, _, cx| view.press(control, cx)),
-                )
-        });
+        let tabs = Tab::ALL.into_iter().filter(|tab| self.has_tab(*tab));
+        let (passing, lasting) = tabs.partition::<Vec<_>, _>(|tab| tab.is_passing());
+        let mut rows = |tabs: Vec<Tab>| {
+            let rows = tabs.into_iter().map(|tab| self.tab_row(tab, cx));
+            rows.collect::<Vec<_>>()
+        };
         div()
             .id("tabs")
             .role(Role::TabList)
@@ -165,6 +188,8 @@ impl DjView {
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .children(tabs.collect::<Vec<_>>())
+            .children(rows(lasting))
+            .when(!passing.is_empty(), |column| column.child(separator()))
+            .children(rows(passing))
     }
 }
