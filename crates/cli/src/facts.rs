@@ -92,7 +92,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
                 let looping = state.deck(id).looping;
                 looping.map(|looping| looping.beats).into()
             }
-            Control::Edge(edge) => f64::from(view.panels().size_at(edge)).into(),
+            Control::Edge(edge) => f64::from(view.panes().size_at(edge)).into(),
             _ => match (view.label(control), control.is_on(state)) {
                 (Some(words), _) => words.as_ref().into(),
                 (None, Some(on)) => on.into(),
@@ -105,6 +105,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     let selected = view.selected().map(|entry| entry.title.as_str());
     add("selected".into(), selected.into());
     add("tab".into(), view.tab().title().into());
+    add("tracks".into(), (view.tracks() as f64).into());
     let mixes = view.mixes().collect::<Vec<_>>().join(", ");
     add("mixes".into(), mixes.as_str().into());
     add("performing".into(), view.is_performing().into());
@@ -112,6 +113,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         "line".into(),
         view.line_now().map(|line| line as f64).into(),
     );
+    add("title".into(), view.title().as_ref().into());
     add("message".into(), view.message().as_ref().into());
     add("main.peak".into(), peak(heard.main).into());
     add("main.gap_ms".into(), gap(heard).into());

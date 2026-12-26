@@ -126,7 +126,7 @@ impl DjView {
     }
 
     fn start_performing(&mut self, page: Option<Page>, lines: Vec<Line>, cx: &mut Context<Self>) {
-        self.stop_performing(cx);
+        self.put_mix_away(cx);
         self.send(Command::DropScore, cx);
         self.status = None;
         if page.is_some() {
@@ -163,8 +163,14 @@ impl DjView {
         cx.notify();
     }
 
-    /// Puts the mix away. The music goes on.
-    pub fn stop_performing(&mut self, cx: &mut Context<Self>) {
+    /// Stops the music, and puts the mix away. The decks can go on from there without it.
+    pub(crate) fn stop_mix(&mut self, cx: &mut Context<Self>) {
+        self.send(Command::Pause, cx);
+        self.put_mix_away(cx);
+    }
+
+    /// The music goes on.
+    fn put_mix_away(&mut self, cx: &mut Context<Self>) {
         if self.performance.take().is_some() {
             self.drop_score(cx);
         }
@@ -312,7 +318,7 @@ impl DjView {
                             view.advance_performance(cx);
                         }
                         (Err(error), _) => {
-                            view.stop_performing(cx);
+                            view.put_mix_away(cx);
                             view.report(error, cx);
                         }
                         (Ok(_), None) => {}
@@ -361,7 +367,7 @@ impl DjView {
                         if let Some(performance) = &mut view.performance {
                             performance.target = 0;
                             if performance.sent == 0 {
-                                view.stop_performing(cx);
+                                view.put_mix_away(cx);
                             }
                         }
                         view.report(error, cx);

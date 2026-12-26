@@ -1,9 +1,7 @@
 //! What can be dragged, within the window or from the Finder, and where it can be dropped.
 
 use crate::{
-    DjView,
-    layout::{BAR, Panels},
-    theme,
+    DjView, theme,
     widgets::{floating, ring},
 };
 use engine::DeckId;
@@ -103,13 +101,10 @@ impl DjView {
     }
 
     /// Over everything but the list while a mix is dragged, to perform it by dropping it there.
-    pub(crate) fn mix_drop_target(&self, panels: &Panels, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn mix_drop_target(&self, cx: &mut Context<Self>) -> Option<Div> {
         let light = theme::bright();
         (self.cargo == Some(Cargo::Mix)).then(|| {
             ring(light.opacity(0.35), px(0.0))
-                .top(px(BAR))
-                .bottom_auto()
-                .h(px(panels.board()))
                 .bg(light.opacity(0.04))
                 .drag_over::<Carried>(move |style, _, _, _| {
                     style.border_color(light).bg(light.opacity(0.1))

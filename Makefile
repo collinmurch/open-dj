@@ -3,6 +3,7 @@ SEED ?= $(shell date +%s)
 STEPS ?= 2000
 DJ := cargo run -q -p cli --
 APP := target/Open DJ.app
+BUILT := target/release
 BUNDLE := crates/app/assets/bundle
 
 .PHONY: help run release app check e2e bless mix screenshot fuzz bench
@@ -22,26 +23,42 @@ help:
 	@echo
 	@echo "To drive the app by hand, without a window: $(DJ) repl"
 
-run:
-	cargo run --bin open-dj -- $(if $(MUSIC),"$(MUSIC)") $(if $(MIX),"$(MIX)")
+run: BUILT := target/debug
+run: APP := target/debug/Open DJ.app
+run: target/icon.icns
+	cargo build -p app
+	$(bundle)
+	$(open)
 
-release:
-	cargo run --release -p app -- $(if $(MUSIC),"$(MUSIC)") $(if $(MIX),"$(MIX)")
+release: app
+	$(open)
 
-# The icon is drawn at every size that the system asks for.
-app:
+app: target/icon.icns
 	cargo build --release -p app
-	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" target/icon.iconset
-	cp target/release/open-dj "$(APP)/Contents/MacOS/"
+	$(bundle)
+
+# macOS calls an app by the name of its bundle, and one without by that of its file. The program is
+# replaced whole, as the old one may still be running.
+define bundle
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
+	install -S $(BUILT)/open-dj "$(APP)/Contents/MacOS/"
 	cp $(BUNDLE)/Info.plist "$(APP)/Contents/"
+	cp target/icon.icns "$(APP)/Contents/Resources/icon.icns"
+	codesign --force --sign - "$(APP)"
+endef
+
+open = "$(APP)/Contents/MacOS/open-dj" $(if $(MUSIC),"$(MUSIC)") $(if $(MIX),"$(MIX)")
+
+# Drawn at every size that the system asks for.
+target/icon.icns: $(BUNDLE)/icon.svg
+	mkdir -p target/icon.iconset
 	for size in 16 32 128 256 512; do \
-		draw="sips -s format png $(BUNDLE)/icon.svg"; \
+		draw="sips -s format png $<"; \
 		$$draw -z $$size $$size --out target/icon.iconset/icon_$${size}x$$size.png; \
 		double=$$((size * 2)); \
 		$$draw -z $$double $$double --out target/icon.iconset/icon_$${size}x$$size@2x.png; \
 	done > /dev/null
-	iconutil -c icns target/icon.iconset -o "$(APP)/Contents/Resources/icon.icns"
-	codesign --force --sign - "$(APP)"
+	iconutil -c icns target/icon.iconset -o $@
 
 # Only `tests` folders hold tests. macOS inspects every new program, so empty ones are not free.
 check:

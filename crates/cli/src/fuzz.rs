@@ -127,6 +127,7 @@ impl Random {
         let waveform = Control::Deck(deck, DeckControl::Waveform);
         let panel = Control::Deck(deck, DeckControl::Panel);
         let row = Control::Row(self.below(3));
+        let edge = Control::Edge(Edge::ALL[self.below(Edge::ALL.len())]);
         let distance = self.below(801) as i64 - 400;
         match self.below(11) {
             0 => format!("wait {tenths}"),
@@ -147,8 +148,7 @@ impl Random {
                 let (held, key, _) = CHORDS[self.below(CHORDS.len())];
                 format!("press {held}\nkey {key}\nlift {held}")
             }
-            9 => {
-                let edge = Control::Edge(Edge::ALL[self.below(Edge::ALL.len())]);
+            9 if on_screen(edge) => {
                 let up = self.below(801) as i64 - 400;
                 format!("grab {edge}\nmove {distance} {up} {tenths}\nrelease")
             }

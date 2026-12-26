@@ -87,13 +87,13 @@ deck B. Tap space twice for the middle.
 Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
 place. Stopped anywhere else, the button reads Set Cue and moves the mark.
 
-**Everything at once.** The button beside the title, `⌘P` and the play key of a keyboard or headphones
+**Everything at once.** The button beside the outputs, `⌘P` and the play key of a keyboard or headphones
 pause whatever is playing, and then play what they paused, still in step. While a mix is performed, they
 pause and play that. With nothing to go on with, they play the mix selected in the Mixes tab.
 
-**The window.** Drag the line between two panels to resize them, or far enough to close the waveforms,
-the mixer or the library. It catches at its original place, and a double click returns it there. Keys
-go on working for whatever is closed.
+**The window.** Drag the line between two panes to resize them, or far enough to close the waveforms, the
+mixer, the library or the tabs beside it. It catches at its original place, and a double click returns it
+there. Keys go on working for whatever is closed.
 
 ## Mixes as text
 
@@ -101,7 +101,8 @@ A mix can be written down, performed by the app, and followed on screen as it ha
 (`⌘2`; `⌘1` is the music) lists yours: double click one or press Play, or drag it onto the decks. Edit
 opens it in the text editor that the settings open in. To perform one from elsewhere, choose File ›
 Perform Mix, drop it on the window, or `make release MIX=mixes/tech-house.dj`. Its text has a tab of its
-own for as long as it lasts, so you can go on browsing.
+own for as long as it lasts, so you can go on browsing. The square on that tab, or beside the mix's name
+at the top left, stops the music and puts the mix away; to go on without it, press play.
 
 ```
 section "Trade the bass"

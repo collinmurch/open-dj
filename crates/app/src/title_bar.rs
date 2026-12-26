@@ -2,42 +2,58 @@
 
 use crate::{
     Bus, Control, DjView,
-    layout::BAR,
+    layout::{BAR, Pane},
     motion::Glow,
     theme::{self, HAIRLINE},
     widgets::{Face, floating, icon},
 };
 use gpui::{
-    Anchor, Context, Div, MouseButton, MouseDownEvent, Role, Window, anchored, deferred, div,
-    prelude::*, px,
+    Anchor, Context, Div, MouseButton, MouseDownEvent, Role, SharedString, Window, anchored,
+    deferred, div, prelude::*, px,
 };
+use std::path::Path;
 
 /// The system's own buttons are drawn here, except in full screen.
 const SYSTEM_BUTTONS: f32 = 80.0;
+const LONGEST_TITLE: f32 = 320.0;
 
 impl DjView {
+    /// The mix being performed, or else the folder that is open.
+    pub fn title(&self) -> SharedString {
+        if let Some(page) = self.page() {
+            return page.name.clone();
+        }
+        let Some(folder) = &self.folder else {
+            return "".into();
+        };
+        match folder.strip_prefix(&self.home) {
+            Ok(inside) => Path::new("~").join(inside).display().to_string().into(),
+            Err(_) => folder.display().to_string().into(),
+        }
+    }
+
     pub(crate) fn title_bar(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         // Without its rows, a list still shows which of them is selected.
-        let is_open = self.panels().library > 0.0;
+        let is_open = self.layout.is_open(Pane::Library);
         let selected = self.selected_name().filter(|_| !is_open);
-        let name = self.page().map(|page| page.name.clone());
-        let (words, color) = match (&self.status, name, selected) {
-            (Some(_), ..) => (self.message(), theme::warning()),
-            (None, Some(name), _) => (name, theme::text()),
-            (None, None, Some(name)) => (name, theme::text()),
-            (None, None, None) => (self.message(), theme::muted()),
+        let (words, color) = match (&self.status, selected) {
+            (None, Some(name)) => (name, theme::text()),
+            (None, None) => (self.message(), theme::muted()),
+            (Some(problem), _) => (problem.clone(), theme::warning()),
         };
-        let close = self.page().is_some().then(|| {
-            self.plain_button(
-                Control::StopMix,
-                Face::Both("close", "Close Mix".into()),
-                cx,
-            )
-            .on_click(cx.listener(|view, _, _, cx| view.stop_performing(cx)))
+        let is_mix = self.page().is_some();
+        let ink = if is_mix {
+            theme::text()
+        } else {
+            theme::muted()
+        };
+        let stop = is_mix.then(|| {
+            self.plain_button(Control::StopMix, Face::Icon("stop"), cx)
+                .on_click(cx.listener(|view, _, _, cx| view.stop_mix(cx)))
         });
         let inset = if window.is_fullscreen() {
             theme::INSET
@@ -56,19 +72,26 @@ impl DjView {
             .bg(theme::bar())
             .border_b(px(HAIRLINE))
             .border_color(theme::hairline())
-            .children(close)
+            .child(
+                div()
+                    .max_w(px(LONGEST_TITLE))
+                    .pl_1()
+                    .truncate()
+                    .text_color(ink)
+                    .child(self.title()),
+            )
+            .children(stop)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .px_2()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .child(div().truncate().text_color(color).child(words))
-                    .child(self.play_or_pause_button(cx)),
+                    .truncate()
+                    .text_center()
+                    .text_color(color)
+                    .child(words),
             )
+            .child(self.play_or_pause_button(cx))
             .child(self.output_menu(Bus::Main, "speaker", cx))
             .child(self.output_menu(Bus::Headphones, "headphones", cx))
             .on_mouse_down(

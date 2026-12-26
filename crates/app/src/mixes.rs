@@ -9,10 +9,7 @@ use crate::{
     theme,
     widgets::key_hint,
 };
-use gpui::{
-    AnyElement, ClickEvent, Context, MouseButton, SharedString, Task, div, prelude::*, px,
-    uniform_list,
-};
+use gpui::{AnyElement, ClickEvent, Context, MouseButton, Task, div, prelude::*, px, uniform_list};
 use library::MixFile;
 use std::ops::Range;
 
@@ -45,14 +42,6 @@ impl Mixes {
         let last = files.len().saturating_sub(1);
         self.selected = same.unwrap_or(self.selected.min(last));
         self.files = files;
-    }
-
-    pub(crate) fn count(&self) -> SharedString {
-        match self.files.len() {
-            0 => "".into(),
-            1 => "1 mix".into(),
-            count => format!("{count} mixes").into(),
-        }
     }
 }
 

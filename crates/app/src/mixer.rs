@@ -1,7 +1,6 @@
 use crate::{
     Control, DeckControl, DjView,
     keys::{self, KeyAction},
-    layout::LEAST_MIXER,
     motion::Glow,
     theme,
     widgets::{Face, HANDLE, key_hint},
@@ -30,10 +29,7 @@ impl DjView {
             div().absolute().bottom(px(4.0)).children(hint)
         };
         div()
-            .flex_none()
-            // While it opens or closes it is uncovered, not squeezed.
-            .w(px(self.shown.mixer.max(LEAST_MIXER)))
-            .h_full()
+            .size_full()
             .p(px(theme::INSET))
             .flex()
             .flex_col()

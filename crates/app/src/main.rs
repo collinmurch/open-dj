@@ -87,6 +87,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
         audio: Arc::new(Speakers::new(renderer)),
         desktop: Arc::new(Mac::new(settings)),
         library: Library::open(&support.join("library.db"))?,
+        home,
         state_path,
     };
 

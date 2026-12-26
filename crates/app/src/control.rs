@@ -17,6 +17,8 @@ pub enum Control {
     PlayAll,
     /// Puts away the mix being performed.
     StopMix,
+    /// The same, on the tab of the mix.
+    StopTab,
     /// Beside the row of the mix it would perform, or edit.
     PlayMix,
     EditMix,
@@ -24,7 +26,7 @@ pub enum Control {
     Follow,
     /// Beside the library, or the text of a mix.
     Scrollbar,
-    /// The boundary between two panels.
+    /// The side of a pane.
     Edge(Edge),
     /// Chooses what the list at the bottom is of.
     Tab(Tab),
@@ -154,6 +156,7 @@ impl Control {
                 Self::HeadphoneVolume,
                 Self::PlayAll,
                 Self::StopMix,
+                Self::StopTab,
                 Self::PlayMix,
                 Self::EditMix,
                 Self::Follow,
@@ -172,7 +175,7 @@ impl Control {
             Self::HeadphoneMix => "Phones: up for what the room hears",
             Self::HeadphoneVolume => "Volume",
             Self::PlayAll => "Play or pause everything",
-            Self::StopMix => "Close Mix",
+            Self::StopMix | Self::StopTab => "Stop Mix",
             Self::PlayMix => "Play",
             Self::EditMix => "Edit",
             Self::Follow => "Back to Now",
@@ -418,6 +421,7 @@ impl fmt::Display for Control {
             Self::HeadphoneVolume => formatter.write_str("headphones.volume"),
             Self::PlayAll => formatter.write_str("play_all"),
             Self::StopMix => formatter.write_str("stop_mix"),
+            Self::StopTab => formatter.write_str("tab.stop"),
             Self::PlayMix => formatter.write_str("play_mix"),
             Self::EditMix => formatter.write_str("edit_mix"),
             Self::Follow => formatter.write_str("follow"),

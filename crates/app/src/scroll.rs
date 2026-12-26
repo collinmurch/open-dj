@@ -2,6 +2,7 @@
 
 use crate::{
     Control, DjView,
+    layout::Pane,
     motion::{Glide, Glow, Motion},
     tabs::Tab,
     theme,
@@ -158,7 +159,7 @@ impl DjView {
     }
 
     pub fn has_scrollbar(&self) -> bool {
-        self.panels().library > 0.0 && self.scroll().thumb().is_some()
+        self.layout.is_open(Pane::Library) && self.scroll().thumb().is_some()
     }
 
     pub(crate) fn drag_scrollbar(

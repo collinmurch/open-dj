@@ -57,7 +57,7 @@ click choice.0
 wait 0.2
 expect output.main == Headset
 expect output.headphones == "No headphones"
-expect message == "2 tracks"
+expect tracks == 2
 click output.headphones
 expect choice.1 == Headset
 click choice.1

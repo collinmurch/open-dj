@@ -98,7 +98,10 @@ impl DjView {
         self.is_scanning = true;
         self.adding = Task::ready(());
         let library = self.library.clone();
-        let find = cx.background_spawn(async move { library::find(&folder) });
+        let find = cx.background_spawn({
+            let folder = folder.clone();
+            async move { library::find(&folder) }
+        });
         self.library_jobs = vec![cx.spawn(async move |view, cx| {
             let found = find.await;
             // Apart from finding them, as another folder may have been opened meanwhile, and this be
@@ -112,7 +115,10 @@ impl DjView {
             view.update(cx, |view, cx| {
                 view.is_scanning = false;
                 match entries {
-                    Ok(entries) => view.show_entries(entries, cx),
+                    Ok(entries) => {
+                        view.folder = Some(folder);
+                        view.show_entries(entries, cx);
+                    }
                     Err(error) => view.report(error, cx),
                 }
                 view.advance_performance(cx);

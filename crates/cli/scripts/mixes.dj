@@ -6,7 +6,7 @@ expect tab.performance == none
 click row.2
 click tab.mixes
 expect tab == Mixes
-expect message == "4 mixes"
+expect title == ~/music
 expect mix.0 == bass_swap
 expect mix.3 == long_opening
 expect row.0 == none
@@ -69,7 +69,15 @@ release
 wait 1
 expect performing == true
 expect tab.performance == bass_swap
-click stop_mix
+expect title == bass_swap
+
+# It can be stopped from its tab too.
+expect a.play == true
+click tab.stop
+expect performing == false
+expect tab.stop == none
+expect a.play == false
+expect title == ~/music
 
 # Let go of anywhere else, nothing happens.
 click tab.mixes
@@ -80,8 +88,8 @@ release
 wait 0.5
 expect performing == false
 
-# The same goes for one from the Finder. Music still goes on a deck.
-bring mixes/bass_swap.dj crossfader
+# The same goes for one from the Finder, even on the line between two panes. Music still goes on a deck.
+bring mixes/bass_swap.dj edge.mixer_left
 shot from_finder
 release
 wait 0.5

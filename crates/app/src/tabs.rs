@@ -1,18 +1,14 @@
 //! What the pane at the bottom shows, and the tabs that choose it.
 
-use crate::{
-    Control, DjView,
-    theme::{self, HAIRLINE},
-    widgets::icon,
-};
+use crate::{Control, DjView, layout::Pane, theme, widgets::icon};
 use gpui::{Context, MouseButton, Role, SharedString, div, prelude::*, px};
 
-const WIDTH: f32 = 168.0;
 const GAP: f32 = 2.0;
 const MARGIN: f32 = 6.0;
 /// Enough to show every tab.
 pub const LEAST_HEIGHT: f32 = 2.0 * MARGIN + 3.0 * TAB + 2.0 * GAP;
 const TAB: f32 = 26.0;
+const ICON: f32 = 14.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tab {
@@ -41,11 +37,12 @@ impl Tab {
         }
     }
 
-    fn icon(self) -> &'static str {
+    /// A performance has a button there instead, to stop it.
+    fn icon(self) -> Option<&'static str> {
         match self {
-            Self::Music => "music",
-            Self::Mixes => "mix",
-            Self::Performance => "speaker",
+            Self::Music => Some("music"),
+            Self::Mixes => Some("mix"),
+            Self::Performance => None,
         }
     }
 }
@@ -94,7 +91,7 @@ impl DjView {
 
     /// As `choose_tab`, and opens the pane if it is closed.
     pub(crate) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        self.open_library(cx);
+        self.open_pane(Pane::Library, cx);
         self.choose_tab(tab, cx);
     }
 
@@ -102,6 +99,23 @@ impl DjView {
     pub(crate) fn tab_label(&self, tab: Tab) -> SharedString {
         let page = self.page().filter(|_| tab == Tab::Performance);
         page.map_or(tab.title().into(), |page| page.name.clone())
+    }
+
+    fn stop_tab_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        const AROUND: f32 = 3.0;
+
+        let control = Control::StopTab;
+        self.worked(control, Role::Button, cx)
+            .flex_none()
+            // The square is as far in as the other icons.
+            .m(px(-AROUND))
+            .p(px(AROUND))
+            .rounded(theme::SLIGHTLY_ROUND)
+            .bg(self.shade(control, theme::handle().opacity(0.0), theme::handle()))
+            .child(icon("stop", ICON, theme::text()))
+            // It is not the tab that is pressed.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|view, _, _, cx| view.stop_mix(cx)))
     }
 
     pub(crate) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -133,7 +147,10 @@ impl DjView {
                 .gap_2()
                 .rounded(theme::ROUND)
                 .bg(background)
-                .child(icon(tab.icon(), 14.0, ink))
+                .child(match tab.icon() {
+                    Some(name) => icon(name, ICON, ink).into_any_element(),
+                    None => self.stop_tab_button(cx).into_any_element(),
+                })
                 .child(div().truncate().child(label))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -143,15 +160,11 @@ impl DjView {
         div()
             .id("tabs")
             .role(Role::TabList)
-            .flex_none()
-            .w(px(WIDTH))
-            .h_full()
+            .size_full()
             .p(px(MARGIN))
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .border_r(px(HAIRLINE))
-            .border_color(theme::hairline())
             .children(tabs.collect::<Vec<_>>())
     }
 }

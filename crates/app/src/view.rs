@@ -5,17 +5,17 @@ use crate::{
     deck::cue_label,
     dragging::Cargo,
     keys::{self, KeyAction},
-    layout::{Edge, Layout, Panels, Settling},
+    layout::{Edge, Layout, Pane, Panes},
     mixes::Mixes,
     motion::{Glide, Glow, Motion, Peak},
     outputs::Outputs,
+    panes::Settling,
     performance::Performance,
     scroll::Scroll,
     settings_store::SettingsStore,
     state::State,
     tabs::{Tab, Tabs},
-    theme::{self, HAIRLINE},
-    waveform,
+    theme, waveform,
     widgets::HANDLE,
 };
 use analysis::Analyzed;
@@ -50,6 +50,8 @@ pub struct Parts {
     pub audio: Arc<dyn Audio>,
     pub desktop: Arc<dyn Desktop>,
     pub library: Library,
+    /// Where `~` is.
+    pub home: PathBuf,
     pub state_path: PathBuf,
 }
 
@@ -70,8 +72,9 @@ pub(crate) enum Grip {
     },
     Edge {
         edge: Edge,
-        /// From the pointer to the middle of the edge.
-        offset: f32,
+        /// How big what it resizes was, and where the pointer was.
+        from: f32,
+        at: Point<Pixels>,
     },
     Scrollbar {
         /// From the start of its thumb to the pointer.
@@ -130,6 +133,9 @@ pub struct DjView {
     pub(crate) snapshot: Snapshot,
     /// Used only on background threads.
     pub(crate) library: Arc<Mutex<Library>>,
+    /// The folder that `entries` are from, but for what was added to them.
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) home: PathBuf,
     pub(crate) entries: Vec<Entry>,
     pub(crate) selected: usize,
     /// How many tracks are still to be read.
@@ -162,8 +168,8 @@ pub struct DjView {
     /// Where it was last put, to be there next time.
     headphone_volume: f32,
     pub(crate) settling: Option<Settling>,
-    /// The panels as last drawn.
-    pub(crate) shown: Panels,
+    /// The panes as last drawn.
+    pub(crate) shown: Panes,
     pub(crate) motion: Motion,
     /// The track last drawn on each deck, and how far its waveform has come into sight.
     pub(crate) arrivals: [(Option<TrackId>, Glide); 2],
@@ -263,20 +269,20 @@ impl DjView {
         }
     }
 
-    /// The line at the top: a problem, or else how much is in the list.
+    /// The line at the top: a problem, or else what is still to be done.
     pub fn message(&self) -> SharedString {
         if let Some(status) = &self.status {
             return status.clone();
         }
-        if self.tab() == Tab::Mixes {
-            return self.mixes.count();
+        match self.unread {
+            0 => "".into(),
+            unread => format!("Reading {unread} more…").into(),
         }
-        match (self.unread, self.entries.len()) {
-            (0, 0) => "".into(),
-            (0, 1) => "1 track".into(),
-            (0, count) => format!("{count} tracks").into(),
-            (unread, _) => format!("Reading {unread} more…").into(),
-        }
+    }
+
+    /// How many are in the list.
+    pub fn tracks(&self) -> usize {
+        self.entries.len()
     }
 
     /// What went wrong lately.
@@ -291,17 +297,22 @@ impl DjView {
             .all(|id| self.snapshot.deck(id).track.is_none() || self.drawn(id).is_some())
     }
 
-    /// Whether a control is out of sight because its panel is closed.
+    /// Whether a control is out of sight because its pane is closed.
     pub fn is_closed(&self, control: Control) -> bool {
-        let panels = self.panels();
-        let is_list_closed = panels.library == 0.0;
+        let is_closed = |pane| !self.layout.is_open(pane);
+        let is_list_closed = is_closed(Pane::Library);
         match control {
             // What is opening is not there to be used yet.
             _ if self.is_settling() => true,
             Control::StopMix => self.page().is_none(),
+            Control::StopTab => self.is_closed(Control::Tab(Tab::Performance)),
             Control::Tab(tab) => {
-                is_list_closed || (tab == Tab::Performance && self.page().is_none())
+                is_list_closed
+                    || is_closed(Pane::Sidebar)
+                    || (tab == Tab::Performance && self.page().is_none())
             }
+            // It is at the side of the list.
+            Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),
             Control::Scrollbar => !self.has_scrollbar(),
             Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
@@ -311,7 +322,7 @@ impl DjView {
             Control::Row(_) | Control::Deck(_, DeckControl::Load) => {
                 is_list_closed || self.tab() != Tab::Music
             }
-            Control::Deck(_, DeckControl::Waveform) => panels.strip == 0.0,
+            Control::Deck(_, DeckControl::Waveform) => is_closed(Pane::Waveforms),
             Control::HeadphoneVolume => {
                 self.menu != Some(Bus::Headphones) || !self.outputs.has_headphones()
             }
@@ -325,7 +336,7 @@ impl DjView {
                 | DeckControl::Filter
                 | DeckControl::Echo
                 | DeckControl::Fader,
-            ) => panels.mixer == 0.0,
+            ) => is_closed(Pane::Mixer),
             _ => false,
         }
     }
@@ -349,6 +360,7 @@ impl DjView {
             audio,
             desktop,
             library,
+            home,
             state_path,
         } = parts;
         let focus = cx.focus_handle();
@@ -361,6 +373,8 @@ impl DjView {
             snapshot: remote.snapshot(),
             remote,
             library: Arc::new(Mutex::new(library)),
+            folder: None,
+            home,
             entries: Vec::new(),
             selected: 0,
             unread: 0,
@@ -380,10 +394,10 @@ impl DjView {
             media_keys: Task::ready(()),
             state_path,
             saving: Task::ready(()),
-            layout: state.layout,
             headphone_volume: state.headphone_volume,
             settling: None,
-            shown: state.layout.fit(window_size),
+            shown: state.panes.fit(window_size),
+            layout: state.panes,
             arrivals: [(None, Glide::at(1.0)); 2],
             peaks: [Peak::new(&motion); 2],
             marks: [0.0; 2],
@@ -476,7 +490,7 @@ impl DjView {
     pub(crate) fn save_state(&mut self, cx: &mut Context<Self>) {
         let state = State {
             outputs: self.outputs.wanted().clone(),
-            layout: self.layout,
+            panes: self.layout.clone(),
             headphone_volume: self.headphone_volume,
         };
         let path = self.state_path.clone();
@@ -710,8 +724,8 @@ impl DjView {
                     moving: true,
                 });
             }
-            Some(Grip::Edge { edge, offset }) => {
-                self.pull_edge(edge, offset, event.position, cx);
+            Some(Grip::Edge { edge, from, at }) => {
+                self.pull_edge(edge, from, event.position - at, cx);
             }
             Some(Grip::Scrollbar { offset }) => self.drag_scrollbar(offset, event.position, cx),
             Some(Grip::Button(_)) | None => {}
@@ -1076,8 +1090,8 @@ impl Render for DjView {
         self.cargo = self.cargo.filter(|_| cx.has_active_drag());
         self.tell_desktop();
         self.motion.begin(cx);
-        self.shown = self.settle_panels();
-        let panels = self.shown;
+        self.shown = self.settle_panes();
+        let library = self.shown.library;
         for id in DeckId::ALL {
             let deck = self.snapshot.deck(id);
             self.marks[id as usize] = self.peaks[id as usize].hear(deck.peak, &self.motion);
@@ -1089,15 +1103,15 @@ impl Render for DjView {
             }
         }
         let has_moved = match self.tab() {
-            Tab::Performance => self.follow_mix(panels.library),
+            Tab::Performance => self.follow_mix(library),
             Tab::Mixes => {
                 let rows = self.mixes.files.len();
                 let scroll = &mut self.mixes.scroll;
-                scroll.advance(rows, panels.library, &self.motion)
+                scroll.advance(rows, library, &self.motion)
             }
             Tab::Music => {
                 let rows = self.entries.len();
-                self.scroll.advance(rows, panels.library, &self.motion)
+                self.scroll.advance(rows, library, &self.motion)
             }
         };
         let moving = self
@@ -1113,42 +1127,6 @@ impl Render for DjView {
             window.request_animation_frame();
         }
 
-        let strips = (panels.strip > 0.0).then(|| {
-            let strips = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
-            let line = || div().h(px(HAIRLINE)).bg(theme::hairline());
-            let [a, b] = strips;
-            let column = div().flex_none().flex().flex_col().bg(theme::well());
-            column.child(a).child(line()).child(b).child(line())
-        });
-        let line = || div().flex_none().w(px(HAIRLINE)).bg(theme::hairline());
-        let mixer = (panels.mixer > 0.0).then(|| {
-            let mixer = div().flex_none().w(px(panels.mixer)).h_full();
-            let mixer = mixer.overflow_hidden().flex().justify_center();
-            mixer.child(self.mixer_panel(cx))
-        });
-        let list = (panels.library > 0.0).then(|| {
-            let list = match self.tab() {
-                Tab::Performance => self.mix_panel(has_moved, cx).into_any_element(),
-                Tab::Mixes => self.mixes_panel(has_moved, cx).into_any_element(),
-                Tab::Music => self.browser_panel(has_moved, cx).into_any_element(),
-            };
-            let list = div()
-                .id("list")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .on_scroll(cx.listener(|view, _, _, cx| view.scrolled_by_hand(cx)))
-                .child(list);
-            div()
-                .flex_none()
-                .h(px(panels.library + HAIRLINE))
-                .border_t(px(HAIRLINE))
-                .border_color(theme::hairline())
-                .overflow_hidden()
-                .flex()
-                .child(self.sidebar(cx))
-                .child(list)
-        });
         // Hears the trackpad before whatever is under the pointer does, and follows the pointer over
         // anything while it holds something.
         let view = cx.entity();
@@ -1200,21 +1178,8 @@ impl Render for DjView {
             .map(|root| self.take_drops(root, cx))
             .child(hands.absolute().size_0())
             .child(self.title_bar(window, cx))
-            .children(strips)
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(panels.decks))
-                    .flex()
-                    .child(self.deck_panel(DeckId::A, cx))
-                    .child(line())
-                    .children(mixer)
-                    .child(line())
-                    .child(self.deck_panel(DeckId::B, cx)),
-            )
-            .children(list)
-            .children(Edge::ALL.map(|edge| self.edge(edge, cx)))
-            .children(self.mix_drop_target(&panels, cx))
+            .child(self.board(cx))
+            .child(self.library(has_moved, cx))
             .child(keep_moving.absolute().size_0())
     }
 }

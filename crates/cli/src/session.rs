@@ -544,6 +544,7 @@ fn start(
         audio: stage,
         desktop: desk,
         library: Library::open(&output.join("library.db"))?,
+        home: output.to_owned(),
         state_path: output.join("state.json"),
     };
     let window = cx.open_window(WINDOW, |window, cx| {

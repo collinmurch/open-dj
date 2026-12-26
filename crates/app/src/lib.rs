@@ -14,6 +14,7 @@ mod mixer;
 mod mixes;
 mod motion;
 mod outputs;
+mod panes;
 mod performance;
 mod playback;
 mod reading;

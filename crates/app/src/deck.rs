@@ -11,15 +11,21 @@ use gpui::{
 const ENDING_SECONDS: f64 = 30.0;
 
 impl DjView {
-    pub(crate) fn waveform_strip(
-        &self,
-        id: DeckId,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    /// Both moving waveforms, one over the other.
+    pub(crate) fn waveforms(&self, cx: &mut Context<Self>) -> Div {
+        let [a, b] = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
+        let line = div()
+            .flex_none()
+            .h(px(theme::HAIRLINE))
+            .bg(theme::hairline());
+        div().child(a).child(line).child(b)
+    }
+
+    fn waveform_strip(&self, id: DeckId, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let control = Control::Deck(id, DeckControl::Waveform);
         let deck = *self.snapshot.deck(id);
         self.area(control, cx)
-            .h(px(self.shown.strip))
+            .h(px(self.shown.waveforms))
             .w_full()
             .overflow_hidden()
             .bg(theme::well())
