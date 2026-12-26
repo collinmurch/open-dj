@@ -13,7 +13,6 @@ pub enum Control {
     HeadphoneMix,
     /// In the list of headphones, while there are any.
     HeadphoneVolume,
-    OpenFolder,
     /// Puts away the mix being performed.
     StopMix,
     /// Goes back to where the mix is, after looking elsewhere in its text.
@@ -144,7 +143,6 @@ impl Control {
                 Self::Crossfader,
                 Self::HeadphoneMix,
                 Self::HeadphoneVolume,
-                Self::OpenFolder,
                 Self::StopMix,
                 Self::Follow,
                 Self::Scrollbar,
@@ -160,7 +158,6 @@ impl Control {
             Self::Crossfader => "Crossfader",
             Self::HeadphoneMix => "Phones: up for what the room hears",
             Self::HeadphoneVolume => "Volume",
-            Self::OpenFolder => "Open Folder",
             Self::StopMix => "Close Mix",
             Self::Follow => "Back to Now",
             Self::Scrollbar => "Scroll",
@@ -401,7 +398,6 @@ impl fmt::Display for Control {
             Self::Crossfader => formatter.write_str("crossfader"),
             Self::HeadphoneMix => formatter.write_str("headphones.mix"),
             Self::HeadphoneVolume => formatter.write_str("headphones.volume"),
-            Self::OpenFolder => formatter.write_str("open_folder"),
             Self::StopMix => formatter.write_str("stop_mix"),
             Self::Follow => formatter.write_str("follow"),
             Self::Scrollbar => formatter.write_str("scrollbar"),

@@ -118,7 +118,7 @@ impl Random {
         match self.below(11) {
             0 => format!("wait {tenths}"),
             1 if control.resting_fraction().is_some() => format!("drag {control} {tenths}"),
-            1 if control != Control::OpenFolder => format!("click {control}"),
+            1 => format!("click {control}"),
             2 if on_screen(waveform) => {
                 format!("grab {waveform}\nmove {distance} 0 {tenths}\nrelease")
             }

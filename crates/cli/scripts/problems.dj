@@ -1,7 +1,7 @@
 # Nothing breaks when there is nothing to play.
 shot empty
 # The system asks for a folder, and nothing changes until one is chosen.
-click open_folder
+choose File > Open Folder…
 key 2
 key 3
 press tab
