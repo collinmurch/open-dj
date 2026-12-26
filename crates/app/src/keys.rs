@@ -14,10 +14,27 @@ pub enum KeyAction {
     /// Moves through the library with the trackpad for as long as the key is down.
     Browse,
     Crossfade(f32),
-    /// While a loop is held, makes it longer or shorter, as `ResizeLoop` does.
     MoveSelection(isize),
-    /// Makes any loop that is held so many times as long.
-    ResizeLoop(f64),
+    /// Makes the loops that are held so many times as long.
+    ResizeLoops(f64),
+}
+
+impl KeyAction {
+    /// What it is while a loop is held: up is longer, as it is more everywhere else.
+    pub fn with_loop_held(self) -> Self {
+        match self {
+            Self::MoveSelection(rows) => Self::ResizeLoops(if rows < 0 { 2.0 } else { 0.5 }),
+            other => other,
+        }
+    }
+
+    /// Whether option, which otherwise is not for the app, says how to do it.
+    pub fn heeds_option(self) -> bool {
+        matches!(
+            self,
+            Self::Press(Control::Deck(_, DeckControl::Loop)) | Self::ResizeLoops(_)
+        )
+    }
 }
 
 const fn press(deck: DeckId, control: DeckControl) -> KeyAction {
@@ -70,8 +87,8 @@ pub const KEYMAP: [(&str, KeyAction); 33] = {
         ("tab", Browse),
         ("up", MoveSelection(-1)),
         ("down", MoveSelection(1)),
-        ("left", ResizeLoop(0.5)),
-        ("right", ResizeLoop(2.0)),
+        ("left", ResizeLoops(0.5)),
+        ("right", ResizeLoops(2.0)),
     ]
 };
 
@@ -149,9 +166,7 @@ pub fn how_to(control: Control) -> Option<String> {
     let action = action_for(key, None)?;
     Some(match action {
         KeyAction::Press(_) if is_loop => {
-            format!(
-                "{key}; hold with option and slide, or press arrows, to resize; hold with shift to roll"
-            )
+            format!("{key}; with option, slide or press arrows to resize; with shift, roll")
         }
         KeyAction::PressOrRide(pressed, _) if pressed == control => key.to_owned(),
         KeyAction::Press(_) => key.to_owned(),

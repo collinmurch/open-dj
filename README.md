@@ -158,15 +158,15 @@ tempo does not change its key. There is one way to write everything, and a mix t
 otherwise, or could not go as written, such as one that waits for a song that is not playing, says
 which line is wrong before it starts.
 
-Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. A mix
-and its songs stop and go as one, though: pausing either deck while it plays pauses the whole mix, and
-either play button plays it again. Click a line to go to five seconds before it, or as many as your
-settings say, forwards or back. The mix goes on from there if it is playing, and waits there if it is
-paused, unless you double click, which plays it from there; a section leads to the first line in it, and one inside an `every` to its first round. The
-line stays marked, counting down, until it happens. It sounds as it would have if the mix had been
-played that far, because it has been: the engine goes through it again from the top, silently, in
-about a tenth of a second. Songs that are not on a deck take about half a second more to read. Your
-headphones are never up to the mix, and stay as you set them.
+Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. A mix and
+its songs stop and go as one, though: pausing either deck while it plays pauses the whole mix, and either
+play button plays it again. Click a line to go to five seconds before it, or as many as your settings
+say, forwards or back. The mix goes on from there if it is playing, and waits there if it is paused,
+unless you double click, which plays it from there; a section leads to the first line in it, and one
+inside an `every` to its first round. The line stays marked, counting down, until it happens. It sounds
+as it would have if the mix had been played that far, because the last of it has been, silently, from the
+nearest place that the engine remembers. That takes a tenth or two of a second, however long the mix is.
+Your headphones are never up to the mix, and stay as you set them.
 
 `cargo run -p cli -- help` has the whole language, which the tests are written in too.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work

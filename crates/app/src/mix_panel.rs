@@ -232,8 +232,8 @@ impl DjView {
                 .size_full()
         });
         let now = self.performance.as_ref().and_then(Performance::row_now);
-        let is_above = |page: &Page| now.is_some_and(|row| page.scroll.is_above(row));
-        let is_above = self.page().is_some_and(is_above);
+        let now = self.page().zip(now);
+        let is_above = now.is_some_and(|(page, row)| page.scroll.is_above(row));
         let arrow = if is_above { "up" } else { "down" };
         let words = self.label(Control::Follow);
         let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
@@ -321,7 +321,8 @@ impl DjView {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                // The text may have moved since the first of two clicks, so the second is about the same line.
+                // The text may have moved since the first of two clicks, and the second is still about
+                // that line.
                 cx.listener(
                     move |view, event: &MouseDownEvent, _, cx| match event.click_count {
                         2 => view.play_from_there(cx),

@@ -156,7 +156,7 @@ impl DjView {
         let control = Control::EjectTab;
         self.worked(control, Role::Button, cx)
             .flex_none()
-            // The square is as far in as the icon at the other end.
+            // What is on it is as far in as the icon at the other end.
             .m(px(-AROUND))
             .p(px(AROUND))
             .rounded(theme::SLIGHTLY_ROUND)

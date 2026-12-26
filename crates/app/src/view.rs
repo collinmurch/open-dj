@@ -578,16 +578,10 @@ impl DjView {
         cx.notify();
     }
 
-    /// Resizes every loop whose key or button is held down. Returns whether there is any.
-    fn resize_held_loops(&mut self, times: f64, cx: &mut Context<Self>) -> bool {
-        let held = DeckId::ALL.map(|id| {
-            let control = Control::Deck(id, DeckControl::Loop);
-            self.is_held(control) || self.rides.iter().any(|ride| ride.control == control)
-        });
-        for (id, _) in DeckId::ALL.into_iter().zip(held).filter(|(_, held)| *held) {
-            self.resize_loop(id, times, cx);
-        }
-        held.contains(&true)
+    /// Whether the key or button of a deck's loop is held down.
+    fn is_loop_held(&self, id: DeckId) -> bool {
+        let control = Control::Deck(id, DeckControl::Loop);
+        self.is_held(control) || self.rides.iter().any(|ride| ride.control == control)
     }
 
     pub(crate) fn slide(&mut self, control: Control, fraction: f32, cx: &mut Context<Self>) {
@@ -989,16 +983,13 @@ impl DjView {
             return;
         }
         let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
-        let Some(action) = keys::action_for(key, self.chord) else {
+        let Some(mut action) = keys::action_for(key, self.chord) else {
             return;
         };
-        let is_for_loops = matches!(
-            action,
-            KeyAction::Press(Control::Deck(_, DeckControl::Loop))
-                | KeyAction::ResizeLoop(_)
-                | KeyAction::MoveSelection(_)
-        );
-        if stroke.modifiers.alt && !is_for_loops {
+        if DeckId::ALL.into_iter().any(|id| self.is_loop_held(id)) {
+            action = action.with_loop_held();
+        }
+        if stroke.modifiers.alt && !action.heeds_option() {
             return;
         }
         if event.is_held && !matches!(action, KeyAction::MoveSelection(_)) {
@@ -1006,8 +997,8 @@ impl DjView {
         }
         self.chord = keys::chord_of(key).or(self.chord);
         match action {
-            // It acts at once, unless option says only to change how long it is. While it is down, fingers
-            // make it longer or shorter.
+            // It acts at once, unless option says not to. While it is down, fingers and arrows make it
+            // longer or shorter.
             KeyAction::Press(control @ Control::Deck(id, DeckControl::Loop)) => {
                 if shift {
                     self.roll(id, ROLL_BEATS, cx);
@@ -1034,13 +1025,12 @@ impl DjView {
                     }
                 }
             }
-            KeyAction::ResizeLoop(times) => {
-                self.resize_held_loops(times, cx);
-            }
-            KeyAction::MoveSelection(rows) => {
-                let times = if rows < 0 { 2.0 } else { 0.5 };
-                if !self.resize_held_loops(times, cx) {
-                    self.move_selection(rows, cx);
+            KeyAction::MoveSelection(rows) => self.move_selection(rows, cx),
+            KeyAction::ResizeLoops(times) => {
+                for id in DeckId::ALL {
+                    if self.is_loop_held(id) {
+                        self.resize_loop(id, times, cx);
+                    }
                 }
             }
         }
