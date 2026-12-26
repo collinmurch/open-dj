@@ -115,7 +115,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
             let mut view = DjView::new(parts, window, cx);
             for path in env::args_os().skip(1).map(PathBuf::from) {
                 match library::is_mix(&path) {
-                    true => view.open_mix(path, cx),
+                    true => view.load_mix(path, cx),
                     false => view.open_folder(path, cx),
                 }
             }

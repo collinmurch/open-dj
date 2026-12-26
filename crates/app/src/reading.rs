@@ -48,7 +48,7 @@ impl DjView {
     }
 
     pub(crate) fn choose_mix(&mut self, cx: &mut Context<Self>) {
-        self.choose(false, "Perform", Self::open_mix, cx);
+        self.choose(false, "Load", Self::load_mix, cx);
     }
 
     /// Does whatever the user's settings now say otherwise. Until they can be read, nothing changes.
@@ -127,11 +127,11 @@ impl DjView {
         })];
     }
 
-    /// A folder is opened and a mix is performed. Music is added to the library, and put on the deck it
+    /// A folder is opened and a mix is loaded. Music is added to the library, and put on the deck it
     /// was dropped on.
     pub fn open_paths(&mut self, paths: &[PathBuf], deck: Option<DeckId>, cx: &mut Context<Self>) {
         if let Some(mix) = paths.iter().find(|path| library::is_mix(path)) {
-            return self.open_mix(mix.clone(), cx);
+            return self.load_mix(mix.clone(), cx);
         }
         let (library, paths) = (self.library.clone(), paths.to_vec());
         // What is being looked through replaces everything, so this has to come after.

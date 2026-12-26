@@ -98,11 +98,12 @@ there. Keys go on working for whatever is closed.
 ## Mixes as text
 
 A mix can be written down, performed by the app, and followed on screen as it happens. The Mixes tab
-(`⌘2`; `⌘1` is the music) lists yours: double click one or press Play, or drag it onto the decks. Edit
-opens it in the text editor that the settings open in. To perform one from elsewhere, choose File ›
-Perform Mix, drop it on the window, or `make release MIX=mixes/tech-house.dj`. Its text has a tab of its
-own for as long as it lasts, so you can go on browsing. The square that shows when you point at that
-tab, or at the top left, stops the music and puts the mix away; to go on without it, press play.
+(`⌘2`; `⌘1` is the music) lists yours: double click one, or drag it onto the decks, and it is loaded,
+ready to be played from its start. Play loads one and plays it. Edit opens it in the text editor that
+the settings open in. To load one from elsewhere, choose File › Load Mix, drop it on the window, or
+`make release MIX=mixes/tech-house.dj`. Its text has a tab of its own for as long as it lasts, so you
+can go on browsing. The square that shows when you point at that tab, or at the top left, stops the
+music and puts the mix away; to go on without it, press play.
 
 ```
 section "Trade the bass"

@@ -23,7 +23,10 @@ impl DjView {
     pub(crate) fn playback(&self) -> Playback {
         let mut decks = self.snapshot.decks.iter();
         let (is_playing, is_paused) = match self.is_performing() {
-            true => (!self.snapshot.paused, self.snapshot.paused),
+            true => {
+                let is_paused = self.is_performance_paused();
+                (!is_paused, is_paused)
+            }
             false => (
                 decks.clone().any(|deck| deck.playing && !deck.listening),
                 decks.any(|deck| deck.resumes),
@@ -40,6 +43,8 @@ impl DjView {
         let playback = self.playback();
         match playback {
             Playback::Playing => self.send(Command::Pause, cx),
+            // Until a mix is ready, there is only what was on the decks before to go on with.
+            Playback::Paused if self.is_opening_mix() => {}
             Playback::Paused => self.send(Command::Resume, cx),
             Playback::Stopped if self.tab() == Tab::Mixes => self.play_selected_mix(cx),
             Playback::Stopped => {}

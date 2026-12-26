@@ -45,7 +45,7 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
         ["mix", mix, folder, recording @ ..] => {
             let mut session = Session::new(output("mix"))?;
             session.open_folder(folder.as_ref())?;
-            session.open_mix(mix.as_ref())?;
+            session.play_mix(mix.as_ref())?;
             session.finish_performing(true)?;
             session.save_recordings()?;
             match recording {

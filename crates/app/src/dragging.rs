@@ -100,7 +100,7 @@ impl DjView {
         })
     }
 
-    /// Over everything but the list while a mix is dragged, to perform it by dropping it there.
+    /// Over everything but the list while a mix is dragged, to load it by dropping it there.
     pub(crate) fn mix_drop_target(&self, cx: &mut Context<Self>) -> Option<Div> {
         let light = theme::bright();
         (self.cargo == Some(Cargo::Mix)).then(|| {
@@ -114,7 +114,7 @@ impl DjView {
                 })
                 .on_drop(cx.listener(|view, carried: &Carried, _, cx| {
                     if let Carried::Mix(mix) = carried {
-                        view.open_mix(mix.path.clone(), cx);
+                        view.load_mix(mix.path.clone(), cx);
                     }
                 }))
         })

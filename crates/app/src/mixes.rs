@@ -74,7 +74,7 @@ impl DjView {
 
     pub(crate) fn play_selected_mix(&mut self, cx: &mut Context<Self>) {
         if let Some(mix) = self.mixes.selected() {
-            self.open_mix(mix.path.clone(), cx);
+            self.play_mix(mix.path.clone(), cx);
         }
     }
 
@@ -142,11 +142,14 @@ impl DjView {
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| view.press(control, cx)),
             )
-            .on_click(cx.listener(|view, event: &ClickEvent, _, cx| {
-                if event.click_count() == 2 {
-                    view.play_selected_mix(cx);
-                }
-            }))
+            .on_click({
+                let path = mix.path.clone();
+                cx.listener(move |view, event: &ClickEvent, _, cx| {
+                    if event.click_count() == 2 {
+                        view.load_mix(path.clone(), cx);
+                    }
+                })
+            })
             .on_drag(Carried::Mix(mix.clone()), |carried, _, _, cx| {
                 cx.new(|_| carried.clone())
             })

@@ -37,7 +37,7 @@ pub(crate) fn init(cx: &mut App) {
         ]),
         Menu::new("File").items([
             MenuItem::action("Open Folder…", OpenFolder),
-            MenuItem::action("Perform Mix…", OpenMix),
+            MenuItem::action("Load Mix…", OpenMix),
             MenuItem::separator(),
             MenuItem::action("Close", Close),
         ]),

@@ -16,6 +16,7 @@ expect tracks == 2
 expect row.1 == "Night Bus"
 click tab.mixes
 double mix.0
+click play_all
 wait 1
 expect performing == true
 expect a.deck == "Glass Harbour"

@@ -9,7 +9,7 @@ BUNDLE := crates/app/assets/bundle
 .PHONY: help run release app check e2e bless mix screenshot fuzz bench
 
 help:
-	@echo "make run [MUSIC=folder] [MIX=file]  open the app, and perform a mix"
+	@echo "make run [MUSIC=folder] [MIX=file]  open the app, and load a mix"
 	@echo "make release [MUSIC=] [MIX=]  the same, fully optimised: slow to build, best for real use"
 	@echo "make app                  build Open DJ.app in target, to put in Applications"
 	@echo "make check                everything that must pass: format, lints, tests, e2e"

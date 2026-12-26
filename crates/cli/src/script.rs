@@ -192,7 +192,7 @@ shot NAME                       save a screenshot";
                 let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
                 self.session.resize(width.parse()?, height.parse()?, scale)
             }
-            ("perform", [_, ..]) => self.session.open_mix(&self.folder.join(rest)),
+            ("perform", [_, ..]) => self.session.play_mix(&self.folder.join(rest)),
             ("wait", [seconds]) => self.session.wait(seconds.parse()?),
             ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
             ("state", []) => {

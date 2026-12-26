@@ -139,9 +139,9 @@ impl Session {
     }
 
     /// Opens a mix and starts it.
-    pub fn open_mix(&mut self, path: &Path) -> anyhow::Result<()> {
+    pub fn play_mix(&mut self, path: &Path) -> anyhow::Result<()> {
         self.window.update(&mut self.cx, |view, _, cx| {
-            view.open_mix(path.to_owned(), cx);
+            view.play_mix(path.to_owned(), cx);
         })?;
         self.settle()
     }

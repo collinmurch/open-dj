@@ -49,11 +49,24 @@ click stop_mix
 expect tab == Music
 expect tab.performance == none
 
-# When a mix ends, its tab goes, and the one before is back.
+# Loaded, it is ready on the decks and waits to be played.
 click tab.mixes
 double mix.2
-wait 1
 expect tab == Performance
+wait 0.5
+expect a.deck == "Glass Harbour"
+wait 1
+expect main.peak == 0
+expect performing == true
+expect play_all == Play
+expect media.state == paused
+expect a.position == 0
+shot loaded
+
+# When a mix ends, its tab goes, and the one before is back.
+click play_all
+wait 1
+expect main.peak > 0.1
 wait 9
 expect performing == false
 expect tab == Mixes
@@ -68,6 +81,9 @@ shot over_board
 release
 wait 1
 expect performing == true
+expect a.play == false
+click play_all
+wait 1
 expect tab.performance == bass_swap
 expect title == bass_swap
 
@@ -100,6 +116,7 @@ shot from_finder
 release
 wait 0.5
 expect performing == true
+expect play_all == Play
 click stop_mix
 bring visitor:126 a.deck
 shot music_from_finder

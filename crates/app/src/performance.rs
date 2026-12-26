@@ -42,7 +42,7 @@ pub(crate) struct Performance {
     target: usize,
     /// Finds the way there.
     going: Option<Task<()>>,
-    /// It was paused on the way.
+    /// It is not to play once it is there: it was paused on the way, or only loaded.
     pauses_on_arrival: bool,
     /// What the mix has moved lately, and until when to say so.
     shown: Vec<(Control, Instant)>,
@@ -80,9 +80,9 @@ impl Performance {
         self.going.is_some()
     }
 
-    /// The way to the start is being found, and until then the engine is still where it was.
+    /// The way to the start is still to be found, and until then the engine is where it was.
     fn is_opening(&self) -> bool {
-        self.is_going() && self.sent == 0
+        self.page.is_some() && self.sent == 0 && (self.loads.is_none() || self.is_going())
     }
 
     /// Of the next line to be sent, unless one sent before it has yet to be put on its deck. One
@@ -96,8 +96,16 @@ impl Performance {
 }
 
 impl DjView {
-    /// Performs the mix in a file, once the library is known.
-    pub fn open_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// Gets the mix in a file ready on the decks, to be played from its start.
+    pub fn load_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_mix(path, true, cx);
+    }
+
+    pub fn play_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_mix(path, false, cx);
+    }
+
+    fn open_mix(&mut self, path: PathBuf, waits: bool, cx: &mut Context<Self>) {
         cx.add_recent_document(&path);
         let read = cx.background_spawn(async move {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -111,7 +119,7 @@ impl DjView {
             view.update(cx, |view, cx| match mix {
                 Ok((title, Mix { text, lines })) => {
                     let page = Page::new(title.into(), &text, &lines);
-                    view.start_performing(Some(page), lines, cx);
+                    view.start_performing(Some(page), lines, waits, cx);
                 }
                 Err(error) => view.report(error, cx),
             })
@@ -122,10 +130,17 @@ impl DjView {
 
     /// Performs lines without showing them, on the decks as they are.
     pub fn perform(&mut self, lines: Vec<Line>, cx: &mut Context<Self>) {
-        self.start_performing(None, lines, cx);
+        self.start_performing(None, lines, false, cx);
     }
 
-    fn start_performing(&mut self, page: Option<Page>, lines: Vec<Line>, cx: &mut Context<Self>) {
+    /// Begins once the library is known, or if it `waits`, is then only ready to.
+    fn start_performing(
+        &mut self,
+        page: Option<Page>,
+        lines: Vec<Line>,
+        waits: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.put_mix_away(cx);
         self.send(Command::DropScore, cx);
         self.status = None;
@@ -154,7 +169,7 @@ impl DjView {
             next: Next::Unread,
             target: 0,
             going: None,
-            pauses_on_arrival: false,
+            pauses_on_arrival: waits,
             shown: Vec::new(),
             seen: cx.background_executor().now(),
             _ticking: ticking,
@@ -340,6 +355,7 @@ impl DjView {
         };
         let mut lines = performance.lines.iter();
         if let Some(target) = lines.position(|line| line.row + 1 >= number) {
+            performance.pauses_on_arrival = false;
             self.go_to(&mut performance, target, cx);
         }
         self.performance = Some(performance);
@@ -378,7 +394,6 @@ impl DjView {
         });
         performance.target = target;
         performance.going = Some(going);
-        performance.pauses_on_arrival = false;
         cx.notify();
     }
 
@@ -403,7 +418,25 @@ impl DjView {
     /// The engine that the mix goes over to knows nothing of a pause while the way there is found.
     pub(crate) fn pause_on_arrival(&mut self, pauses: bool) {
         if let Some(performance) = &mut self.performance {
-            performance.pauses_on_arrival = pauses && performance.is_going();
+            let is_on_its_way = performance.is_going() || performance.is_opening();
+            performance.pauses_on_arrival = pauses && is_on_its_way;
+        }
+    }
+
+    pub(crate) fn is_opening_mix(&self) -> bool {
+        self.performance
+            .as_ref()
+            .is_some_and(Performance::is_opening)
+    }
+
+    /// Whether the mix is waiting to be played, or will be as soon as it is where it is going.
+    pub(crate) fn is_performance_paused(&self) -> bool {
+        let Some(performance) = &self.performance else {
+            return false;
+        };
+        match performance.is_going() || performance.is_opening() {
+            true => performance.pauses_on_arrival,
+            false => self.snapshot.paused,
         }
     }
 

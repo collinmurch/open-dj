@@ -1,0 +1,59 @@
+# Loading a mix gets it ready, and nothing more. What was playing makes way for it.
+library Low_Tide:120:60 Glass_Harbour:124:60 Night_Bus:128:60
+settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
+double row.1
+click a.play
+wait 1
+expect main.peak > 0.1
+drop mixes/bass_swap.dj a.deck
+wait 0.5
+wait 1
+expect main.peak == 0
+expect a.deck == "Glass Harbour"
+expect b.deck == "Night Bus"
+expect b.low == 0
+expect title == bass_swap
+expect play_all == Play
+expect redrawing == false
+
+# It plays from its start, as if it had been played at once.
+media play
+wait 4.5
+expect a.play == true
+expect b.play == true
+expect b.fader ~ 0.167 0.02
+click stop_mix
+
+# Any line can be gone to instead.
+drop mixes/bass_swap.dj a.deck
+wait 0.5
+expect a.play == false
+click line.11
+wait 0.5
+expect a.play == true
+expect play_all == Pause
+
+# Stopped before it was played, it leaves the decks ready.
+drop mixes/bass_swap.dj a.deck
+wait 0.5
+click stop_mix
+wait 0.5
+expect performing == false
+expect a.play == false
+click play_all
+wait 0.5
+expect a.play == true
+
+# One that cannot be loaded leaves the music alone.
+drop mixes/cuts.dj a.deck
+wait 0.5
+click stop_mix
+library Low_Tide:120:60
+double row.0
+click a.play
+drop mixes/bass_swap.dj a.deck
+wait 1
+expect message == "No track in the library is called Glass Harbour"
+expect performing == false
+expect a.play == true
+expect main.peak > 0.1

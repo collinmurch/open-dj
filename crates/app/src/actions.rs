@@ -17,7 +17,7 @@ actions!(
         Quit,
         /// Asks for a folder of music, and opens it.
         OpenFolder,
-        /// Asks for a mix, and performs it.
+        /// Asks for a mix, and loads it.
         OpenMix,
         /// Plays or pauses the mix being performed, or else the decks.
         PlayOrPause,
