@@ -26,7 +26,7 @@ key down
 press tab
 key q
 lift tab
-expect message == "2 tracks"
+expect tracks == 2
 expect a.deck == house
 key 2
 wait 9

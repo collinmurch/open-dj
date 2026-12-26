@@ -1,18 +1,12 @@
 use app::{Assets, DjView, Parts, SMALLEST_WINDOW, TRAFFIC_LIGHTS, USUAL_WINDOW};
+use desktop::Mac;
 use gpui::{
     App, AppContext as _, AsyncApp, Bounds, CursorHideMode, TitlebarOptions, WindowAppearance,
     WindowBounds, WindowHandle, WindowOptions,
 };
 use host::Speakers;
 use library::Library;
-use std::{
-    cell::RefCell,
-    env, fs,
-    path::{Path, PathBuf},
-    process::Command,
-    rc::Rc,
-    sync::Arc,
-};
+use std::{cell::RefCell, env, fs, path::PathBuf, process::Command, rc::Rc, sync::Arc};
 
 /// Until a device is opened, which then sets its own.
 const STARTING_SAMPLE_RATE: f64 = 48_000.0;
@@ -77,7 +71,7 @@ fn path_of(url: &str) -> Option<PathBuf> {
 fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
     let settings = home.join(".config/open-dj/settings.toml");
-    app::init(settings, Box::new(edit), cx)?;
+    app::init(settings.clone(), cx)?;
     // Keys are held while the trackpad moves, and hiding the pointer at each repeat makes it flicker.
     cx.set_cursor_hide_mode(CursorHideMode::Never);
     cx.set_window_appearance(Some(WindowAppearance::Dark));
@@ -91,13 +85,18 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     let parts = Parts {
         remote,
         audio: Arc::new(Speakers::new(renderer)),
+        desktop: Arc::new(Mac::new(settings)),
         library: Library::open(&support.join("library.db"))?,
+        home,
         state_path,
     };
 
-    let screen = cx.primary_display().map(|display| display.bounds().size);
-    let screen = screen.unwrap_or(USUAL_WINDOW);
-    let bounds = Bounds::centered(None, USUAL_WINDOW.min(&screen), cx);
+    // Between the menu bar and the Dock.
+    let room = cx.primary_display().map(|display| display.visible_bounds());
+    let bounds = room.map_or_else(
+        || Bounds::centered(None, USUAL_WINDOW, cx),
+        |room| Bounds::centered_at(room.center(), USUAL_WINDOW.min(&room.size)),
+    );
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(SMALLEST_WINDOW),
@@ -116,7 +115,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
             let mut view = DjView::new(parts, window, cx);
             for path in env::args_os().skip(1).map(PathBuf::from) {
                 match library::is_mix(&path) {
-                    true => view.open_mix(path, cx),
+                    true => view.load_mix(path, cx),
                     false => view.open_folder(path, cx),
                 }
             }
@@ -144,18 +143,6 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     .detach();
     cx.activate(true);
     Ok(())
-}
-
-/// In their text editor, as few apps claim such a file for their own.
-fn edit(file: &Path, cx: &App) {
-    let mut open = Command::new("/usr/bin/open");
-    open.arg("-t").arg(file);
-    cx.background_spawn(async move {
-        if !open.status().is_ok_and(|status| status.success()) {
-            eprintln!("open-dj could not open a text editor");
-        }
-    })
-    .detach();
 }
 
 /// Moves less if the user has asked the system for that. GPUI does not look.

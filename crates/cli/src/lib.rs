@@ -2,6 +2,7 @@
 
 mod bench;
 mod compare;
+mod desk;
 mod facts;
 mod fixture;
 mod fuzz;

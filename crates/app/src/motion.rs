@@ -181,6 +181,7 @@ impl Peak {
     pub fn hear(&mut self, level: f32, motion: &Motion) -> f32 {
         const STAYS: f32 = 0.8;
         const DROPS_IN_A_SECOND: f32 = 1.5;
+        const UNSEEN: f32 = 1e-3;
 
         let now = motion.clock.now();
         let since = now.saturating_duration_since(self.since);
@@ -189,7 +190,7 @@ impl Peak {
             (self.level, self.since) = (level, now);
         }
         let mark = left.max(level);
-        if mark > level {
+        if mark > level.max(UNSEEN) {
             motion.keep_moving();
         }
         mark

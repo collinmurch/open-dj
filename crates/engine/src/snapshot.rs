@@ -9,6 +9,8 @@ pub struct Snapshot {
     pub headphone_volume: f32,
     /// A control is still on its way to where it was eased.
     pub easing: bool,
+    /// The score waits for `Resume`.
+    pub paused: bool,
     /// How long a beat lasts, on the deck that sets the tempo.
     pub beat: f64,
     /// Output frames rendered since the engine started.
@@ -27,6 +29,8 @@ pub struct Snapshot {
 pub struct DeckSnapshot {
     pub track: Option<TrackId>,
     pub playing: bool,
+    /// Stopped by `Pause`, and to play again on `Resume`.
+    pub resumes: bool,
     pub synced: bool,
     /// In the user's hand, so moving only as they move it.
     pub held: bool,

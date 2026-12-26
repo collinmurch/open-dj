@@ -14,8 +14,8 @@ use std::{
     sync::Arc,
 };
 
-/// How long before a line to go on from, so that it can be seen to happen.
-const LEAD_SECONDS: f64 = 5.0;
+/// The least to stop before a line, so that it is still to happen. It is too little to notice.
+const JUST_BEFORE_SECONDS: f64 = 0.01;
 
 /// A line of a mix that loads a track.
 #[derive(Clone, Debug)]
@@ -60,24 +60,27 @@ impl Rehearsal {
         }
     }
 
-    /// An engine that is about to perform the line at `target`.
+    /// An engine that is about `lead` seconds from performing the line at `target`.
     pub(crate) async fn go_to(
         &mut self,
         target: usize,
+        lead: f64,
         view: &WeakEntity<DjView>,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Engine> {
         // A moment has come once the wait for it is over.
         let waits = self.lines.get(target).is_some_and(Line::waits);
         let count = target + usize::from(waits);
+        let lead = lead.max(JUST_BEFORE_SECONDS);
         let mut performed = target;
         loop {
             self.read(&self.heard_after(performed), view, cx).await?;
             let steps = self.steps()?;
             let sample_rate = view.update(cx, |view, _| view.remote.sample_rate())?;
-            let engine = cx.background_spawn(async move {
-                Engine::rehearse(sample_rate, &steps, count, LEAD_SECONDS)
-            });
+            let engine =
+                cx.background_spawn(
+                    async move { Engine::rehearse(sample_rate, &steps, count, lead) },
+                );
             let engine = engine.await.context("The mix never gets to that line")?;
             // That little before, another track may still have been on a deck.
             performed = engine.snapshot().performed as usize;

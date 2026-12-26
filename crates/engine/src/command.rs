@@ -48,14 +48,20 @@ pub enum Command {
     /// 0 is only the monitored decks, 1 is only what the room hears. No score can ask for this.
     HeadphoneMix(f32, Pace),
     HeadphoneVolume(f32, Pace),
-    /// Adds to the end of the score, which the engine performs by itself, in time with the music.
+    /// Adds to the end of the score, which the engine performs by itself, in time with the music. From
+    /// then until `DropScore`, stopping a deck that plays is a `Pause`, and playing one a `Resume`.
     Later(Step),
     /// Forgets the rest of the score. What it was moving goes on to where it was going.
     DropScore,
     /// Stops every control that is on its way somewhere, where it has got to.
     Settle,
+    /// Stops every deck that is playing, and the score with whatever it is moving. All is silent, even
+    /// an echo.
+    Pause,
+    /// Goes on from there, with the decks that `Pause` stopped, unless they have been used since.
+    Resume,
     /// Goes over to an engine that has been somewhere else, such as one that has rehearsed. The
-    /// headphones stay as they are.
+    /// headphones stay as they are, and if the score is paused, so is the other.
     Become(Box<Engine>),
 }
 

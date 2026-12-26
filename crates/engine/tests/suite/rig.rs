@@ -1,4 +1,6 @@
-use engine::{BeatGrid, Command, DeckCommand, DeckId, Engine, Frame, Output, Track, TrackId};
+use engine::{
+    BeatGrid, Command, DeckCommand, DeckId, Engine, Frame, Output, Snapshot, Track, TrackId,
+};
 use std::sync::Arc;
 
 pub fn track(rate: f64, seconds: f64, beats: Vec<f64>, wave: impl Fn(f64) -> Frame) -> Arc<Track> {
@@ -66,4 +68,14 @@ pub fn peak(frames: &[Frame]) -> f32 {
         .iter()
         .flatten()
         .fold(0.0, |peak, sample| peak.max(sample.abs()))
+}
+
+/// What does not depend on how long an engine has been going.
+pub fn place(rig: &Rig) -> Snapshot {
+    let mut snapshot = rig.engine.snapshot();
+    (snapshot.frames, snapshot.commands) = (0, 0);
+    for deck in &mut snapshot.decks {
+        deck.peak = 0.0;
+    }
+    snapshot
 }

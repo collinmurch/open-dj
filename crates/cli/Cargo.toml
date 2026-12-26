@@ -16,6 +16,7 @@ path = "src/main.rs"
 analysis.workspace = true
 anyhow.workspace = true
 app.workspace = true
+desktop.workspace = true
 engine.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }

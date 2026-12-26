@@ -1,0 +1,42 @@
+# How long before a line of a mix a click on it leads is a setting. Without it, that is five seconds.
+library Glass_Harbour:124:60 Night_Bus:128:60
+perform mixes/bass_swap.dj
+wait 0.5
+click play_all
+click line.16
+wait 0.2
+expect line.17 == "-0:05"
+expect a.position ~ 4.9 0.1
+
+# It counts from the next click on.
+settings library.folder = '{output}/music'; mixes.lead_time = 2
+expect message == ""
+expect a.position ~ 4.9 0.1
+click line.17
+wait 0.2
+expect line.17 == "-0:01"
+expect a.position ~ 7.9 0.1
+
+# Without any, a click leads to the line itself, just before it happens.
+settings library.folder = '{output}/music'; mixes.lead_time = 0
+click line.17
+wait 0.2
+expect line == 17
+expect line.17 == "-0:00"
+expect a.position ~ 9.9 0.1
+expect a.low > 0.8
+click play_all
+wait 0.2
+expect line == 21
+expect a.low < 0.8
+click play_all
+
+# More than there is before it leads to the start.
+settings library.folder = '{output}/music'; mixes.lead_time = 600
+click line.17
+wait 0.2
+expect a.position ~ 2.2 0.1
+
+# With a mistake in it, it stays as it was.
+settings mixes.lead_time = 2.5
+expect message == "settings.toml: line 1: invalid type: floating point `2.5`, expected u32"

@@ -63,7 +63,12 @@ impl Engine {
     pub fn render(&mut self, commands: impl IntoIterator<Item = Command>, output: Output<'_>) {
         assert_eq!(output.main.len(), output.cue.len());
         for command in commands {
-            self.apply(command);
+            match command {
+                Command::Deck(id, command) if self.score.is_under_way() => {
+                    self.apply_by_hand(id, command);
+                }
+                command => self.apply(command),
+            }
             self.commands += 1;
         }
         for (main, cue) in output.main.iter_mut().zip(output.cue) {
@@ -116,7 +121,12 @@ impl Engine {
         }
         self.headphones = other.headphones.clone();
         // One that was still fading out goes with the one it made way for.
+        let is_held = other.score.is_held;
         self.leaving = Some((other, 1.0));
+        if is_held {
+            self.apply(Command::Pause);
+            self.decks.iter_mut().for_each(Deck::silence);
+        }
     }
 
     /// In frames per second.
@@ -134,12 +144,38 @@ impl Engine {
             easing: self.crossfader.is_easing()
                 || self.headphones.is_easing()
                 || self.decks.iter().any(Deck::is_easing),
+            paused: self.score.is_held,
             beat: self.beat(),
             frames: self.frames,
             commands: self.commands,
             performed: self.score.performed,
             waited: self.score.seconds,
             to_perform: self.score.len(),
+        }
+    }
+
+    /// What a hand does to a deck while a score is under way. The two stop and go as one, or the score
+    /// would go on without its music, or the music without its score.
+    fn apply_by_hand(&mut self, id: DeckId, command: DeckCommand) {
+        let deck = &self.decks[id as usize];
+        let (is_playing, resumes) = (deck.is_playing(), deck.resumes);
+        let plays = match command {
+            DeckCommand::TogglePlay => Some(!is_playing),
+            DeckCommand::Play(plays) => Some(plays),
+            _ => None,
+        };
+        match plays {
+            Some(true) if self.score.is_held => return self.apply(Command::Resume),
+            Some(false) if is_playing => return self.apply(Command::Pause),
+            _ => {}
+        }
+        self.apply(Command::Deck(id, command));
+        // Such as by going back to its cue, or loading another track. That is what goes on, then.
+        if (is_playing || resumes) && !self.decks[id as usize].playing {
+            if !self.score.is_held {
+                self.apply(Command::Pause);
+            }
+            self.decks[id as usize].resumes = true;
         }
     }
 
@@ -159,7 +195,26 @@ impl Engine {
             }
             Command::Later(step) => self.score.add(step),
             Command::Become(other) => self.become_other(other),
-            Command::DropScore => self.score.clear(),
+            Command::DropScore => {
+                self.score.clear();
+                self.hold(false);
+            }
+            // Again, it must not forget what it stopped.
+            Command::Pause if self.score.is_held && self.decks.iter().all(|deck| !deck.playing) => {
+            }
+            Command::Pause => {
+                for id in DeckId::ALL {
+                    self.apply(Command::Deck(id, DeckCommand::ReleaseCue));
+                }
+                self.score.is_held = true;
+                self.hold(true);
+                self.decks.iter_mut().for_each(Deck::pause);
+            }
+            Command::Resume => {
+                self.score.is_held = false;
+                self.hold(false);
+                self.decks.iter_mut().for_each(Deck::resume);
+            }
             Command::Settle => {
                 self.crossfader.settle();
                 for deck in &mut self.decks {
@@ -218,6 +273,14 @@ impl Engine {
         }
     }
 
+    /// Whether what a score is moving waits, or goes on.
+    fn hold(&mut self, is_held: bool) {
+        self.crossfader.hold(is_held);
+        for deck in &mut self.decks {
+            deck.hold(is_held);
+        }
+    }
+
     fn go_round(&mut self, id: DeckId, early: f64) {
         let beats = self.decks[id as usize].go_round(early);
         if let Some(sync) = self.sync.as_mut().filter(|_| beats > 0.0) {
@@ -241,6 +304,9 @@ impl Engine {
 
     /// Does whatever in the score is due.
     pub(crate) fn perform(&mut self) {
+        if self.score.is_held {
+            return;
+        }
         while let Some(step) = self.score.next() {
             if let Step::Wait(moment) = *step {
                 let late = self.late_for(moment);

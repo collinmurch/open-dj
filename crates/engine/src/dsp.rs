@@ -59,6 +59,8 @@ pub struct Dial {
     goal: f32,
     /// How far it moves in a second, if that is not left to `EASE_SECONDS`.
     speed: Option<f32>,
+    /// Paused on its way.
+    is_held: bool,
 }
 
 impl Dial {
@@ -68,6 +70,7 @@ impl Dial {
             value,
             goal: value,
             speed: None,
+            is_held: false,
         }
     }
 
@@ -77,6 +80,7 @@ impl Dial {
         if seconds == Some(0.0) {
             self.value = goal;
         }
+        self.is_held = false;
         self.goal = goal;
         self.speed = seconds.map(|seconds| (goal - self.value).abs() / seconds.max(1e-3) as f32);
     }
@@ -86,11 +90,20 @@ impl Dial {
         self.goal = self.value;
     }
 
+    /// Waits where it has got to, or goes on from there. Only a score has moves that are long enough to
+    /// wait: one left to `EASE_SECONDS` is a hand's, and soon over.
+    pub fn hold(&mut self, is_held: bool) {
+        self.is_held = is_held && self.speed.is_some();
+    }
+
     pub fn is_easing(&self) -> bool {
-        self.value != self.goal
+        self.value != self.goal && !self.is_held
     }
 
     pub fn advance(&mut self, seconds: f64) {
+        if self.is_held {
+            return;
+        }
         let left = self.goal - self.value;
         // Left to itself it sets off at once and arrives gently, in less than that from any distance.
         let speed = self.speed.unwrap_or_else(|| {
@@ -213,6 +226,10 @@ impl Eq {
     /// Leaves every band where it has got to.
     pub fn settle(&mut self) {
         self.dials.iter_mut().for_each(Dial::settle);
+    }
+
+    pub fn hold(&mut self, is_held: bool) {
+        self.dials.iter_mut().for_each(|dial| dial.hold(is_held));
     }
 
     pub fn is_easing(&self) -> bool {

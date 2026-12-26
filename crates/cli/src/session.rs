@@ -1,4 +1,5 @@
 use crate::{
+    desk::Desk,
     facts::{self, Facts, Heard},
     fixture::Fixture,
     raster::SoftwareRenderer,
@@ -6,6 +7,7 @@ use crate::{
 };
 use anyhow::{Context as _, bail, ensure};
 use app::{Assets, Control, DjView, KEYMAP, Line, Parts};
+use desktop::MediaKey;
 use engine::{Frame, Output};
 use gpui::{
     App, AppContext as _, Bounds, Empty, ExternalPaths, FileDropEvent, HeadlessAppContext,
@@ -17,10 +19,8 @@ use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
 use library::Library;
 use std::{
-    cell::RefCell,
-    fs,
+    fs, mem,
     path::{self, Path, PathBuf},
-    rc::Rc,
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -39,8 +39,7 @@ pub struct Session {
     cx: HeadlessAppContext,
     renderer: Renderer,
     stage: Arc<Stage>,
-    /// The file last opened in a text editor.
-    edited: Edited,
+    desk: Arc<Desk>,
     /// What reached each output since the session began.
     main: Vec<Frame>,
     headphones: Vec<Frame>,
@@ -49,11 +48,11 @@ pub struct Session {
     size: Size<Pixels>,
     pointer: Point<Pixels>,
     pressed: bool,
+    /// A file from another app is in hand.
+    is_bringing: bool,
     is_redrawing: bool,
     output: PathBuf,
 }
-
-type Edited = Rc<RefCell<Option<PathBuf>>>;
 
 impl Session {
     /// Starts as if on a new machine, but for music of its own. Recordings, screenshots and files go
@@ -70,20 +69,21 @@ impl Session {
         let stage = Arc::new(Stage::default());
         stage.plug("Speakers", 2);
         stage.plug("Headset", 2);
-        let edited = Edited::default();
-        let (cx, window, renderer) = start(&output, stage.clone(), edited.clone())?;
+        let desk = Arc::new(Desk::default());
+        let (cx, window, renderer) = start(&output, stage.clone(), desk.clone())?;
         let mut session = Self {
             window,
             cx,
             renderer,
             stage,
-            edited,
+            desk,
             main: Vec::new(),
             headphones: Vec::new(),
             recent: 0,
             size: WINDOW,
             pointer: Point::default(),
             pressed: false,
+            is_bringing: false,
             is_redrawing: false,
             output,
         };
@@ -93,12 +93,13 @@ impl Session {
 
     /// Quits and opens again, with the same files and devices.
     pub fn restart(&mut self) -> anyhow::Result<()> {
-        let (cx, window, renderer) = start(&self.output, self.stage.clone(), self.edited.clone())?;
+        let (cx, window, renderer) = start(&self.output, self.stage.clone(), self.desk.clone())?;
         self.window = window;
         self.cx = cx;
         self.renderer = renderer;
         self.size = WINDOW;
         self.pressed = false;
+        self.is_bringing = false;
         self.settle()
     }
 
@@ -138,9 +139,9 @@ impl Session {
     }
 
     /// Opens a mix and starts it.
-    pub fn open_mix(&mut self, path: &Path) -> anyhow::Result<()> {
+    pub fn play_mix(&mut self, path: &Path) -> anyhow::Result<()> {
         self.window.update(&mut self.cx, |view, _, cx| {
-            view.open_mix(path.to_owned(), cx);
+            view.play_mix(path.to_owned(), cx);
         })?;
         self.settle()
     }
@@ -271,23 +272,32 @@ impl Session {
     }
 
     pub fn release(&mut self) -> anyhow::Result<()> {
+        if mem::take(&mut self.is_bringing) {
+            let position = self.pointer;
+            return self.input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
+        }
         ensure!(self.pressed, "nothing is held");
         self.lift(1)
     }
 
-    /// Drags a file in from another app, and lets go of it over a control.
-    pub fn drop_file(&mut self, path: PathBuf, control: Control) -> anyhow::Result<()> {
+    /// Drags a file in from another app, as far as a control, and keeps hold of it.
+    pub fn bring_file(&mut self, path: PathBuf, control: Control) -> anyhow::Result<()> {
         let position = self.bounds(control)?.center();
         self.pointer = position;
         let paths = ExternalPaths([path].into_iter().collect());
         for event in [
             FileDropEvent::Entered { position, paths },
             FileDropEvent::Pending { position },
-            FileDropEvent::Submit { position },
         ] {
             self.input(PlatformInput::FileDrop(event))?;
         }
+        self.is_bringing = true;
         Ok(())
+    }
+
+    pub fn press_media_key(&mut self, key: MediaKey) -> anyhow::Result<()> {
+        self.desk.press(key);
+        self.settle()
     }
 
     /// Moves the pointer, steadily, while time passes.
@@ -367,18 +377,17 @@ impl Session {
     pub fn facts(&self) -> anyhow::Result<Facts> {
         let heard = self.heard();
         let mut facts = self.read(|view| facts::gather(view, &heard, self.is_redrawing))?;
-        let mixes = self
-            .cx
-            .read_window(&self.window, |_, cx| menu_items(cx, &["File", "Mixes"]))??;
-        let names = mixes.iter().filter_map(|item| match item {
-            OwnedMenuItem::Action { name, .. } => Some(name.as_str()),
-            _ => None,
-        });
-        let names = names.collect::<Vec<_>>().join(", ");
-        facts.insert("mixes".into(), names.as_str().into());
-        let edited = self.edited.borrow();
+        let edited = self.desk.edited();
         let edited = edited.as_ref().and_then(|path| path.file_name()?.to_str());
         facts.insert("edited".into(), edited.into());
+        let playing = self.desk.playing();
+        let state = playing.as_ref().map(|playing| match playing.is_paused {
+            true => "paused",
+            false => "playing",
+        });
+        facts.insert("media.state".into(), state.into());
+        let title = playing.as_ref().map(|playing| playing.title.as_str());
+        facts.insert("media.title".into(), title.into());
         Ok(facts)
     }
 
@@ -522,21 +531,20 @@ impl Session {
 fn start(
     output: &Path,
     stage: Arc<Stage>,
-    edited: Edited,
+    desk: Arc<Desk>,
 ) -> anyhow::Result<(HeadlessAppContext, WindowHandle<DjView>, Renderer)> {
     let text = Arc::new(AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(Assets), || {
         Ok(Some(Box::new(SoftwareRenderer::default())))
     });
-    let edit = move |path: &Path, _: &App| {
-        edited.replace(Some(path.to_owned()));
-    };
-    cx.update(|cx| app::init(output.join(SETTINGS), Box::new(edit), cx))?;
+    cx.update(|cx| app::init(output.join(SETTINGS), cx))?;
     let (remote, renderer) = link(f64::from(SAMPLE_RATE));
     let parts = Parts {
         remote,
         audio: stage,
+        desktop: desk,
         library: Library::open(&output.join("library.db"))?,
+        home: output.to_owned(),
         state_path: output.join("state.json"),
     };
     let window = cx.open_window(WINDOW, |window, cx| {

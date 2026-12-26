@@ -183,7 +183,9 @@ version = "0.1.0"
 dependencies = [
  "analysis",
  "anyhow",
+ "desktop",
  "engine",
+ "futures-channel",
  "gpui",
  "gpui_platform",
  "host",
@@ -786,6 +788,7 @@ dependencies = [
  "analysis",
  "anyhow",
  "app",
+ "desktop",
  "engine",
  "gpui",
  "gpui_platform",
@@ -1162,6 +1165,13 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "desktop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
 ]
 
 [[package]]

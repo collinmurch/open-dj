@@ -83,6 +83,51 @@ expect edge.mixer_left == 536
 expect crossfader ~ 0.75 0.001
 double crossfader
 
+# The tabs beside the list are a pane like any other: wider, back to exactly where they were, then
+# closed, when the list has all the room.
+expect edge.sidebar == 168
+grab edge.sidebar
+move 80 0 0.2
+expect edge.sidebar == 248
+shot sidebar_wide
+move -74 0 0.2
+expect edge.sidebar == 168
+move -40 0 0.2
+expect edge.sidebar == 134
+release
+grab edge.sidebar
+move -120 0 0.2
+release
+wait 0.2
+expect edge.sidebar == 0
+expect tab.mixes == none
+shot sidebar_closed
+
+# They can be done without, and are there again after a double click.
+choose View > Mixes
+expect tab == Mixes
+choose View > Music
+expect row.0 == house
+restart
+wait 0.2
+expect edge.sidebar == 0
+double edge.sidebar
+wait 0.2
+expect edge.sidebar == 168
+expect tab.mixes == Mixes
+double row.0
+double row.1
+
+# They leave with the library, and so does the edge that resizes them.
+grab edge.decks
+move 0 -400 0.3
+release
+wait 0.2
+expect edge.sidebar == none
+double edge.decks
+wait 0.2
+expect edge.sidebar == 168
+
 # A closed waveform can still be pulled, as far as an open one would be.
 click a.cue
 grab edge.waveforms

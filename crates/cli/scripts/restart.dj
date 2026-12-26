@@ -5,7 +5,7 @@ click choice.2
 wait 0.2
 restart
 wait 0.2
-expect message == "2 tracks"
+expect tracks == 2
 expect output.headphones == Headset
 expect a.deck == "Drag a track here"
 double row.1

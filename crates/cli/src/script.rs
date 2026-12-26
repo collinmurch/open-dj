@@ -1,6 +1,7 @@
 use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
 use app::{Parser, without_comment};
+use desktop::MediaKey;
 use image::RgbaImage;
 use std::{
     env, fs,
@@ -42,6 +43,8 @@ move RIGHT UP SECONDS           move the pointer by so many pixels, taking that 
 release                         let the mouse button up
 drop FILE CONTROL               drop a file or a folder from the Finder on a control; FILE is from where
                                 the script is, or a synthetic track as for `library`, with its BPM
+bring FILE CONTROL              the same, but keep hold of it over the control, until `release`
+media KEY                       press a media key: play, pause or play_pause
 choose MENU > ITEM              choose from the menu bar, through any menus between
 settings LINE[; LINE]...        save the settings as these lines, in another app, and come back; {here}
                                 is where the script is, and {output} what is made as it runs
@@ -146,14 +149,23 @@ shot NAME                       save a screenshot";
                 self.session.move_by(distance, seconds.parse()?)
             }
             ("release", []) => self.session.release(),
-            ("drop", [track, control]) if track.contains(':') => {
-                let path = self.session.make_track(&Fixture::parse(track)?)?;
-                self.session.drop_file(path, control.parse()?)
+            ("bring" | "drop", [file, control]) => {
+                let path = match file.contains(':') {
+                    true => self.session.make_track(&Fixture::parse(file)?)?,
+                    false => self.folder.join(file),
+                };
+                self.session.bring_file(path, control.parse()?)?;
+                match verb {
+                    "drop" => self.session.release(),
+                    _ => Ok(()),
+                }
             }
-            ("drop", [file, control]) => {
-                let path = self.folder.join(file);
-                self.session.drop_file(path, control.parse()?)
-            }
+            ("media", [key]) => self.session.press_media_key(match *key {
+                "play" => MediaKey::Play,
+                "pause" => MediaKey::Pause,
+                "play_pause" => MediaKey::PlayPause,
+                _ => bail!("no media key {key}"),
+            }),
             ("choose", [_, ..]) => {
                 let names = rest.split('>').map(str::trim).collect::<Vec<_>>();
                 self.session.choose(&names)
@@ -180,7 +192,7 @@ shot NAME                       save a screenshot";
                 let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
                 self.session.resize(width.parse()?, height.parse()?, scale)
             }
-            ("perform", [_, ..]) => self.session.open_mix(&self.folder.join(rest)),
+            ("perform", [_, ..]) => self.session.play_mix(&self.folder.join(rest)),
             ("wait", [seconds]) => self.session.wait(seconds.parse()?),
             ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
             ("state", []) => {

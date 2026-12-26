@@ -1,7 +1,6 @@
-use crate::rig::{Rig, peak, steady, tone, track};
+use crate::rig::{Rig, peak, place, steady, tone, track};
 use engine::{
-    Band, Command, DeckCommand::*, DeckId::*, Engine, Moment::*, Output, Pace, Snapshot, Step,
-    Track,
+    Band, Command, DeckCommand::*, DeckId::*, Engine, Moment::*, Output, Pace, Step, Track,
 };
 use std::sync::Arc;
 
@@ -54,16 +53,6 @@ fn played(steps: &[Step], count: usize) -> Rig {
 fn rehearsed(steps: &[Step], count: usize) -> Rig {
     let engine = Engine::rehearse(RATE, steps, count, 0.0).expect("it gets there");
     Rig { engine, rate: RATE }
-}
-
-/// What does not depend on how long an engine has been going.
-fn place(rig: &Rig) -> Snapshot {
-    let mut snapshot = rig.engine.snapshot();
-    (snapshot.frames, snapshot.commands) = (0, 0);
-    for deck in &mut snapshot.decks {
-        deck.peak = 0.0;
-    }
-    snapshot
 }
 
 #[test]
@@ -167,6 +156,25 @@ fn going_elsewhere_in_a_mix_leaves_the_headphones_alone() {
     assert_eq!(now.decks.map(|deck| deck.monitor), [true, false]);
     assert_eq!((now.headphone_mix, now.headphone_volume), (0.25, 0.5));
     assert!(peak(&rig.run(0.5).1) > 0.1);
+}
+
+#[test]
+fn going_elsewhere_while_paused_waits_there_in_silence() {
+    let steps = mix();
+    for count in 5..steps.len() {
+        let (mut rig, mut there) = (played(&steps, 7), rehearsed(&steps, count));
+        let next = rehearsed(&steps, count);
+        rig.set([Command::Pause]);
+        rig.run(0.5);
+        rig.set([Command::Become(Box::new(next.engine))]);
+        let held = rig.engine.snapshot();
+        assert!(held.paused, "{count}");
+        assert_eq!(peak(&rig.run(1.0).0), 0.0, "{count}");
+        rig.set([Command::Resume]);
+        rig.run(2.0);
+        there.run(2.0);
+        assert_eq!(place(&rig), place(&there), "{count}");
+    }
 }
 
 #[test]

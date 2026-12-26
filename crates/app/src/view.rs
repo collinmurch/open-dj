@@ -1,29 +1,31 @@
 use crate::{
     Bus, Control, DeckControl,
-    actions::{OpenFolder, OpenMix, PerformMix},
-    browser::ROW,
+    actions::{OpenFolder, OpenMix, OpenSettings, PlayOrPause, ShowMixes, ShowMusic},
     deck::cue_label,
+    dragging::Cargo,
     keys::{self, KeyAction},
-    layout::{Edge, Layout, Panels, Settling},
+    layout::{Edge, Layout, Pane, Panes},
+    list::List,
     motion::{Glide, Glow, Motion, Peak},
     outputs::Outputs,
+    panes::Settling,
     performance::Performance,
-    scroll::Scroll,
     settings_store::SettingsStore,
     state::State,
-    theme::{self, HAIRLINE},
-    waveform,
+    tabs::{Tab, Tabs},
+    theme, waveform,
     widgets::HANDLE,
 };
 use analysis::Analyzed;
+use desktop::{Desktop, NowPlaying};
 use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, TrackId, range};
 use gpui::{
-    Bounds, Context, ExternalPaths, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
+    Action, App, Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString, Size,
     Subscription, Task, TouchPhase, Window, canvas, div, point, prelude::*, px,
 };
 use host::{Audio, Remote};
-use library::{Entry, Library};
+use library::{Entry, Library, MixFile};
 use settings::Settings;
 use std::{
     cell::RefCell,
@@ -44,7 +46,10 @@ const STATUS_SECONDS: u64 = 8;
 pub struct Parts {
     pub remote: Remote,
     pub audio: Arc<dyn Audio>,
+    pub desktop: Arc<dyn Desktop>,
     pub library: Library,
+    /// Where `~` is.
+    pub home: PathBuf,
     pub state_path: PathBuf,
 }
 
@@ -65,8 +70,9 @@ pub(crate) enum Grip {
     },
     Edge {
         edge: Edge,
-        /// From the pointer to the middle of the edge.
-        offset: f32,
+        /// How big what it resizes was, and where the pointer was.
+        from: f32,
+        at: Point<Pixels>,
     },
     Scrollbar {
         /// From the start of its thumb to the pointer.
@@ -125,8 +131,10 @@ pub struct DjView {
     pub(crate) snapshot: Snapshot,
     /// Used only on background threads.
     pub(crate) library: Arc<Mutex<Library>>,
-    pub(crate) entries: Vec<Entry>,
-    pub(crate) selected: usize,
+    /// The folder that `music` is from, but for what was added to it.
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) home: PathBuf,
+    pub(crate) music: List<Entry>,
     /// How many tracks are still to be read.
     pub(crate) unread: usize,
     /// How to draw every track read for a deck so far, without its sound, which is nearly all of its
@@ -137,23 +145,29 @@ pub struct DjView {
     pub(crate) library_jobs: Vec<Task<()>>,
     /// Adding files from outside to it.
     pub(crate) adding: Task<()>,
-    /// Looking for what is in a folder, so `entries` are out of date.
+    /// Looking for what is in a folder, so `music` is out of date.
     pub(crate) is_scanning: bool,
     /// The settings last followed. `None` until there are some that can be read.
     pub(crate) settings: Option<Settings>,
-    /// Looking for the mixes to choose from.
+    pub(crate) mixes: List<MixFile>,
     pub(crate) finding_mixes: Task<()>,
+    pub(crate) tabs: Tabs,
     /// The mix being performed.
     pub(crate) performance: Option<Performance>,
     pub(crate) outputs: Outputs,
+    pub(crate) desktop: Arc<dyn Desktop>,
+    /// What it was last told is playing.
+    pub(crate) told: Option<NowPlaying>,
+    pub(crate) telling: Task<()>,
+    media_keys: Task<()>,
     state_path: PathBuf,
     saving: Task<()>,
     pub(crate) layout: Layout,
     /// Where it was last put, to be there next time.
     headphone_volume: f32,
     pub(crate) settling: Option<Settling>,
-    /// The panels as last drawn.
-    pub(crate) shown: Panels,
+    /// The panes as last drawn.
+    pub(crate) shown: Panes,
     pub(crate) motion: Motion,
     /// The track last drawn on each deck, and how far its waveform has come into sight.
     pub(crate) arrivals: [(Option<TrackId>, Glide); 2],
@@ -170,8 +184,10 @@ pub struct DjView {
     pub(crate) window_size: Size<Pixels>,
     pub(crate) menu: Option<Bus>,
     pub(crate) hovered: Option<Control>,
-    /// The library row under the pointer.
-    pub(crate) pointed_row: Option<usize>,
+    /// The row or tab under the pointer, which it still is over a button on it.
+    pub(crate) pointed_row: Option<Control>,
+    /// What is being dragged over the window.
+    pub(crate) cargo: Option<Cargo>,
     pub(crate) grip: Option<Grip>,
     pub(crate) rides: Vec<Ride>,
     /// The key being held that changes what others do.
@@ -187,7 +203,6 @@ pub struct DjView {
     pub(crate) bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
     pub(crate) status: Option<SharedString>,
     status_timer: Task<()>,
-    pub(crate) scroll: Scroll,
     focus: FocusHandle,
     _subscriptions: [Subscription; 2],
 }
@@ -222,28 +237,41 @@ impl DjView {
                 choice.map(|choice| choice.label)
             }
             Control::Follow => Some("Back to Now".into()),
+            Control::PlayAll => Some(self.play_or_pause_label()),
+            Control::Tab(tab) => Some(self.tab_label(tab)),
+            Control::Mix(index) => self.mixes.name(index),
             Control::Line(number) => self.time_beside(number.checked_sub(1)?),
-            Control::Row(index) => {
-                let entry = self.entries.get(index);
-                entry.map(|entry| entry.title.clone().into())
-            }
+            Control::Row(index) => self.music.name(index),
             _ => None,
         }
     }
 
     pub fn selected(&self) -> Option<&Entry> {
-        self.entries.get(self.selected)
+        self.music.selected()
     }
 
-    /// The line above the library: a problem, or else how many tracks there are.
-    pub fn message(&self) -> SharedString {
-        match (&self.status, self.unread, self.entries.len()) {
-            (Some(status), _, _) => status.clone(),
-            (None, 0, 0) => "".into(),
-            (None, 0, 1) => "1 track".into(),
-            (None, 0, count) => format!("{count} tracks").into(),
-            (None, unread, _) => format!("Reading {unread} more…").into(),
+    /// Of the row that is selected in the list that keys act on.
+    pub(crate) fn selected_name(&self) -> Option<SharedString> {
+        match self.tab() {
+            Tab::Mixes => self.mixes.selected_name(),
+            Tab::Music | Tab::Performance => self.music.selected_name(),
         }
+    }
+
+    /// The line at the top: a problem, or else what is still to be done.
+    pub fn message(&self) -> SharedString {
+        if let Some(status) = &self.status {
+            return status.clone();
+        }
+        match self.unread {
+            0 => "".into(),
+            unread => format!("Reading {unread} more…").into(),
+        }
+    }
+
+    /// How many are in the list.
+    pub fn tracks(&self) -> usize {
+        self.music.items.len()
     }
 
     /// What went wrong lately.
@@ -258,21 +286,31 @@ impl DjView {
             .all(|id| self.snapshot.deck(id).track.is_none() || self.drawn(id).is_some())
     }
 
-    /// Whether a control is out of sight because its panel is closed.
+    /// Whether a control is out of sight because its pane is closed.
     pub fn is_closed(&self, control: Control) -> bool {
-        let panels = self.panels();
-        let is_list_closed = panels.library == 0.0;
+        let is_closed = |pane| !self.layout.is_open(pane);
+        let is_list_closed = is_closed(Pane::Library);
         match control {
             // What is opening is not there to be used yet.
             _ if self.is_settling() => true,
-            Control::StopMix => !self.is_showing_mix(),
+            Control::StopMix => self.page().is_none(),
+            Control::StopTab => {
+                let tab = Control::Tab(Tab::Performance);
+                self.pointed_row != Some(tab) || self.is_closed(tab)
+            }
+            Control::Tab(tab) => is_list_closed || is_closed(Pane::Sidebar) || !self.has_tab(tab),
+            // It is at the side of the list.
+            Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),
             Control::Scrollbar => !self.has_scrollbar(),
-            Control::Line(_) => is_list_closed || !self.is_showing_mix(),
-            Control::Row(_) | Control::Deck(_, DeckControl::Load) => {
-                is_list_closed || self.is_showing_mix()
+            Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
+            Control::Mix(_) | Control::PlayMix | Control::EditMix => {
+                is_list_closed || self.tab() != Tab::Mixes || self.mixes.items.is_empty()
             }
-            Control::Deck(_, DeckControl::Waveform) => panels.strip == 0.0,
+            Control::Row(_) | Control::Deck(_, DeckControl::Load) => {
+                is_list_closed || self.tab() != Tab::Music
+            }
+            Control::Deck(_, DeckControl::Waveform) => is_closed(Pane::Waveforms),
             Control::HeadphoneVolume => {
                 self.menu != Some(Bus::Headphones) || !self.outputs.has_headphones()
             }
@@ -286,7 +324,7 @@ impl DjView {
                 | DeckControl::Filter
                 | DeckControl::Echo
                 | DeckControl::Fader,
-            ) => panels.mixer == 0.0,
+            ) => is_closed(Pane::Mixer),
             _ => false,
         }
     }
@@ -308,7 +346,9 @@ impl DjView {
         let Parts {
             mut remote,
             audio,
+            desktop,
             library,
+            home,
             state_path,
         } = parts;
         let focus = cx.focus_handle();
@@ -321,8 +361,9 @@ impl DjView {
             snapshot: remote.snapshot(),
             remote,
             library: Arc::new(Mutex::new(library)),
-            entries: Vec::new(),
-            selected: 0,
+            folder: None,
+            home,
+            music: List::new(),
             unread: 0,
             drawn: HashMap::new(),
             loading: [None, None],
@@ -330,15 +371,21 @@ impl DjView {
             adding: Task::ready(()),
             is_scanning: false,
             settings: None,
+            mixes: List::new(),
             finding_mixes: Task::ready(()),
+            tabs: Tabs::default(),
             performance: None,
             outputs: Outputs::new(audio, state.outputs),
+            desktop,
+            told: None,
+            telling: Task::ready(()),
+            media_keys: Task::ready(()),
             state_path,
             saving: Task::ready(()),
-            layout: state.layout,
             headphone_volume: state.headphone_volume,
             settling: None,
-            shown: state.layout.fit(window_size),
+            shown: state.panes.fit(window_size),
+            layout: state.panes,
             arrivals: [(None, Glide::at(1.0)); 2],
             peaks: [Peak::new(&motion); 2],
             marks: [0.0; 2],
@@ -350,6 +397,7 @@ impl DjView {
             menu: None,
             hovered: None,
             pointed_row: None,
+            cargo: None,
             grip: None,
             rides: Vec::new(),
             chord: None,
@@ -360,13 +408,15 @@ impl DjView {
             bounds: Rc::default(),
             status: None,
             status_timer: Task::ready(()),
-            scroll: Scroll::new(ROW),
             focus,
             _subscriptions: [
                 cx.observe_global::<SettingsStore>(Self::follow_settings),
                 cx.observe_window_activation(window, |view, window, cx| {
                     if window.is_window_active() {
-                        // It is in another app that they are edited.
+                        // It is in another app that they are edited, and mixes too.
+                        if view.tab() == Tab::Mixes {
+                            view.find_mixes(cx);
+                        }
                         return SettingsStore::reload(cx);
                     }
                     // The system does not report keys or buttons released while another window has focus.
@@ -384,13 +434,28 @@ impl DjView {
             ],
         };
         match entries {
-            Ok(entries) => view.entries = entries,
+            Ok(entries) => view.music.replace(entries),
             Err(error) => view.report(error, cx),
         }
         view.slide(Control::HeadphoneVolume, state.headphone_volume, cx);
         view.watch_outputs(cx);
         view.follow_settings(cx);
+        view.media_keys = view.hear_media_keys(cx);
+        Self::obey(cx, |view, _: &OpenSettings, cx| view.edit_settings(cx));
+        Self::obey(cx, |view, _: &OpenFolder, cx| view.choose_folder(cx));
+        Self::obey(cx, |view, _: &OpenMix, cx| view.choose_mix(cx));
+        Self::obey(cx, |view, _: &PlayOrPause, cx| view.play_or_pause(cx));
+        Self::obey(cx, |view, _: &ShowMusic, cx| view.show_tab(Tab::Music, cx));
+        Self::obey(cx, |view, _: &ShowMixes, cx| view.show_tab(Tab::Mixes, cx));
         view
+    }
+
+    /// Does what an action asks for, even while the window is minimized.
+    fn obey<A: Action>(cx: &mut Context<Self>, act: fn(&mut Self, &A, &mut Context<Self>)) {
+        let view = cx.weak_entity();
+        App::on_action(cx, move |action: &A, cx| {
+            view.update(cx, |view, cx| act(view, action, cx)).ok();
+        });
     }
 
     /// Tells the user something went wrong, for a while.
@@ -412,7 +477,7 @@ impl DjView {
     pub(crate) fn save_state(&mut self, cx: &mut Context<Self>) {
         let state = State {
             outputs: self.outputs.wanted().clone(),
-            layout: self.layout,
+            panes: self.layout.clone(),
             headphone_volume: self.headphone_volume,
         };
         let path = self.state_path.clone();
@@ -465,9 +530,16 @@ impl DjView {
                 self.go_to_line(number, cx);
             }
             Control::Row(index) => {
-                self.selected = index;
+                self.music.select(index);
                 cx.notify();
             }
+            Control::Mix(index) => {
+                self.mixes.select(index);
+                cx.notify();
+            }
+            Control::PlayMix => self.play_selected_mix(cx),
+            Control::EditMix => self.edit_selected_mix(cx),
+            Control::Tab(tab) => self.choose_tab(tab, cx),
             _ => {}
         }
     }
@@ -639,8 +711,8 @@ impl DjView {
                     moving: true,
                 });
             }
-            Some(Grip::Edge { edge, offset }) => {
-                self.pull_edge(edge, offset, event.position, cx);
+            Some(Grip::Edge { edge, from, at }) => {
+                self.pull_edge(edge, from, event.position - at, cx);
             }
             Some(Grip::Scrollbar { offset }) => self.drag_scrollbar(offset, event.position, cx),
             Some(Grip::Button(_)) | None => {}
@@ -889,13 +961,10 @@ impl DjView {
     }
 
     fn move_selection(&mut self, rows: isize, cx: &mut Context<Self>) {
-        let last = self.entries.len().saturating_sub(1);
-        self.select(self.selected.saturating_add_signed(rows).min(last), cx);
-    }
-
-    pub(crate) fn select(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.selected = index;
-        self.scroll.reveal(index);
+        match self.tab() {
+            Tab::Mixes => self.mixes.move_by(rows),
+            Tab::Music | Tab::Performance => self.music.move_by(rows),
+        }
         cx.notify();
     }
 
@@ -986,14 +1055,14 @@ impl Render for DjView {
         let mut drawn = self.bounds.borrow_mut();
         // Nothing says that the pointer has left what is no longer there.
         self.hovered = self.hovered.filter(|control| drawn.contains_key(control));
-        let is_drawn = |row: &usize| drawn.contains_key(&Control::Row(*row));
-        self.pointed_row = self.pointed_row.filter(is_drawn);
+        self.pointed_row = self.pointed_row.filter(|row| drawn.contains_key(row));
         drawn.clear();
         drop(drawn);
         self.window_size = window.viewport_size();
+        self.cargo = self.cargo.filter(|_| cx.has_active_drag());
+        self.tell_desktop();
         self.motion.begin(cx);
-        self.shown = self.settle_panels();
-        let panels = self.shown;
+        self.shown = self.settle_panes();
         for id in DeckId::ALL {
             let deck = self.snapshot.deck(id);
             self.marks[id as usize] = self.peaks[id as usize].hear(deck.peak, &self.motion);
@@ -1004,51 +1073,20 @@ impl Render for DjView {
                 clear.go(1.0, &self.motion);
             }
         }
-        let has_moved = match self.is_showing_mix() {
-            true => self.follow_mix(panels.library),
-            false => {
-                let rows = self.entries.len();
-                self.scroll.advance(rows, panels.library, &self.motion)
-            }
-        };
+        let has_moved = self.advance_list(self.shown.size(Pane::Library));
         let moving = self
             .snapshot
             .decks
             .iter()
             .any(|deck| deck.playing || deck.held || deck.peak > SILENT);
-        if moving || self.performance.is_some() || self.snapshot.easing || !self.remote.is_settled()
+        if moving
+            || self.is_performance_moving()
+            || self.snapshot.easing
+            || !self.remote.is_settled()
         {
             window.request_animation_frame();
         }
 
-        let strips = (panels.strip > 0.0).then(|| {
-            let strips = DeckId::ALL.map(|id| self.waveform_strip(id, cx));
-            let line = || div().h(px(HAIRLINE)).bg(theme::hairline());
-            let [a, b] = strips;
-            let column = div().flex_none().flex().flex_col().bg(theme::well());
-            column.child(a).child(line()).child(b).child(line())
-        });
-        let line = || div().flex_none().w(px(HAIRLINE)).bg(theme::hairline());
-        let mixer = (panels.mixer > 0.0).then(|| {
-            let mixer = div().flex_none().w(px(panels.mixer)).h_full();
-            let mixer = mixer.overflow_hidden().flex().justify_center();
-            mixer.child(self.mixer_panel(cx))
-        });
-        let list = (panels.library > 0.0).then(|| {
-            let list = match self.is_showing_mix() {
-                true => self.mix_panel(has_moved, cx).into_any_element(),
-                false => self.browser_panel(has_moved, cx).into_any_element(),
-            };
-            div()
-                .id("list")
-                .flex_none()
-                .h(px(panels.library + HAIRLINE))
-                .border_t(px(HAIRLINE))
-                .border_color(theme::hairline())
-                .overflow_hidden()
-                .on_scroll(cx.listener(|view, _, _, cx| view.scrolled_by_hand(cx)))
-                .child(list)
-        });
         // Hears the trackpad before whatever is under the pointer does, and follows the pointer over
         // anything while it holds something.
         let view = cx.entity();
@@ -1084,11 +1122,6 @@ impl Render for DjView {
         div()
             .id("dj")
             .track_focus(&self.focus)
-            .on_action(cx.listener(|view, _: &OpenFolder, _, cx| view.choose_folder(cx)))
-            .on_action(cx.listener(|view, _: &OpenMix, _, cx| view.choose_mix(cx)))
-            .on_action(cx.listener(|view, mix: &PerformMix, _, cx| {
-                view.open_mix(mix.path.clone(), cx);
-            }))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_released))
@@ -1102,25 +1135,11 @@ impl Render for DjView {
             .text_color(theme::text())
             .text_size(theme::BODY)
             .font_family(theme::TEXT_FONT)
-            .on_drop(cx.listener(|view, dropped: &ExternalPaths, _, cx| {
-                view.open_paths(dropped.paths(), None, cx);
-            }))
+            .map(|root| self.take_drops(root, cx))
             .child(hands.absolute().size_0())
             .child(self.title_bar(window, cx))
-            .children(strips)
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(panels.decks))
-                    .flex()
-                    .child(self.deck_panel(DeckId::A, cx))
-                    .child(line())
-                    .children(mixer)
-                    .child(line())
-                    .child(self.deck_panel(DeckId::B, cx)),
-            )
-            .children(list)
-            .children(Edge::ALL.map(|edge| self.edge(edge, cx)))
+            .child(self.board(cx))
+            .child(self.library(has_moved, cx))
             .child(keep_moving.absolute().size_0())
     }
 }

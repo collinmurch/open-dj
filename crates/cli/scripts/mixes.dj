@@ -1,0 +1,145 @@
+# The mixes have a list of their own, beside the music.
+library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
+settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
+expect tab == Music
+expect tab.performance == none
+click row.2
+click tab.mixes
+expect tab == Mixes
+expect title == ~/music
+expect mix.0 == bass_swap
+expect mix.3 == long_opening
+expect row.0 == none
+shot mixes
+
+# Keys move through the list that is shown, and do not load a track that is not.
+key down
+press tab
+swipe 0 -24 0.1
+key q
+lift tab
+expect a.deck == "Drag a track here"
+
+# One can be edited, in the editor that the settings open in.
+hover mix.3
+click edit_mix
+expect edited == long_opening.dj
+expect performing == false
+choose Open DJ > Settings…
+expect edited == settings.toml
+
+# Or played, with its text in a tab for as long as it lasts. The other tabs still work.
+hover mix.0
+click play_mix
+wait 1
+expect performing == true
+expect tab == Performance
+expect tab.performance == bass_swap
+expect line.11 != none
+shot performance
+click tab.music
+expect row.0 == "Glass Harbour"
+expect line.11 == none
+expect selected == "Night Bus"
+wait 1
+click tab.performance
+expect line.11 != none
+expect performing == true
+click stop_mix
+expect tab == Music
+expect tab.performance == none
+
+# Loaded, it is ready on the decks and waits to be played.
+click tab.mixes
+double mix.2
+expect tab == Performance
+wait 0.5
+expect a.deck == "Glass Harbour"
+wait 1
+expect main.peak == 0
+expect performing == true
+expect play_all == Play
+expect media.state == paused
+expect a.position == 0
+shot loaded
+
+# When a mix ends, its tab goes, and the one before is back.
+click play_all
+wait 1
+expect main.peak > 0.1
+wait 9
+expect performing == false
+expect tab == Mixes
+
+# One that is dragged lights the whole board, which is where it can be dropped.
+click a.play
+grab mix.0
+move 6 -2 0.1
+shot dragging
+hover b.deck
+shot over_board
+release
+wait 1
+expect performing == true
+expect a.play == false
+click play_all
+wait 1
+expect tab.performance == bass_swap
+expect title == bass_swap
+
+# It can be stopped from its tab too, with a button that is there while that is pointed at.
+expect a.play == true
+expect tab.stop == none
+hover tab.performance
+shot stopping
+hover tab.mixes
+expect tab.stop == none
+hover tab.performance
+click tab.stop
+expect performing == false
+expect tab.stop == none
+expect a.play == false
+expect title == ~/music
+
+# Let go of anywhere else, nothing happens.
+click tab.mixes
+grab mix.0
+move 6 -2 0.1
+hover mix.1
+release
+wait 0.5
+expect performing == false
+
+# The same goes for one from the Finder, even on the line between two panes. Music still goes on a deck.
+bring mixes/bass_swap.dj edge.mixer_left
+shot from_finder
+release
+wait 0.5
+expect performing == true
+expect play_all == Play
+click stop_mix
+bring visitor:126 a.deck
+shot music_from_finder
+release
+expect a.deck == visitor
+expect tab == Music
+
+# Its shortcut opens the pane if it is closed.
+grab edge.decks
+move 0 -400 0.3
+release
+wait 0.2
+expect tab.mixes == none
+choose View > Mixes
+wait 0.3
+expect tab == Mixes
+expect mix.0 == bass_swap
+choose View > Music
+expect tab == Music
+
+# A folder without any says so.
+click tab.mixes
+settings library.folder = '{output}/music'; mixes.folder = '{output}/music'
+expect message == ""
+expect play_mix == none
+shot none

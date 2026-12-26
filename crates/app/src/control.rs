@@ -1,6 +1,6 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
-use crate::Edge;
+use crate::{Edge, Tab};
 use anyhow::Context as _;
 use engine::{Band, Command, DeckCommand, DeckId, Pace, Snapshot, Step, range};
 use std::{fmt, ops::RangeInclusive, str::FromStr};
@@ -13,20 +13,31 @@ pub enum Control {
     HeadphoneMix,
     /// In the list of headphones, while there are any.
     HeadphoneVolume,
+    /// Plays or pauses everything: the mix being performed, or else the decks.
+    PlayAll,
     /// Puts away the mix being performed.
     StopMix,
+    /// The same, on the tab of the mix.
+    StopTab,
+    /// Beside the row of the mix it would perform, or edit.
+    PlayMix,
+    EditMix,
     /// Goes back to where the mix is, after looking elsewhere in its text.
     Follow,
     /// Beside the library, or the text of a mix.
     Scrollbar,
-    /// The boundary between two panels.
+    /// The side of a pane.
     Edge(Edge),
+    /// Chooses what the list at the bottom is of.
+    Tab(Tab),
     /// Opens the list of places a bus can play.
     Output(Bus),
     /// An entry in that list, counted from its top.
     Choice(usize),
     /// A library row, counted from the top of the list.
     Row(usize),
+    /// A row in the list of mixes, counted from its top.
+    Mix(usize),
     /// A line of the mix being performed, counted from 1, as in the messages about them.
     Line(usize),
 }
@@ -143,13 +154,23 @@ impl Control {
                 Self::Crossfader,
                 Self::HeadphoneMix,
                 Self::HeadphoneVolume,
+                Self::PlayAll,
                 Self::StopMix,
+                Self::StopTab,
+                Self::PlayMix,
+                Self::EditMix,
                 Self::Follow,
                 Self::Scrollbar,
                 Self::Output(Bus::Main),
                 Self::Output(Bus::Headphones),
             ])
             .chain(Edge::ALL.map(Self::Edge))
+            .chain(Tab::ALL.map(Self::Tab))
+    }
+
+    /// Whether it is a row or a tab, which can have buttons on it while it is pointed at.
+    pub(crate) fn has_buttons(self) -> bool {
+        matches!(self, Self::Row(_) | Self::Mix(_) | Self::Tab(_))
     }
 
     /// What it is, for whoever points at it or has it read out.
@@ -158,19 +179,24 @@ impl Control {
             Self::Crossfader => "Crossfader",
             Self::HeadphoneMix => "Phones: up for what the room hears",
             Self::HeadphoneVolume => "Volume",
-            Self::StopMix => "Close Mix",
+            Self::PlayAll => "Play or pause everything",
+            Self::StopMix | Self::StopTab => "Stop Mix",
+            Self::PlayMix => "Play",
+            Self::EditMix => "Edit",
             Self::Follow => "Back to Now",
             Self::Scrollbar => "Scroll",
             Self::Edge(_) => "Drag to resize; double click to put back",
             Self::Output(Bus::Main) => "Speakers",
             Self::Output(Bus::Headphones) => "Headphones",
             Self::Choice(_) => "Output",
+            Self::Tab(tab) => tab.title(),
             Self::Row(_) => "Track",
+            Self::Mix(_) => "Mix",
             Self::Line(_) => "Line",
-            Self::Deck(_, control) => match control {
+            Self::Deck(id, control) => match control {
                 DeckControl::Panel => "Deck",
                 DeckControl::Waveform => "Waveform",
-                DeckControl::Load => "Load",
+                DeckControl::Load => ["Load A", "Load B"][id as usize],
                 DeckControl::Play => "Play or pause",
                 DeckControl::Cue => "Cue",
                 DeckControl::Sync => "Sync to the other deck",
@@ -398,14 +424,20 @@ impl fmt::Display for Control {
             Self::Crossfader => formatter.write_str("crossfader"),
             Self::HeadphoneMix => formatter.write_str("headphones.mix"),
             Self::HeadphoneVolume => formatter.write_str("headphones.volume"),
+            Self::PlayAll => formatter.write_str("play_all"),
             Self::StopMix => formatter.write_str("stop_mix"),
+            Self::StopTab => formatter.write_str("tab.stop"),
+            Self::PlayMix => formatter.write_str("play_mix"),
+            Self::EditMix => formatter.write_str("edit_mix"),
             Self::Follow => formatter.write_str("follow"),
             Self::Scrollbar => formatter.write_str("scrollbar"),
             Self::Edge(edge) => formatter.write_str(edge.name()),
+            Self::Tab(tab) => formatter.write_str(tab.name()),
             Self::Output(Bus::Main) => formatter.write_str("output.main"),
             Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),
             Self::Choice(index) => write!(formatter, "choice.{index}"),
             Self::Row(index) => write!(formatter, "row.{index}"),
+            Self::Mix(index) => write!(formatter, "mix.{index}"),
             Self::Line(number) => write!(formatter, "line.{number}"),
         }
     }
@@ -417,6 +449,7 @@ impl FromStr for Control {
     fn from_str(name: &str) -> anyhow::Result<Self> {
         match name.split_once('.') {
             Some(("row", index)) => return Ok(Self::Row(index.parse()?)),
+            Some(("mix", index)) => return Ok(Self::Mix(index.parse()?)),
             Some(("line", number)) => return Ok(Self::Line(number.parse()?)),
             Some(("choice", index)) => return Ok(Self::Choice(index.parse()?)),
             _ => {}

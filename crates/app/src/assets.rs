@@ -16,12 +16,14 @@ icons!(
     "pause",
     "headphones",
     "speaker",
+    "stop",
     "chevron",
     "check",
-    "close",
     "less",
     "more",
-    "loop"
+    "loop",
+    "music",
+    "mix"
 );
 
 impl AssetSource for Assets {

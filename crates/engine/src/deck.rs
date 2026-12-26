@@ -4,6 +4,7 @@ use crate::{
     range,
 };
 use alloc::sync::Arc;
+use core::mem;
 
 /// How soon a bend is over, and the most it changes the speed.
 const BEND_SECONDS: f64 = 0.08;
@@ -52,8 +53,14 @@ pub struct Deck {
     /// How fast the sound goes, against how it was recorded.
     pitch: f64,
     pub playing: bool,
+    /// Stopped only until everything goes on again.
+    pub resumes: bool,
+    /// Closed to silence what goes on after a deck has stopped, such as an echo, while all is paused.
+    gate: Smooth,
     pub tempo: f64,
     tempo_goal: Option<f64>,
+    /// Paused on its way there.
+    is_tempo_held: bool,
     /// How far tempo eases in a second.
     tempo_speed: f64,
     looping: Option<Loop>,
@@ -93,8 +100,11 @@ impl Deck {
             key: 0.0,
             pitch: 1.0,
             playing: false,
+            resumes: false,
+            gate: Smooth::new(1.0),
             tempo: 1.0,
             tempo_goal: None,
+            is_tempo_held: false,
             tempo_speed: 0.0,
             looping: None,
             bend: 0.0,
@@ -133,6 +143,7 @@ impl Deck {
                 self.pitch = 1.0;
                 self.tempo_goal = None;
                 self.playing = false;
+                self.resumes = false;
                 self.listening = false;
                 self.held = None;
                 self.motion.set(1.0);
@@ -146,10 +157,11 @@ impl Deck {
                     self.position = 0.0;
                 }
                 self.playing = !self.playing;
+                self.resumes = false;
                 self.fade = 0.0;
             }
             DeckCommand::Play(playing) => {
-                if playing != (self.playing && !self.listening) {
+                if playing != self.is_playing() {
                     self.apply(DeckCommand::TogglePlay, beat);
                 }
             }
@@ -227,6 +239,7 @@ impl Deck {
                     None => TEMPO_EASE / EASE_SECONDS,
                 };
                 self.tempo_goal = Some(goal);
+                self.is_tempo_held = false;
             }
             DeckCommand::Bpm(bpm, pace) => {
                 if let Some(native) = self.native_bpm() {
@@ -277,15 +290,53 @@ impl Deck {
     /// Stops everything that is on its way somewhere.
     pub fn settle(&mut self) {
         self.tempo_goal = None;
-        for dial in [
+        self.dials().into_iter().for_each(Dial::settle);
+        self.eq.settle();
+    }
+
+    /// All but those of the EQ, which has its own.
+    fn dials(&mut self) -> [&mut Dial; 4] {
+        [
             &mut self.trim_db,
             &mut self.fader,
             &mut self.filter.dial,
             &mut self.echo.dial,
-        ] {
-            dial.settle();
+        ]
+    }
+
+    /// Stops until `resume`, keeping its place.
+    pub fn pause(&mut self) {
+        if self.playing {
+            self.leave_ghost();
         }
-        self.eq.settle();
+        self.resumes = mem::take(&mut self.playing);
+        self.gate.target = 0.0;
+    }
+
+    /// At once, for one that has not been heard yet.
+    pub fn silence(&mut self) {
+        self.ghost = None;
+        self.gate.set(0.0);
+    }
+
+    pub fn resume(&mut self) {
+        if mem::take(&mut self.resumes) {
+            if !self.playing {
+                self.fade = 0.0;
+            }
+            self.playing = true;
+            self.listening = false;
+        }
+        self.gate.target = 1.0;
+    }
+
+    /// Whether what a score is moving waits, or goes on.
+    pub fn hold(&mut self, is_held: bool) {
+        for dial in self.dials() {
+            dial.hold(is_held);
+        }
+        self.eq.hold(is_held);
+        self.is_tempo_held = is_held;
     }
 
     /// The source frame of the beat nearest to `seconds` in, or of `seconds` if there are no beats.
@@ -449,7 +500,12 @@ impl Deck {
             || self.fader.is_easing()
             || self.filter.dial.is_easing()
             || self.echo.dial.is_easing()
-            || self.tempo_goal.is_some()
+            || (self.tempo_goal.is_some() && !self.is_tempo_held)
+    }
+
+    /// And not only until the cue button is released.
+    pub fn is_playing(&self) -> bool {
+        self.playing && !self.listening
     }
 
     fn is_sounding(&self) -> bool {
@@ -508,7 +564,9 @@ impl Deck {
         self.trim_db.advance(seconds);
         self.trim.target = db_to_gain(self.trim_db.value);
         self.fader.advance(seconds);
-        if let Some(goal) = self.tempo_goal {
+        if let Some(goal) = self.tempo_goal
+            && !self.is_tempo_held
+        {
             let step = self.tempo_speed * seconds;
             self.tempo += (goal - self.tempo).clamp(-step, step);
             self.tempo_goal.take_if(|goal| *goal == self.tempo);
@@ -576,12 +634,18 @@ impl Deck {
             self.motion.target = (4.0 * speed).min(1.0) as f32;
         }
         let sounding = self.is_sounding();
+        if sounding {
+            self.gate.target = 1.0;
+        }
         let ghost = self.ghost.as_ref();
         let fade_seconds = ghost.map_or(DECLICK_SECONDS, |ghost| ghost.seconds);
         let fade_step = 1.0 / (fade_seconds * self.output_rate);
         let mut peak = 0.0f32;
+        // An echo that cannot be heard waits, to go on with the rest.
+        let is_shut = self.gate.target == 0.0 && self.gate.is_settled() && self.ghost.is_none();
+        let audible = if is_shut { 0 } else { frames };
 
-        for (index, (main, cue)) in main.iter_mut().zip(cue).enumerate() {
+        for (index, (main, cue)) in main.iter_mut().zip(cue).take(audible).enumerate() {
             let mut frame = Frame::default();
             let motion = self.motion.step(per_frame);
             if sounding && let Some(track) = &self.track {
@@ -604,7 +668,8 @@ impl Deck {
             let channel = self.eq.run(frame.map(|sample| sample * trim));
             let channel = self.filter.run(channel);
             let heard = channel.map(|sample| sample * level);
-            let heard = self.echo.run(heard, per_frame);
+            let gate = self.gate.step(per_frame);
+            let heard = self.echo.run(heard, per_frame).map(|sample| sample * gate);
             for ch in 0..2 {
                 main[ch] += heard[ch];
                 cue[ch] += channel[ch] * monitor;
@@ -625,6 +690,7 @@ impl Deck {
         DeckSnapshot {
             track: self.track.as_ref().map(|track| track.id),
             playing: self.playing,
+            resumes: self.resumes,
             synced,
             held: self.is_held(),
             position: self.position / rate,

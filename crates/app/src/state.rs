@@ -10,7 +10,7 @@ use std::{fs, path::Path};
 #[serde(default)]
 pub struct State {
     pub outputs: Route,
-    pub layout: Layout,
+    pub panes: Layout,
     pub headphone_volume: f32,
 }
 
@@ -18,7 +18,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             outputs: Route::default(),
-            layout: Layout::default(),
+            panes: Layout::default(),
             headphone_volume: 1.0,
         }
     }

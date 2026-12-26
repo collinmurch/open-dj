@@ -2,33 +2,23 @@
 //!
 //! Whatever depends on a setting observes the store, and is told when the file says something new.
 
-use crate::actions::OpenSettings;
 use anyhow::anyhow;
 use gpui::{App, Global, SharedString, prelude::*};
 use settings::Settings;
-use std::path::{Path, PathBuf};
-
-/// Lets the user edit a file.
-pub type Edit = Box<dyn Fn(&Path, &App)>;
+use std::path::PathBuf;
 
 pub(crate) struct SettingsStore {
     path: PathBuf,
-    edit: Edit,
     current: Result<Settings, SharedString>,
 }
 
 impl Global for SettingsStore {}
 
 impl SettingsStore {
-    pub(crate) fn init(path: PathBuf, edit: Edit, cx: &mut App) {
+    pub(crate) fn init(path: PathBuf, cx: &mut App) {
         let made = settings::create(&path);
         let current = shown(made.and_then(|()| Settings::read(&path)));
-        cx.set_global(Self {
-            path,
-            edit,
-            current,
-        });
-        cx.on_action(|_: &OpenSettings, cx| Self::edit(cx));
+        cx.set_global(Self { path, current });
     }
 
     /// Fails if the file cannot be read as it is now, and says why.
@@ -54,13 +44,11 @@ impl SettingsStore {
         }
     }
 
-    fn edit(cx: &mut App) {
-        // It may have been deleted since.
-        let store = cx.global::<Self>();
-        match settings::create(&store.path) {
-            Ok(()) => (store.edit)(&store.path, cx),
-            Err(error) => Self::update(shown(Err(error)), cx),
-        }
+    /// The file, for the user to edit. It is made again if it has been deleted since.
+    pub(crate) fn file(cx: &App) -> anyhow::Result<PathBuf> {
+        let path = &cx.global::<Self>().path;
+        settings::create(path)?;
+        Ok(path.clone())
     }
 }
 

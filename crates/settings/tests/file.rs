@@ -37,6 +37,7 @@ fn what_is_not_set_has_its_default() {
         let settings = Settings::parse(text).unwrap();
         assert_eq!(settings, Settings::default());
         assert_eq!(&*settings.library.folder, home.join("Music"));
+        assert_eq!(settings.mixes.lead_time, 5);
     }
 }
 
@@ -67,6 +68,8 @@ fn a_mistake_says_where_it_is() {
             "line 1: \"~someone\" does not start",
         ),
         ("[library]\nfolder = '/music", "line 2: "),
+        ("[mixes]\nlead_time = -1", "line 2: invalid value"),
+        ("[mixes]\nlead_time = '5'", "line 2: invalid type"),
         // Whatever else is in it, which this version cannot know.
         ("version = 2\n[lights]", "version 2 is not one"),
         ("version = 0", "version 0 is not one"),

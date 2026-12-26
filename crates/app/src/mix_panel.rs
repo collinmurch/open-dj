@@ -7,7 +7,7 @@ use crate::{
     performance::Performance,
     scroll::{MARGIN, Scroll},
     theme::{self, HAIRLINE},
-    widgets::number,
+    widgets::{Face, number},
 };
 use gpui::{
     Context, FontWeight, HighlightStyle, MouseButton, Pixels, SharedString, StyledText, Task, div,
@@ -193,10 +193,6 @@ impl DjView {
         self.performance.as_mut()?.page.as_mut()
     }
 
-    pub(crate) fn is_showing_mix(&self) -> bool {
-        self.page().is_some()
-    }
-
     /// Whether the text of the mix is somewhere else than the mix.
     pub(crate) fn is_looking_elsewhere(&self) -> bool {
         self.page().is_some_and(|page| page.is_elsewhere)
@@ -224,12 +220,7 @@ impl DjView {
         page.is_some_and(|page| page.follow(row, height, &self.motion))
     }
 
-    pub(crate) fn mix_panel(
-        &self,
-        has_moved: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let row = self.line_now().map(|line| line - 1);
+    pub(crate) fn mix_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let list = self.page().map(|page| {
             let rows = cx.processor(|view, rows: Range<usize>, _, cx| {
                 rows.map(|row| view.mix_row(row, cx)).collect::<Vec<_>>()
@@ -249,7 +240,7 @@ impl DjView {
         let words = self.label(Control::Follow);
         let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
             let back = self
-                .plain_button(Control::Follow, "loop", words, cx)
+                .plain_button(Control::Follow, Face::Both("loop", words), cx)
                 .border_1()
                 .border_color(theme::handle())
                 .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)));
@@ -266,7 +257,6 @@ impl DjView {
             .size_full()
             .children(list)
             .child(line)
-            .children(self.scrollbar(has_moved, row, cx))
             .children(back)
     }
 

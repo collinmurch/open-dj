@@ -1,6 +1,6 @@
 # Load two tracks, match them in the headphones, and blend from one to the other.
 library house:124 techno:131
-expect message == "2 tracks"
+expect tracks == 2
 press tab
 key q
 lift tab

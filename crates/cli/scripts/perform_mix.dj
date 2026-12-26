@@ -40,7 +40,7 @@ expect a.play == false
 expect b.play == true
 expect b.fader == 1
 expect main.gap_ms < 5
-expect message == "3 tracks"
+expect tracks == 3
 
 # A hand on a control has the last word, and the mix goes on with the rest.
 perform mixes/bass_swap.dj
@@ -51,15 +51,26 @@ expect b.fader ~ 0.2 0.02
 expect b.low > 0
 expect performing == true
 
-# Put away, it leaves everything as it is, even what was on its way.
+# Stopped, all is silent, and everything stays as it is, even what was on its way.
 click stop_mix
 expect performing == false
+expect stop_mix == none
 expect a.filter ~ 0.405 0.01
 expect row.0 == "Glass Harbour"
+expect title == ~/music
+wait 0.5
+wait 1
+expect main.peak < 0.001
+expect a.play == false
+expect b.play == false
+
+# The decks can go on from there without it.
+click play_all
 wait 6
 expect a.filter ~ 0.405 0.01
 expect a.play == true
 expect b.play == true
+expect main.peak > 0.1
 
 # What cannot be performed says why, before anything plays.
 library Low_Tide:120:20

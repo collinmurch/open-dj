@@ -1,6 +1,6 @@
 # The settings say where music and mixes are, however deep in there.
 library Glass_Harbour:124:40 house/late/Night_Bus:128:40
-expect message == "2 tracks"
+expect tracks == 2
 expect mixes == ""
 
 # They open in a text editor, and are followed on coming back. Mixes are looked for among the music,
@@ -11,10 +11,12 @@ expect edited == settings.toml
 settings library.folder = '{here}/mixes'
 expect message == ""
 expect mixes == "bass_swap, cuts, late_song, long_opening"
-settings library.folder = '{output}/music'; mixes.folder = '{here}'
-expect message == "2 tracks"
+settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
+expect tracks == 2
 expect row.1 == "Night Bus"
-choose File > Mixes > mixes/bass_swap
+click tab.mixes
+double mix.0
+click play_all
 wait 1
 expect performing == true
 expect a.deck == "Glass Harbour"
@@ -27,11 +29,12 @@ expect performing == true
 expect a.play == true
 expect main.gap_ms < 5
 click stop_mix
+click tab.music
 expect row.1 == "Night Bus"
 
 # Put right, there is nothing left to say. Neither is there if the file was only looked at.
 settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
-expect message == "2 tracks"
+expect tracks == 2
 expect mixes == "bass_swap, cuts, late_song, long_opening"
 
 # A folder that is missing is named, and the library stays as it was.
@@ -46,13 +49,13 @@ restart
 expect message == "settings.toml: version 2 is not one that this Open DJ knows, which is 1"
 expect row.1 == "Night Bus"
 settings library.folder = '{output}/music/house'
-expect message == "1 track"
+expect tracks == 1
 expect row.0 == "Night Bus"
 restart
-expect message == "1 track"
+expect tracks == 1
 
 # Another folder can be opened for now. The next time, it is the one in the settings again.
 drop ../scripts row.0
 expect message == ""
 restart
-expect message == "1 track"
+expect tracks == 1
