@@ -63,7 +63,12 @@ impl Engine {
     pub fn render(&mut self, commands: impl IntoIterator<Item = Command>, output: Output<'_>) {
         assert_eq!(output.main.len(), output.cue.len());
         for command in commands {
-            self.apply(command);
+            match command {
+                Command::Deck(id, command) if self.score.is_under_way() => {
+                    self.apply_by_hand(id, command);
+                }
+                command => self.apply(command),
+            }
             self.commands += 1;
         }
         for (main, cue) in output.main.iter_mut().zip(output.cue) {
@@ -141,6 +146,31 @@ impl Engine {
             performed: self.score.performed,
             waited: self.score.seconds,
             to_perform: self.score.len(),
+        }
+    }
+
+    /// What a hand does to a deck while a score is under way. The two stop and go as one, or the score
+    /// would go on without its music, or the music without its score.
+    fn apply_by_hand(&mut self, id: DeckId, command: DeckCommand) {
+        let deck = &self.decks[id as usize];
+        let (is_playing, resumes) = (deck.is_playing(), deck.resumes);
+        let plays = match command {
+            DeckCommand::TogglePlay => Some(!is_playing),
+            DeckCommand::Play(plays) => Some(plays),
+            _ => None,
+        };
+        match plays {
+            Some(true) if self.score.is_held => return self.apply(Command::Resume),
+            Some(false) if is_playing => return self.apply(Command::Pause),
+            _ => {}
+        }
+        self.apply(Command::Deck(id, command));
+        // Such as by going back to its cue, or loading another track. That is what goes on, then.
+        if (is_playing || resumes) && !self.decks[id as usize].playing {
+            if !self.score.is_held {
+                self.apply(Command::Pause);
+            }
+            self.decks[id as usize].resumes = true;
         }
     }
 

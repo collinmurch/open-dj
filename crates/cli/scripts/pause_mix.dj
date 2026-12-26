@@ -1,0 +1,102 @@
+# A mix and its decks stop and go as one, whichever button is pressed.
+library Glass_Harbour:124:60 Night_Bus:128:60
+perform mixes/bass_swap.dj
+
+# With one song playing, by its own button.
+wait 1.9
+click a.play
+wait 0.2
+expect play_all == Play
+expect media.state == paused
+expect line.11 == "-0:01"
+wait 5
+expect line == 11
+expect line.11 == "-0:01"
+expect main.peak == 0
+expect redrawing == false
+key 2
+wait 0.5
+expect a.play == true
+expect play_all == Pause
+
+# With both, and a slider on its way. The other song may not be heard yet.
+wait 2.5
+expect b.play == true
+key x
+wait 0.2
+expect a.play == false
+expect b.play == false
+expect b.fader ~ 0.23 0.06
+expect line == 17
+wait 6
+expect b.fader ~ 0.23 0.06
+expect a.filter == 0.5
+expect line == 17
+expect redrawing == false
+shot by_deck
+
+# Any play button plays the mix, still in step.
+click b.play
+wait 0.3
+expect a.play == true
+expect b.play == true
+expect phase_error ~ 0 0.0001
+
+# Paused by the button for everything, a deck's own does the same.
+click play_all
+wait 0.2
+click a.play
+wait 0.3
+expect play_all == Pause
+expect b.play == true
+
+# Going back to its cue stops a song, and so the mix.
+click a.cue
+wait 0.2
+expect play_all == Play
+expect b.play == false
+wait 3
+expect line == 17
+expect redrawing == false
+
+# From there any line can be gone to, as often as one likes.
+click line.22
+wait 0.5
+expect line == 22
+expect a.play == true
+expect b.play == true
+expect a.position ~ 7.4 0.2
+click line.22
+wait 0.5
+expect a.position ~ 7.4 0.2
+click a.play
+wait 0.2
+click line.22
+wait 0.5
+expect a.position ~ 7.4 0.2
+expect a.play == true
+
+# Stopped on the way to a line, it waits there.
+hover line.22
+swipe 0 -200 0.3
+click line.12
+click a.play
+wait 0.5
+expect play_all == Play
+expect a.play == false
+expect line == 12
+wait 3
+expect line == 12
+expect a.position ~ 2.2 0.3
+click line.17
+wait 0.5
+expect play_all == Pause
+
+# Once it is over, or put away, a deck is only a deck.
+wait 16
+expect performing == false
+click b.play
+wait 0.3
+expect b.play == false
+expect play_all == Play
+expect media.state == none

@@ -1,5 +1,6 @@
 use app::{Act, Control, KEYMAP, Mix};
 use cli::{Script, fuzz, run_all};
+use engine::{Moment, Step};
 use std::{fs, path::Path, path::PathBuf, thread};
 
 fn output(name: &str) -> PathBuf {
@@ -54,6 +55,62 @@ fn perform(path: &Path) -> anyhow::Result<()> {
     script.session_mut().finish_performing(true)?;
     // Less than a beat, as a last fade ends in a moment of silence.
     script.line("expect main.gap_ms < 100")
+}
+
+/// Whichever line is clicked, however often, and whatever the mix was doing: it leads to one place. Of
+/// what is repeated, that is the first time.
+#[test]
+fn every_line_of_a_mix_leads_to_one_place() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/mixes");
+    let mixes = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path());
+    thread::scope(|scope| {
+        for path in mixes {
+            scope
+                .spawn(move || click_every_line(&path).unwrap_or_else(|error| panic!("{error:?}")));
+        }
+    });
+}
+
+fn click_every_line(path: &Path) -> anyhow::Result<()> {
+    let mix = Mix::parse(&fs::read_to_string(path)?)?;
+    let name = path.file_stem().unwrap().to_string_lossy();
+    let mut script = Script::new(output(&format!("lines-{name}")), None)?;
+    // Tall enough for all of the text.
+    script.line("resize 1280 1600")?;
+    script.line("library Glass_Harbour:124:60 Night_Bus:128:60")?;
+    script.line(&format!("perform {}", path.display()))?;
+    script.line("wait 1")?;
+    // What is before the start of a mix, and at it, is over as soon as it starts.
+    let waits = |act: &Act| match act {
+        Act::Step(Step::Wait(moment)) => *moment != Moment::Beats(0.0),
+        _ => false,
+    };
+    let first = mix.lines.iter().find(|line| waits(&line.act)).unwrap().row + 1;
+    for line in 1..=mix.lines.iter().map(|line| line.row + 1).max().unwrap() {
+        let next = mix.lines.iter().find(|next| next.row + 1 >= line).unwrap();
+        let mut place = None;
+        for before in ["click a.play", "wait 0.7", "click play_all"] {
+            script.line(&format!("click line.{line}"))?;
+            script.line("wait 0.2")?;
+            script.line(&format!("expect line == {}", first.max(next.row + 1)))?;
+            script.line("expect play_all == Pause")?;
+            let mut facts = script.session().facts()?;
+            // How it sounds, and what is pointed at, depends on what was before.
+            facts.retain(|name, _| {
+                ["a.", "b.", "crossfader"]
+                    .iter()
+                    .any(|part| name.starts_with(part))
+            });
+            let facts = format!("{facts:?}");
+            let place = place.get_or_insert_with(|| facts.clone());
+            assert_eq!(*place, facts, "{name}, line {line}");
+            script.line(before)?;
+            script.line("wait 0.1")?;
+        }
+    }
+    Ok(())
 }
 
 #[test]

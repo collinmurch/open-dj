@@ -44,6 +44,9 @@ pub(crate) struct Performance {
     going: Option<Task<()>>,
     /// It is not to play once it is there: it was paused on the way, or only loaded.
     pauses_on_arrival: bool,
+    /// So it was when last asked to go somewhere, or it was something before the mix that may have been.
+    /// That is no reason to be paused once there.
+    was_paused: bool,
     /// What the mix has moved lately, and until when to say so.
     shown: Vec<(Control, Instant)>,
     /// When that was last seen to.
@@ -83,6 +86,12 @@ impl Performance {
     /// The way to the start is still to be found, and until then the engine is where it was.
     fn is_opening(&self) -> bool {
         self.page.is_some() && self.sent == 0 && (self.loads.is_none() || self.is_going())
+    }
+
+    /// Whether it is to wait once it is where it is going. A deck's own button can have paused it too,
+    /// which only the engine knows.
+    fn waits_on_arrival(&self, is_paused: bool) -> bool {
+        self.pauses_on_arrival || (is_paused && !self.was_paused)
     }
 
     /// Of the next line to be sent, unless one sent before it has yet to be put on its deck. One
@@ -170,6 +179,7 @@ impl DjView {
             target: 0,
             going: None,
             pauses_on_arrival: waits,
+            was_paused: true,
             shown: Vec::new(),
             seen: cx.background_executor().now(),
             _ticking: ticking,
@@ -224,7 +234,8 @@ impl DjView {
             return;
         };
         match self.advance(&mut performance, cx) {
-            Ok(true) => cx.notify(),
+            // The decks are no longer the mix's.
+            Ok(true) => self.send(Command::DropScore, cx),
             Ok(false) => self.performance = Some(performance),
             Err(error) => {
                 self.drop_score(cx);
@@ -356,6 +367,7 @@ impl DjView {
         let mut lines = performance.lines.iter();
         if let Some(target) = lines.position(|line| line.row + 1 >= number) {
             performance.pauses_on_arrival = false;
+            performance.was_paused = self.remote.snapshot().paused;
             self.go_to(&mut performance, target, cx);
         }
         self.performance = Some(performance);
@@ -399,18 +411,20 @@ impl DjView {
 
     /// Goes over to an engine that has rehearsed.
     fn go_on_from(&mut self, engine: Engine, cx: &mut Context<Self>) {
+        let is_paused = self.remote.snapshot().paused;
         let Some(performance) = &mut self.performance else {
             return;
         };
+        let waits = performance.waits_on_arrival(is_paused);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.sent = performance.performed + snapshot.to_perform;
         performance.is_ready = false;
         performance.next = Next::Unread;
         performance.shown.clear();
-        let pauses = mem::take(&mut performance.pauses_on_arrival);
+        performance.pauses_on_arrival = false;
         self.send(Command::Become(Box::new(engine)), cx);
-        if pauses {
+        if waits {
             self.send(Command::Pause, cx);
         }
     }
@@ -435,7 +449,7 @@ impl DjView {
             return false;
         };
         match performance.is_going() || performance.is_opening() {
-            true => performance.pauses_on_arrival,
+            true => performance.waits_on_arrival(self.snapshot.paused),
             false => self.snapshot.paused,
         }
     }

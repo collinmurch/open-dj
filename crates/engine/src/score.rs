@@ -37,6 +37,11 @@ impl Score {
         self.steps.len()
     }
 
+    /// From its first step until it is dropped, as what the last ones move takes a while.
+    pub fn is_under_way(&self) -> bool {
+        self.performed > 0 || !self.steps.is_empty()
+    }
+
     /// Forgets the step if there is no room, which whoever sends them must see to.
     pub fn add(&mut self, step: Step) {
         if self.steps.is_empty() {

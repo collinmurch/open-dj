@@ -1,7 +1,6 @@
-use crate::rig::{Rig, peak, steady, tone, track};
+use crate::rig::{Rig, peak, place, steady, tone, track};
 use engine::{
-    Band, Command, DeckCommand::*, DeckId::*, Engine, Moment::*, Output, Pace, Snapshot, Step,
-    Track,
+    Band, Command, DeckCommand::*, DeckId::*, Engine, Moment::*, Output, Pace, Step, Track,
 };
 use std::sync::Arc;
 
@@ -54,16 +53,6 @@ fn played(steps: &[Step], count: usize) -> Rig {
 fn rehearsed(steps: &[Step], count: usize) -> Rig {
     let engine = Engine::rehearse(RATE, steps, count, 0.0).expect("it gets there");
     Rig { engine, rate: RATE }
-}
-
-/// What does not depend on how long an engine has been going.
-fn place(rig: &Rig) -> Snapshot {
-    let mut snapshot = rig.engine.snapshot();
-    (snapshot.frames, snapshot.commands) = (0, 0);
-    for deck in &mut snapshot.decks {
-        deck.peak = 0.0;
-    }
-    snapshot
 }
 
 #[test]

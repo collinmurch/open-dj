@@ -54,7 +54,7 @@ pub struct Deck {
     pitch: f64,
     pub playing: bool,
     /// Stopped only until everything goes on again.
-    resumes: bool,
+    pub resumes: bool,
     /// Closed to silence what goes on after a deck has stopped, such as an echo, while all is paused.
     gate: Smooth,
     pub tempo: f64,
@@ -161,7 +161,7 @@ impl Deck {
                 self.fade = 0.0;
             }
             DeckCommand::Play(playing) => {
-                if playing != (self.playing && !self.listening) {
+                if playing != self.is_playing() {
                     self.apply(DeckCommand::TogglePlay, beat);
                 }
             }
@@ -314,9 +314,12 @@ impl Deck {
     }
 
     pub fn resume(&mut self) {
-        if mem::take(&mut self.resumes) && !self.playing {
+        if mem::take(&mut self.resumes) {
+            if !self.playing {
+                self.fade = 0.0;
+            }
             self.playing = true;
-            self.fade = 0.0;
+            self.listening = false;
         }
         self.gate.target = 1.0;
     }
@@ -492,6 +495,11 @@ impl Deck {
             || self.filter.dial.is_easing()
             || self.echo.dial.is_easing()
             || (self.tempo_goal.is_some() && !self.is_tempo_held)
+    }
+
+    /// And not only until the cue button is released.
+    pub fn is_playing(&self) -> bool {
+        self.playing && !self.listening
     }
 
     fn is_sounding(&self) -> bool {
