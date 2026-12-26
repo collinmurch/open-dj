@@ -1,0 +1,33 @@
+section "Two songs"
+prepare glass "Glass Harbour" on deck a
+  cue at 0:02
+prepare night "Night Bus" on deck b
+  sync to glass
+at start
+  glass.play on
+# Both songs have a part in this one.
+at glass 0:07
+  night.play on
+  glass.high to off over 1 bar
+  crossfader to b over 2 bars
+
+section "Leave only the second"
+# Only the first song does here.
+at glass 0:10
+  glass.low to off over 1 bar
+  glass.filter to -80% over 1 bar
+every 2 beats, 2 times
+  on beat 2
+    glass.mid to off for 1 beat
+# The last thing it does.
+then after 2 beats
+  glass.play off
+
+section "And the third"
+prepare again "Glass Harbour" on deck a
+  low to off
+then after 4 beats
+  again.play on
+  crossfader to center over 1 bar
+then after 4 bars
+  night.play off

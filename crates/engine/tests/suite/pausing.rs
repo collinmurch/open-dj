@@ -140,62 +140,6 @@ fn hands_still_work_while_all_is_paused() {
     assert_eq!(after.crossfader, paused.crossfader);
 }
 
-/// Whatever a mix does, stopped at any time by any hand, it does nothing until it is played again.
-#[test]
-fn a_mix_and_its_decks_stop_and_go_as_one() {
-    let stops = [
-        (Command::Pause, Command::Resume),
-        (Command::Deck(A, TogglePlay), Command::Deck(A, TogglePlay)),
-        (Command::Deck(A, TogglePlay), Command::Deck(B, TogglePlay)),
-        (Command::Deck(B, TogglePlay), Command::Resume),
-        (Command::Deck(B, Play(false)), Command::Deck(A, Play(true))),
-    ];
-    for (index, (stop, go)) in stops.into_iter().enumerate() {
-        let (mut straight, mut paused) = (mixing(), mixing());
-        straight.run(1.0);
-        paused.run(1.0);
-        paused.set([stop]);
-        paused.run(0.5);
-        let held = place(&paused);
-        assert!(held.paused && !held.easing, "{index}");
-        assert_eq!(held.decks.map(|deck| deck.playing), [false; 2], "{index}");
-        assert_eq!(held.decks.map(|deck| deck.resumes), [true; 2], "{index}");
-        let (main, _) = paused.run(5.0);
-        assert_eq!(peak(&main), 0.0, "{index}");
-        assert_eq!(place(&paused), held, "{index}");
-        paused.set([go]);
-        straight.run(3.0);
-        paused.run(3.0);
-        assert_eq!(place(&paused), place(&straight), "{index}");
-    }
-}
-
-/// What a hand puts on a deck, or where, is what goes on.
-#[test]
-fn no_hand_takes_a_deck_out_of_a_mix() {
-    let other = || track(RATE, 30.0, steady(120.0, 0.0, 30.0), tone);
-    for (index, command) in [Cue, Load(other())].into_iter().enumerate() {
-        for is_paused in [false, true] {
-            let mut rig = mixing();
-            rig.run(1.0);
-            if is_paused {
-                rig.set([Command::Pause]);
-            }
-            rig.send(A, [command.clone(), ReleaseCue]);
-            rig.run(0.5);
-            let held = place(&rig);
-            assert!(held.paused && held.decks[0].resumes, "{index}, {is_paused}");
-            rig.run(3.0);
-            assert_eq!(place(&rig), held, "{index}, {is_paused}");
-            rig.send(A, [TogglePlay]);
-            rig.run(0.5);
-            let after = rig.engine.snapshot();
-            assert!(!after.paused);
-            assert_eq!(after.decks.map(|deck| deck.playing), [true; 2]);
-        }
-    }
-}
-
 #[test]
 fn a_song_is_paused_even_if_it_is_the_last_thing_a_mix_does() {
     let mut rig = rig();
@@ -205,7 +149,7 @@ fn a_song_is_paused_even_if_it_is_the_last_thing_a_mix_does() {
     ];
     rig.set(steps.map(Command::Later));
     rig.run(1.0);
-    rig.send(A, [TogglePlay]);
+    rig.set([Command::Pause]);
     rig.run(0.5);
     let held = place(&rig);
     rig.run(5.0);

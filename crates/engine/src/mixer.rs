@@ -13,6 +13,8 @@ pub const CHUNK: usize = 64;
 const CHANGE_SECONDS: f64 = 0.02;
 /// How many beats before its end a loop may as well have ended. Counting them is not exact.
 const NEARLY_ROUND: f64 = 0.02;
+/// Tempos nearer to each other than this are shown as the same.
+const SAME_TEMPO: f64 = 2e-4;
 /// The length of a beat while no track has any.
 const USUAL_BEAT: f64 = 0.5;
 
@@ -31,6 +33,10 @@ pub struct Engine {
     /// One slot, so sync cannot chain or be mutual.
     sync: Option<Sync>,
     pub(crate) score: Score,
+    /// An outline of this engine that only the score has a say in. While hands change what is heard, it
+    /// goes on as written, so moments come when they should, and there is something to go back to.
+    /// Only an engine that has rehearsed has one.
+    written: Option<Box<Engine>>,
     /// The engine this one took over from, fading out, and how much is left of it.
     leaving: Option<(Box<Engine>, f32)>,
     /// The same once it is silent, for whoever may free it.
@@ -52,6 +58,7 @@ impl Engine {
             headphones: Headphones::new(),
             sync: None,
             score: Score::default(),
+            written: None,
             leaving: None,
             left: None,
             main: [Frame::default(); CHUNK].into(),
@@ -66,12 +73,7 @@ impl Engine {
     pub fn render(&mut self, commands: impl IntoIterator<Item = Command>, output: Output<'_>) {
         assert_eq!(output.main.len(), output.cue.len());
         for command in commands {
-            match command {
-                Command::Deck(id, command) if self.score.is_under_way() => {
-                    self.apply_by_hand(id, command);
-                }
-                command => self.apply(command),
-            }
+            self.apply(command);
             self.commands += 1;
         }
         for (main, cue) in output.main.iter_mut().zip(output.cue) {
@@ -93,6 +95,9 @@ impl Engine {
         for deck in &mut self.decks {
             deck.set_output_rate(sample_rate);
         }
+        if let Some(written) = &mut self.written {
+            written.set_sample_rate(sample_rate);
+        }
     }
 
     /// What is left of an engine this one took over from. Take it after rendering, and free it where
@@ -103,7 +108,9 @@ impl Engine {
 
     /// Holding these keeps the engine from being the one to free them.
     pub fn tracks(&self) -> impl Iterator<Item = &Arc<Track>> {
-        let on_decks = self.decks.iter().filter_map(|deck| deck.track.as_ref());
+        let written = self.written.iter().flat_map(|written| &written.decks);
+        let decks = self.decks.iter().chain(written);
+        let on_decks = decks.filter_map(|deck| deck.track.as_ref());
         on_decks.chain(self.score.tracks())
     }
 
@@ -125,6 +132,15 @@ impl Engine {
             deck.echo.empty(false);
         }
         outline
+    }
+
+    /// From now on, hands change only what is heard. For an engine that has yet to be touched.
+    pub(crate) fn keep_as_written(&mut self) {
+        let mut written = self.outline();
+        for (deck, heard) in written.decks.iter_mut().zip(&self.decks) {
+            deck.track = heard.track.clone();
+        }
+        self.written = Some(Box::new(written));
     }
 
     /// The engine this is an outline of, after it did the steps `before`, with none still to do.
@@ -175,17 +191,20 @@ impl Engine {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let follower = self.sync.as_ref().map(Sync::follower);
+        let follower = self.follower();
         Snapshot {
-            decks: DeckId::ALL.map(|id| self.decks[id as usize].snapshot(follower == Some(id))),
+            decks: DeckId::ALL.map(|id| {
+                self.decks[id as usize].snapshot(follower == Some(id), self.is_replaced(id))
+            }),
             crossfader: self.crossfader.value,
             headphone_mix: self.headphones.mix.value,
             headphone_volume: self.headphones.volume.value,
             easing: self.crossfader.is_easing()
                 || self.headphones.is_easing()
                 || self.decks.iter().any(Deck::is_easing),
+            strays: self.strays(),
             paused: self.score.is_held,
-            beat: self.beat(),
+            beat: self.as_written().beat(),
             frames: self.frames,
             commands: self.commands,
             performed: self.score.performed,
@@ -194,49 +213,161 @@ impl Engine {
         }
     }
 
-    /// What a hand does to a deck while a score is under way. The two stop and go as one, or the score
-    /// would go on without its music, or the music without its score.
-    fn apply_by_hand(&mut self, id: DeckId, command: DeckCommand) {
-        let deck = &self.decks[id as usize];
-        let (is_playing, resumes) = (deck.is_playing(), deck.resumes);
-        let plays = match command {
-            DeckCommand::TogglePlay => Some(!is_playing),
-            DeckCommand::Play(plays) => Some(plays),
-            _ => None,
-        };
-        match plays {
-            Some(true) if self.score.is_held => return self.apply(Command::Resume),
-            Some(false) if is_playing => return self.apply(Command::Pause),
-            _ => {}
+    /// Puts an engine that is done with where it can be taken from, with any that is there already.
+    fn leave(&mut self, mut engine: Box<Self>) {
+        let mut last = &mut engine;
+        while last.left.is_some() {
+            last = last.left.as_mut().unwrap();
         }
-        self.apply(Command::Deck(id, command));
-        // Such as by going back to its cue, or loading another track. That is what goes on, then.
-        if (is_playing || resumes) && !self.decks[id as usize].playing {
-            if !self.score.is_held {
-                self.apply(Command::Pause);
+        last.left = self.left.take();
+        self.left = Some(engine);
+    }
+
+    /// As the score alone would have it.
+    fn as_written(&self) -> &Self {
+        self.written.as_deref().unwrap_or(self)
+    }
+
+    fn follower(&self) -> Option<DeckId> {
+        self.sync.as_ref().map(Sync::follower)
+    }
+
+    /// Whether a hand has put another track on a deck than the score did.
+    fn is_replaced(&self, id: DeckId) -> bool {
+        let track = |engine: &Self| engine.decks[id as usize].track_id();
+        track(self) != track(self.as_written())
+    }
+
+    /// Whether hands have made anything other than as written.
+    fn strays(&self) -> bool {
+        let Some(written) = &self.written else {
+            return false;
+        };
+        let follower = self.follower();
+        let is_as_written = |id: DeckId| {
+            let (deck, written) = (&self.decks[id as usize], &written.decks[id as usize]);
+            // What follows another has no tempo of its own.
+            let is_at_tempo =
+                follower == Some(id) || (deck.tempo - written.tempo).abs() < SAME_TEMPO;
+            is_at_tempo && deck.is_in_place(written) && deck.is_set_like(written)
+        };
+        follower != written.follower()
+            || !self.crossfader.is_like(&written.crossfader)
+            || !DeckId::ALL.into_iter().all(is_as_written)
+    }
+
+    /// Makes everything as written.
+    fn restore(&mut self) {
+        let Some(written) = &self.written else { return };
+        let is_paused = self.score.is_held;
+        for (deck, written) in self.decks.iter_mut().zip(&written.decks) {
+            if !deck.is_in_place(written) {
+                deck.take_place(written, is_paused);
             }
-            self.decks[id as usize].resumes = true;
+            deck.put_like(written);
+            match is_paused {
+                true if deck.resumes => {}
+                true => deck.pause(),
+                false => deck.resume(),
+            }
+        }
+        self.crossfader = written.crossfader.clone();
+        self.sync = written.sync.clone();
+        self.hold(is_paused);
+    }
+
+    /// Does part of the score, which has the last word on whatever it is about. Only a track that is not
+    /// there cannot be told anything, until the next is loaded.
+    fn follow(&mut self, command: Command) {
+        let beat = self.as_written().beat();
+        // However fast a hand has made the music, a move takes as many beats of it.
+        let heard_beat = beat / self.rate();
+        let Some(written) = &mut self.written else {
+            return self.apply_in(command, beat);
+        };
+        let Command::Deck(id, part) = &command else {
+            written.apply_in(command.clone(), beat);
+            return self.apply_in(command, heard_beat);
+        };
+        let (id, part) = (*id, part.clone());
+        let deck = &self.decks[id as usize];
+        let is_replaced = deck.track_id() != written.decks[id as usize].track_id();
+        let is_in_place = deck.is_in_place(&written.decks[id as usize]);
+        written.apply_in(Command::Deck(id, part.clone()), beat);
+        match part {
+            DeckCommand::Load(_) => {
+                self.apply_in(command, heard_beat);
+                self.take_sync(id, true);
+            }
+            _ if is_replaced => {}
+            DeckCommand::Play(_) | DeckCommand::SeekBeat(_) | DeckCommand::CueBeat(_)
+                if !is_in_place =>
+            {
+                self.decks[id as usize].take_place(&written.decks[id as usize], false);
+                self.take_sync(id, false);
+            }
+            _ => self.apply_in(command, heard_beat),
+        }
+    }
+
+    /// Makes a deck that is back in place follow, or lead, as written. If a hand has moved the other,
+    /// this one is lined up with it.
+    fn take_sync(&mut self, id: DeckId, is_new: bool) {
+        let Some(written) = &self.written else { return };
+        let (heard, meant, other) = (self.follower(), written.follower(), id.other() as usize);
+        // Whether the other deck follows is up to the hand that made it, until this one has a new track.
+        if is_new || [heard, meant].contains(&Some(id)) {
+            self.sync = written.sync.clone();
+        }
+        // It only followed because it was not played first, so its tempo was never set by a hand.
+        if meant == Some(id) && heard == Some(id.other()) {
+            self.decks[other].take_tempo(&written.decks[other]);
+        }
+        let position = |engine: &Self| engine.decks[other].position;
+        let is_moved = position(self) != position(self.as_written());
+        if let Some(sync) = self.sync.as_mut().filter(|_| is_moved) {
+            sync.disturb(id);
+        }
+    }
+
+    /// How fast the score goes, against how it was written: as fast as a hand has made the deck that sets
+    /// the tempo, so that it stays in time with the music.
+    fn rate(&self) -> f64 {
+        let Some(written) = &self.written else {
+            return 1.0;
+        };
+        let id = written.leader();
+        let (heard, written) = (&self.decks[id as usize], &written.decks[id as usize]);
+        let is_heard = heard.is_playing() && !heard.is_held() && !self.is_replaced(id);
+        match is_heard && written.playing {
+            true => heard.tempo / written.tempo,
+            false => 1.0,
         }
     }
 
     pub(crate) fn apply(&mut self, command: Command) {
+        self.apply_in(command, self.beat());
+    }
+
+    /// `beat` is how many seconds one lasts, for moves measured in them.
+    fn apply_in(&mut self, command: Command, beat: f64) {
         match command {
             Command::Crossfader(value, pace) => {
-                let seconds = pace.seconds(self.beat());
-                self.crossfader.go(value, seconds);
+                self.crossfader.go(value, pace.seconds(beat));
             }
             Command::HeadphoneMix(value, pace) => {
-                let seconds = pace.seconds(self.beat());
-                self.headphones.mix.go(value, seconds);
+                self.headphones.mix.go(value, pace.seconds(beat));
             }
             Command::HeadphoneVolume(value, pace) => {
-                let seconds = pace.seconds(self.beat());
-                self.headphones.volume.go(value, seconds);
+                self.headphones.volume.go(value, pace.seconds(beat));
             }
             Command::Later(step) => self.score.add(step),
             Command::Become(other) => self.become_other(other),
             Command::DropScore => {
                 self.score.clear();
+                if let Some(written) = self.written.take() {
+                    self.leave(written);
+                }
                 self.hold(false);
             }
             // Again, it must not forget what it stopped.
@@ -255,6 +386,7 @@ impl Engine {
                 self.hold(false);
                 self.decks.iter_mut().for_each(Deck::resume);
             }
+            Command::Restore => self.restore(),
             Command::Settle => {
                 self.crossfader.settle();
                 for deck in &mut self.decks {
@@ -274,11 +406,11 @@ impl Engine {
                 }
                 match command {
                     DeckCommand::ToggleSync => {
-                        let following = self.sync.as_ref().map(Sync::follower) == Some(id);
+                        let following = self.follower() == Some(id);
                         self.sync = (!following).then(|| Sync::new(id));
                     }
                     DeckCommand::Sync(true) => {
-                        if self.sync.as_ref().map(Sync::follower) != Some(id) {
+                        if self.follower() != Some(id) {
                             self.sync = Some(Sync::new(id));
                         }
                     }
@@ -307,7 +439,6 @@ impl Engine {
                     }
                     _ => {}
                 }
-                let beat = self.beat();
                 self.decks[id as usize].apply(command, beat);
             }
         }
@@ -330,16 +461,20 @@ impl Engine {
 
     /// How long a beat lasts now, on the deck that sets the tempo.
     fn beat(&self) -> f64 {
+        let deck = &self.decks[self.leader() as usize];
+        deck.native_bpm()
+            .map_or(USUAL_BEAT, |bpm| 60.0 / (bpm * deck.tempo))
+    }
+
+    /// The deck that sets the tempo.
+    fn leader(&self) -> DeckId {
         let leads = |id: &DeckId| {
-            let follows = self.sync.as_ref().map(Sync::follower) == Some(*id);
+            let follows = self.follower() == Some(*id);
             let deck = &self.decks[*id as usize];
             (deck.playing, !follows, deck.track.is_some())
         };
         let [a, b] = DeckId::ALL;
-        let leader = if leads(&b) > leads(&a) { b } else { a };
-        let deck = &self.decks[leader as usize];
-        deck.native_bpm()
-            .map_or(USUAL_BEAT, |bpm| 60.0 / (bpm * deck.tempo))
+        if leads(&b) > leads(&a) { b } else { a }
     }
 
     /// Does whatever in the score is due.
@@ -354,13 +489,13 @@ impl Engine {
                 if late < -1e-6 {
                     return;
                 }
-                let beat = self.beat();
+                let beat = self.as_written().beat();
                 // Passed long ago, it was a place to be beyond, not a moment to count from.
                 let late = if late < beat { late.max(0.0) } else { 0.0 };
                 self.score.moment_passed(late, beat);
             }
             if let Some(command) = self.score.take().and_then(Step::command) {
-                self.apply(command);
+                self.follow(command);
             }
         }
     }
@@ -369,12 +504,12 @@ impl Engine {
     fn late_for(&self, moment: Moment) -> f64 {
         match moment {
             Moment::Seconds(length) => self.score.seconds - length,
-            Moment::Beats(length) => (self.score.beats - length) * self.beat(),
+            Moment::Beats(length) => (self.score.beats - length) * self.as_written().beat(),
             Moment::Reaches(id, seconds) => {
-                let deck = &self.decks[id as usize];
+                let deck = &self.as_written().decks[id as usize];
                 let target = deck.nearest_beat(seconds).unwrap_or(0.0);
                 (deck.position - target)
-                    / deck.source_frames(1).max(1e-9)
+                    / deck.source_frames(1.0).max(1e-9)
                     / self.sample_rate
                     / deck.tempo
             }
@@ -404,34 +539,49 @@ impl Engine {
         if level > 0.0 {
             self.leaving = Some((before, level));
         } else {
-            self.left = Some(before);
+            self.leave(before);
         }
     }
 
     /// Goes on by one chunk, and mixes it if it is to be heard.
     pub(crate) fn advance(&mut self, heard: bool) {
+        let mut frames = CHUNK as f64;
+        if !self.score.is_held {
+            frames *= self.rate();
+            if let Some(written) = &mut self.written {
+                written.go_on(frames, false);
+            }
+        }
+        self.go_on(CHUNK as f64, heard);
+        let beat = self.as_written().beat();
+        self.score.advance(frames / self.sample_rate, beat);
+    }
+
+    /// Moves everything on by so many frames, which are a chunk if they are to be heard.
+    fn go_on(&mut self, frames: f64, heard: bool) {
         for deck in &mut self.decks {
-            deck.bend(CHUNK);
+            deck.bend(frames);
         }
         let ends = match &mut self.sync {
-            Some(sync) => sync.advance(&mut self.decks, CHUNK),
-            None => self.decks.each_ref().map(|deck| deck.position_after(CHUNK)),
+            Some(sync) => sync.advance(&mut self.decks, frames),
+            None => self
+                .decks
+                .each_ref()
+                .map(|deck| deck.position_after(frames)),
         };
 
-        self.crossfader.advance(CHUNK as f64 / self.sample_rate);
+        self.crossfader.advance(frames / self.sample_rate);
         let beat = self.beat();
         if heard {
             self.mix(ends, beat);
         } else {
             for (deck, end) in self.decks.iter_mut().zip(ends) {
-                deck.pass(end, beat, CHUNK);
+                deck.pass(end, beat, frames);
             }
         }
         for id in DeckId::ALL {
             self.go_round(id, 0.0);
         }
-        let seconds = CHUNK as f64 / self.sample_rate;
-        self.score.advance(seconds, self.beat());
     }
 
     /// Mixes a chunk of the decks while each goes to its end of it.

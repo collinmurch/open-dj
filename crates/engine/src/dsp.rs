@@ -85,6 +85,13 @@ impl Dial {
         self.speed = seconds.map(|seconds| (goal - self.value).abs() / seconds.max(1e-3) as f32);
     }
 
+    /// Whether it is where `other` is, and going to the same place.
+    pub fn is_like(&self, other: &Self) -> bool {
+        let most = 1e-3 * (self.range.end() - self.range.start());
+        let apart = (self.value - other.value).abs();
+        apart.max((self.goal - other.goal).abs()) <= most
+    }
+
     /// Stays where it has got to.
     pub fn settle(&mut self) {
         self.goal = self.value;
@@ -221,6 +228,16 @@ impl Eq {
 
     pub fn go(&mut self, band: Band, db: f32, seconds: Option<f64>) {
         self.dials[band as usize].go(db, seconds);
+    }
+
+    pub fn is_like(&self, other: &Self) -> bool {
+        let mut dials = self.dials.iter().zip(&other.dials);
+        dials.all(|(dial, other)| dial.is_like(other))
+    }
+
+    /// Goes to where the knobs of `other` are, and on with them.
+    pub fn put_like(&mut self, other: &Self) {
+        self.dials.clone_from(&other.dials);
     }
 
     /// Leaves every band where it has got to.

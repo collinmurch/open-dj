@@ -40,7 +40,7 @@ pub enum CueAction {
     Set,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Command {
     Deck(DeckId, DeckCommand),
     /// 0 is fully deck A, 1 is fully deck B.
@@ -48,8 +48,7 @@ pub enum Command {
     /// 0 is only the monitored decks, 1 is only what the room hears. No score can ask for this.
     HeadphoneMix(f32, Pace),
     HeadphoneVolume(f32, Pace),
-    /// Adds to the end of the score, which the engine performs by itself, in time with the music. From
-    /// then until `DropScore`, stopping a deck that plays is a `Pause`, and playing one a `Resume`.
+    /// Adds to the end of the score, which the engine performs by itself, in time with the music.
     Later(Step),
     /// Forgets the rest of the score. What it was moving goes on to where it was going.
     DropScore,
@@ -60,6 +59,9 @@ pub enum Command {
     Pause,
     /// Goes on from there, with the decks that `Pause` stopped, unless they have been used since.
     Resume,
+    /// Undoes all that hands have done to an engine that has rehearsed, but for the headphones: all is as
+    /// the score alone would have it by now.
+    Restore,
     /// Goes over to an engine that has been somewhere else, such as one that has rehearsed. The
     /// headphones stay as they are, and if the score is paused, so is the other.
     Become(Box<Engine>),

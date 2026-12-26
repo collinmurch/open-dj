@@ -44,6 +44,14 @@ impl PlatformHeadlessRenderer for SoftwareRenderer {
                         draw_sprite(&mut image, sprite, &tiles.pixels[&sprite.tile.texture_id])?;
                     }
                 }
+                PrimitiveBatch::Underlines(range) => {
+                    for line in &scene.underlines[range] {
+                        ensure!(line.wavy == false.into(), "raster.rs cannot draw waves yet");
+                        for (x, y) in covered(&image, line.bounds, line.content_mask.bounds) {
+                            blend(&mut image, x, y, line.color.into(), 1.0);
+                        }
+                    }
+                }
                 other => anyhow::bail!("raster.rs cannot draw {other:?} yet"),
             }
         }

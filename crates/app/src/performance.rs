@@ -12,6 +12,7 @@ use anyhow::Context as _;
 use engine::{Command, DeckCommand, Engine, Pace, Step, Track};
 use gpui::{AppContext as _, Context, Task};
 use std::{
+    collections::HashSet,
     fs, mem,
     path::PathBuf,
     sync::Arc,
@@ -46,6 +47,10 @@ pub(crate) struct Performance {
     plays_there: bool,
     /// It is not to play as soon as it is open.
     opens_paused: bool,
+    /// Which decks have another song than the mix put there, when last seen to.
+    replaced: [bool; 2],
+    /// The lines that were for a song that was gone, so nothing came of them.
+    skipped: HashSet<usize>,
     /// What the mix has moved lately, and until when to say so.
     shown: Vec<(Control, Instant)>,
     /// When that was last seen to.
@@ -85,6 +90,19 @@ impl Performance {
     /// The way to the start is still to be found, and until then the engine is where it was.
     fn is_opening(&self) -> bool {
         self.page.is_some() && self.sent == 0 && (self.loads.is_none() || self.is_going())
+    }
+
+    /// Whether nothing comes of a line, as it is about a song that a hand has put another in place of. So
+    /// it goes until the mix loads the next one there.
+    pub(crate) fn is_cancelled(&self, line: usize) -> bool {
+        if line < self.performed {
+            return self.skipped.contains(&line);
+        }
+        let loads = self.loads.iter().flat_map(|loads| loads.iter());
+        let mut to_come = loads.filter(|load| (self.performed..=line).contains(&load.line));
+        self.lines[line].act.deck().is_some_and(|deck| {
+            self.replaced[deck as usize] && !to_come.any(|load| load.deck == deck)
+        })
     }
 
     /// Of the next line to be sent, unless one sent before it has yet to be put on its deck. One
@@ -173,6 +191,8 @@ impl DjView {
             going: None,
             plays_there: false,
             opens_paused: waits,
+            replaced: [false; 2],
+            skipped: HashSet::new(),
             shown: Vec::new(),
             seen: cx.background_executor().now(),
             _ticking: ticking,
@@ -199,6 +219,19 @@ impl DjView {
         self.send(Command::Settle, cx);
     }
 
+    /// Whether hands have made anything other than as the mix has it.
+    pub(crate) fn has_strayed(&self) -> bool {
+        self.page().is_some() && self.snapshot.strays
+    }
+
+    /// Makes everything as the mix has it by now, and shows where that is.
+    pub(crate) fn reset_to_mix(&mut self, cx: &mut Context<Self>) {
+        // A song on its way to a deck would only stray again.
+        self.loading = [None, None];
+        self.send(Command::Restore, cx);
+        self.look_back(cx);
+    }
+
     pub fn is_performing(&self) -> bool {
         self.performance.is_some()
     }
@@ -211,6 +244,11 @@ impl DjView {
 
     /// Whether the mix is moving this control, or has just done so.
     pub(crate) fn is_shown_by_mix(&self, control: Control) -> bool {
+        if let Control::Deck(id, _) = control
+            && self.snapshot.deck(id).replaced
+        {
+            return false;
+        }
         self.performance.as_ref().is_some_and(|performance| {
             let mut shown = performance.shown.iter();
             shown.any(|(moved, _)| *moved == control)
@@ -300,7 +338,15 @@ impl DjView {
         }
         let before = performance.performed;
         performance.performed = (self.snapshot.performed as usize).min(performance.sent);
-        for line in &performance.lines[before..performance.performed] {
+        for index in before..performance.performed {
+            let line = &performance.lines[index];
+            if let Some(deck) = line.act.deck() {
+                let is_replaced = &mut performance.replaced[deck as usize];
+                *is_replaced &= !matches!(line.act, Act::Load(..));
+                if *is_replaced {
+                    performance.skipped.insert(index);
+                }
+            }
             if let Some((control, pace)) = line.shows {
                 let lasts = match pace {
                     Pace::Gentle => 0.0,
@@ -313,6 +359,7 @@ impl DjView {
             }
         }
         performance.shown.retain(|(_, until)| *until > now);
+        performance.replaced = self.snapshot.decks.map(|deck| deck.replaced);
         if performance.performed > before {
             cx.notify();
         }
@@ -424,6 +471,8 @@ impl DjView {
         performance.is_ready = false;
         performance.next = Next::Unread;
         performance.shown.clear();
+        performance.skipped.clear();
+        performance.replaced = [false; 2];
         if is_opening {
             // A pause of what was there before is not one of the mix.
             self.send(Command::DropScore, cx);

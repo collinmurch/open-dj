@@ -18,8 +18,10 @@ Each crate does one job:
 
 The engine owns everything about the mix. The app sends it commands and draws what it reports back. A mix
 (`mixes/*.dj`) is parsed by the app and performed by the engine, so it keeps time whatever the interface
-is doing. Its `Timeline` is the short way to any line, and must stay small however long a mix is. Slow
-work, such as reading files, never happens while drawing or playing sound.
+is doing. Beside what is heard it keeps the mix as `written`, which hands never touch: moments come when
+they do there, whatever differs from it has strayed, and a reset goes back to it. Its `Timeline` is the
+short way to any line, and must stay small however long a mix is. Slow work, such as reading files, never
+happens while drawing or playing sound.
 
 ## Settings and actions
 

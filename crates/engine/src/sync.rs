@@ -54,7 +54,7 @@ impl Sync {
     }
 
     /// Where each playhead must be after `count` output frames.
-    pub fn advance(&mut self, decks: &mut [Deck; 2], count: usize) -> [f64; 2] {
+    pub fn advance(&mut self, decks: &mut [Deck; 2], count: f64) -> [f64; 2] {
         let leader = self.follower.other();
         if decks[self.follower as usize].playing && !decks[leader as usize].playing {
             self.follower = leader;
@@ -65,7 +65,7 @@ impl Sync {
     }
 
     /// `None` while the decks move independently.
-    fn follow(&mut self, decks: &mut [Deck; 2], count: usize) -> Option<[f64; 2]> {
+    fn follow(&mut self, decks: &mut [Deck; 2], count: f64) -> Option<[f64; 2]> {
         let [a, b] = decks;
         let (follower, leader) = match self.follower {
             DeckId::A => (a, b),

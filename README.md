@@ -158,9 +158,15 @@ tempo does not change its key. There is one way to write everything, and a mix t
 otherwise, or could not go as written, such as one that waits for a song that is not playing, says
 which line is wrong before it starts.
 
-Take hold of a control at any time: the mix leaves that one to you and goes on with the rest. A mix and
-its songs stop and go as one, though: pausing either deck while it plays pauses the whole mix, and either
-play button plays it again. Click a line to go to five seconds before it, or as many as your settings
+Take hold of anything at any time: move a slider, stop or start a deck, or load another song on it. The
+mix leaves that to you and goes on with the rest, in time with the music, until it next says something of
+what you changed. Then it has it back. Until then, Reset to Mix, over the text, makes everything as the mix
+would have it by now. In place of a song that you load another over, the mix has nothing to tell: what it
+says of the one that is gone is struck out, until it prepares the next one on that deck. Moments that wait
+for that song still come when they would have, for the sake of the other deck. The button beside the title
+plays and pauses the whole mix, and leaves a deck that you have stopped as it is.
+
+Click a line to go to five seconds before it, or as many as your settings
 say, forwards or back. The mix goes on from there if it is playing, and waits there if it is paused,
 unless you double click, which plays it from there; a section leads to the first line in it, and one
 inside an `every` to its first round. The line stays marked, counting down, until it happens. It sounds

@@ -1,0 +1,132 @@
+# Hands can change anything while a mix goes on, and one button makes it all as written again.
+library Glass_Harbour:124:60 Night_Bus:128:60 Low_Tide:120:60
+perform mixes/bass_swap.dj
+
+# A deck is stopped by its own key, and the mix goes on without it.
+wait 5
+expect b.play == true
+expect reset_mix == none
+key 2
+wait 0.5
+expect a.play == false
+expect b.play == true
+expect play_all == Pause
+expect line == 17
+expect reset_mix == "Reset to Mix"
+shot stopped_deck
+
+# Reset, it is where the mix has got to, not where it was stopped.
+wait 0.5
+click reset_mix
+wait 0.2
+expect reset_mix == none
+expect a.play == true
+expect a.position ~ 8.5 0.1
+expect phase_error ~ 0 0.0001
+
+# A slider stays where a hand puts it, and goes back too, even while the mix moves it.
+drag crossfader 0
+drag b.fader 0.1
+wait 0.3
+expect b.fader ~ 0.1 0.01
+expect reset_mix == "Reset to Mix"
+click reset_mix
+wait 0.1
+expect crossfader == 0.5
+expect b.fader > 0.8
+expect reset_mix == none
+
+# Put back by hand, there is nothing to reset.
+drag crossfader 0.9
+expect reset_mix == "Reset to Mix"
+double crossfader
+wait 0.5
+expect crossfader == 0.5
+expect reset_mix == none
+
+# The button for everything stops and plays the mix, and leaves a deck as a hand has left it.
+key x
+wait 0.1
+click play_all
+wait 0.3
+expect main.peak > 0
+expect play_all == Play
+wait 2
+expect main.peak == 0
+expect redrawing == false
+expect reset_mix == "Reset to Mix"
+click play_all
+wait 0.2
+expect a.play == true
+expect b.play == false
+click play_all
+wait 0.1
+
+# Reset while the mix is paused, it waits there without a sound.
+click reset_mix
+wait 0.3
+wait 0.5
+expect main.peak == 0
+expect reset_mix == none
+expect a.play == false
+expect b.play == false
+click play_all
+wait 0.3
+expect a.play == true
+expect b.play == true
+expect phase_error ~ 0 0.0001
+click eject_mix
+
+# Before a mix has been played, a deck can be tried, and the mix still waits at its start.
+drop mixes/bass_swap.dj a.deck
+wait 0.5
+expect reset_mix == none
+key 2
+wait 1
+expect a.play == true
+expect b.play == false
+expect play_all == Play
+expect line == 11
+expect main.peak > 0
+expect reset_mix == "Reset to Mix"
+click reset_mix
+wait 0.3
+expect a.play == false
+expect a.position ~ 2.19 0.01
+expect reset_mix == none
+
+# The mix takes back whatever it says something of. This deck was played before its time.
+click play_all
+wait 0.3
+key x
+wait 0.7
+expect b.play == true
+expect reset_mix == "Reset to Mix"
+wait 4
+expect b.play == true
+expect b.position ~ 0.92 0.05
+expect reset_mix == none
+expect phase_error ~ 0 0.0001
+
+# Going to a line is the mix as written there.
+key 2
+wait 0.1
+expect reset_mix == "Reset to Mix"
+click line.17
+wait 0.5
+expect a.play == true
+expect reset_mix == none
+
+# With the text scrolled to somewhere else, both ways back are there. One that resets also shows where.
+resize 1280 640
+key 2
+hover line.17
+swipe 0 -600 0.2
+wait 0.3
+expect follow == "Scroll to Now"
+expect reset_mix == "Reset to Mix"
+shot elsewhere
+click reset_mix
+wait 0.5
+expect follow == none
+expect reset_mix == none
