@@ -14,4 +14,4 @@ folder = "~/Music"
 
 # Clicking a line of a mix goes to this many whole seconds before it, to hear what leads up to it. With 0,
 # it goes to the line itself.
-lead_in_seconds = 5
+lead_time = 5

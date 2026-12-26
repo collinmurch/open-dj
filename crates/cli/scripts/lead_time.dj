@@ -9,7 +9,7 @@ expect line.17 == "-0:05"
 expect a.position ~ 4.9 0.1
 
 # It counts from the next click on.
-settings library.folder = '{output}/music'; mixes.lead_in_seconds = 2
+settings library.folder = '{output}/music'; mixes.lead_time = 2
 expect message == ""
 expect a.position ~ 4.9 0.1
 click line.17
@@ -18,7 +18,7 @@ expect line.17 == "-0:01"
 expect a.position ~ 7.9 0.1
 
 # Without any, a click leads to the line itself, just before it happens.
-settings library.folder = '{output}/music'; mixes.lead_in_seconds = 0
+settings library.folder = '{output}/music'; mixes.lead_time = 0
 click line.17
 wait 0.2
 expect line == 17
@@ -32,11 +32,11 @@ expect a.low < 0.8
 click play_all
 
 # More than there is before it leads to the start.
-settings library.folder = '{output}/music'; mixes.lead_in_seconds = 600
+settings library.folder = '{output}/music'; mixes.lead_time = 600
 click line.17
 wait 0.2
 expect a.position ~ 2.2 0.1
 
 # With a mistake in it, it stays as it was.
-settings mixes.lead_in_seconds = 2.5
+settings mixes.lead_time = 2.5
 expect message == "settings.toml: line 1: invalid type: floating point `2.5`, expected u32"

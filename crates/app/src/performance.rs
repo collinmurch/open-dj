@@ -372,7 +372,7 @@ impl DjView {
         let mut rehearsal = Rehearsal::new(lines.clone(), loads.clone());
         rehearsal.end = end.min(target + AHEAD);
         let settings = self.settings.clone().unwrap_or_default();
-        let lead = f64::from(settings.mixes.lead_in_seconds);
+        let lead = f64::from(settings.mixes.lead_time);
         let going = cx.spawn(async move |view, cx| {
             let ready = rehearsal.go_to(target, lead, &view, cx).await;
             view.update(cx, |view, cx| {

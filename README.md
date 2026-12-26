@@ -34,13 +34,13 @@ folder = "~/Music"
 
 [mixes]
 folder = "~/Developer/open-dj/mixes"
-lead_in_seconds = 5
+lead_time = 5
 ```
 
 Every mix in the mixes folder, however deep, is in the Mixes tab. Without one, they are looked for among
 your music. A folder or a track that you open or drop in is there until you quit.
 
-Clicking a line of a mix goes to `lead_in_seconds` before it: 5 unless you say, and 0 for the line itself.
+Clicking a line of a mix goes to `lead_time` seconds before it: 5 unless you say, and 0 for the line itself.
 
 ### Playing
 
