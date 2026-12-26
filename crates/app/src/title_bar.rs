@@ -31,9 +31,6 @@ impl DjView {
             (None, None, Some(entry)) => (entry.title.clone().into(), theme::text()),
             (None, None, None) => (self.message(), theme::muted()),
         };
-        let open = self
-            .plain_button(Control::OpenFolder, "folder", "Open Folder".into(), cx)
-            .on_click(cx.listener(|view, _, _, cx| view.choose_folder(cx)));
         let close = self.is_showing_mix().then(|| {
             self.plain_button(Control::StopMix, "close", "Close Mix".into(), cx)
                 .on_click(cx.listener(|view, _, _, cx| view.stop_performing(cx)))
@@ -55,7 +52,6 @@ impl DjView {
             .bg(theme::bar())
             .border_b(px(HAIRLINE))
             .border_color(theme::hairline())
-            .child(open)
             .children(close)
             .child(
                 div()

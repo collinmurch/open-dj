@@ -1,21 +1,18 @@
-use app::{
-    Assets, DjView, OpenFolder, OpenMix, Parts, SMALLEST_WINDOW, TRAFFIC_LIGHTS, USUAL_WINDOW,
-};
+use app::{Assets, DjView, Parts, SMALLEST_WINDOW, TRAFFIC_LIGHTS, USUAL_WINDOW};
 use gpui::{
-    App, AppContext as _, AsyncApp, Bounds, CursorHideMode, KeyBinding, Menu, MenuItem,
-    PromptLevel, SystemMenuType, TitlebarOptions, Window, WindowAppearance, WindowBounds,
-    WindowHandle, WindowOptions, actions,
+    App, AppContext as _, AsyncApp, Bounds, CursorHideMode, TitlebarOptions, WindowAppearance,
+    WindowBounds, WindowHandle, WindowOptions,
 };
 use host::Speakers;
 use library::Library;
-use std::{cell::RefCell, env, path::PathBuf, process::Command, rc::Rc, sync::Arc};
-
-actions!(
-    open_dj,
-    [
-        About, Hide, HideOthers, ShowAll, Quit, Close, Minimize, Zoom, FullScreen
-    ]
-);
+use std::{
+    cell::RefCell,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    rc::Rc,
+    sync::Arc,
+};
 
 /// Until a device is opened, which then sets its own.
 const STARTING_SAMPLE_RATE: f64 = 48_000.0;
@@ -78,21 +75,24 @@ fn path_of(url: &str) -> Option<PathBuf> {
 }
 
 fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
-    app::load_fonts(cx)?;
+    let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
+    let settings = home.join(".config/open-dj/settings.toml");
+    app::init(settings, Box::new(edit), cx)?;
     // Keys are held while the trackpad moves, and hiding the pointer at each repeat makes it flicker.
     cx.set_cursor_hide_mode(CursorHideMode::Never);
     cx.set_window_appearance(Some(WindowAppearance::Dark));
-    set_menus(cx);
     cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-    let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
     let support = home.join("Library/Application Support/Open DJ");
+    let state_path = support.join("state.json");
+    // Its name before the user had settings of their own.
+    fs::rename(support.join("settings.json"), &state_path).ok();
     let (remote, renderer) = host::link(STARTING_SAMPLE_RATE);
     let parts = Parts {
         remote,
         audio: Arc::new(Speakers::new(renderer)),
         library: Library::open(&support.join("library.db"))?,
-        settings_path: support.join("settings.json"),
+        state_path,
     };
 
     let screen = cx.primary_display().map(|display| display.bounds().size);
@@ -114,11 +114,11 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     let window = cx.open_window(options, |window, cx| {
         cx.new(|cx| {
             let mut view = DjView::new(parts, window, cx);
-            if let Some(folder) = env::args_os().nth(1) {
-                view.open_folder(PathBuf::from(folder), cx);
-            }
-            if let Some(mix) = env::args_os().nth(2) {
-                view.open_mix(PathBuf::from(mix), cx);
+            for path in env::args_os().skip(1).map(PathBuf::from) {
+                match library::is_mix(&path) {
+                    true => view.open_mix(path, cx),
+                    false => view.open_folder(path, cx),
+                }
             }
             follow_reduced_motion(cx);
             cx.observe_window_activation(window, |_, window, cx| {
@@ -146,67 +146,16 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn set_menus(cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.on_action(|_: &Hide, cx| cx.hide());
-    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
-    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
-    cx.on_action(|_: &Close, cx| in_window(cx, |window, _| window.remove_window()));
-    cx.on_action(|_: &Minimize, cx| in_window(cx, |window, _| window.minimize_window()));
-    cx.on_action(|_: &Zoom, cx| in_window(cx, |window, _| window.zoom_window()));
-    cx.on_action(|_: &FullScreen, cx| in_window(cx, |window, _| window.toggle_fullscreen()));
-    cx.on_action(|_: &About, cx| {
-        in_window(cx, |window, cx| {
-            let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
-            let level = PromptLevel::Info;
-            drop(window.prompt(level, "Open DJ", Some(&version), &["OK"], cx));
-        });
-    });
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-h", Hide, None),
-        KeyBinding::new("alt-cmd-h", HideOthers, None),
-        KeyBinding::new("cmd-o", OpenFolder, None),
-        KeyBinding::new("shift-cmd-o", OpenMix, None),
-        KeyBinding::new("cmd-w", Close, None),
-        KeyBinding::new("cmd-m", Minimize, None),
-        KeyBinding::new("ctrl-cmd-f", FullScreen, None),
-    ]);
-    cx.set_menus([
-        Menu::new("Open DJ").items([
-            MenuItem::action("About Open DJ", About),
-            MenuItem::separator(),
-            MenuItem::os_submenu("Services", SystemMenuType::Services),
-            MenuItem::separator(),
-            MenuItem::action("Hide Open DJ", Hide),
-            MenuItem::action("Hide Others", HideOthers),
-            MenuItem::action("Show All", ShowAll),
-            MenuItem::separator(),
-            MenuItem::action("Quit Open DJ", Quit),
-        ]),
-        Menu::new("File").items([
-            MenuItem::action("Open Folder…", OpenFolder),
-            MenuItem::action("Perform Mix…", OpenMix),
-            MenuItem::separator(),
-            MenuItem::action("Close", Close),
-        ]),
-        // The system knows this one by its name, and adds to it.
-        Menu::new("Window").items([
-            MenuItem::action("Minimize", Minimize),
-            MenuItem::action("Zoom", Zoom),
-            MenuItem::separator(),
-            MenuItem::action("Enter Full Screen", FullScreen),
-        ]),
-    ]);
-}
-
-fn in_window(cx: &mut App, act: impl FnOnce(&mut Window, &mut App) + 'static) {
-    if let Some(window) = cx.active_window() {
-        // Not at once, as the action may have come from the window itself.
-        cx.defer(move |cx| {
-            window.update(cx, |_, window, cx| act(window, cx)).ok();
-        });
-    }
+/// In their text editor, as few apps claim such a file for their own.
+fn edit(file: &Path, cx: &App) {
+    let mut open = Command::new("/usr/bin/open");
+    open.arg("-t").arg(file);
+    cx.background_spawn(async move {
+        if !open.status().is_ok_and(|status| status.success()) {
+            eprintln!("open-dj could not open a text editor");
+        }
+    })
+    .detach();
 }
 
 /// Moves less if the user has asked the system for that. GPUI does not look.

@@ -11,11 +11,34 @@ with nothing but a keyboard.
 You need [Rust](https://rustup.rs) and macOS.
 
 ```bash
-make release MUSIC=~/Music
+make release
 ```
+
+It plays the music in `~/Music`, and in every folder within it. `make release MUSIC=folder` plays
+another folder this once.
 
 `make app` builds `target/Open DJ.app`, to put in Applications. It also opens mixes and music from the
 Finder.
+
+### Settings
+
+Choose Open DJ › Settings…, or press `⌘,`, to edit `~/.config/open-dj/settings.toml`. Save it and go back
+to the app, and it follows. A mistake is pointed out in the title bar, and changes nothing.
+
+```toml
+version = 1
+
+[library]
+folder = "~/Music"
+
+[mixes]
+folder = "~/Developer/open-dj/mixes"
+```
+
+Every mix in the mixes folder, however deep, is under File › Mixes. Without one, they are looked for
+among your music. A folder or a track that you open or drop in is there until you quit.
+
+### Playing
 
 Keep your left hand on the keyboard and your right on the trackpad. The small letter on each control
 is its key. Deck A has the top two rows, deck B the bottom two.
@@ -69,8 +92,9 @@ go on working for whatever is closed.
 
 ## Mixes as text
 
-A mix can be written down, performed by the app, and followed on screen as it happens. Choose File ›
-Perform Mix, drop it on the window, or `make release MUSIC=~/Music MIX=mixes/tech-house.dj`.
+A mix can be written down, performed by the app, and followed on screen as it happens. Choose it from
+File › Mixes, choose File › Perform Mix to find it elsewhere, drop it on the window, or
+`make release MIX=mixes/tech-house.dj`.
 
 ```
 section "Trade the bass"

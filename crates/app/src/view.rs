@@ -1,5 +1,6 @@
 use crate::{
     Bus, Control, DeckControl,
+    actions::{OpenFolder, OpenMix, PerformMix},
     browser::ROW,
     deck::cue_label,
     keys::{self, KeyAction},
@@ -8,7 +9,8 @@ use crate::{
     outputs::Outputs,
     performance::Performance,
     scroll::Scroll,
-    settings::Settings,
+    settings_store::SettingsStore,
+    state::State,
     theme::{self, HAIRLINE},
     waveform,
     widgets::HANDLE,
@@ -18,10 +20,11 @@ use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, TrackId, range};
 use gpui::{
     Bounds, Context, ExternalPaths, FocusHandle, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString, Size,
-    Subscription, Task, TouchPhase, Window, actions, canvas, div, point, prelude::*, px,
+    Subscription, Task, TouchPhase, Window, canvas, div, point, prelude::*, px,
 };
 use host::{Audio, Remote};
 use library::{Entry, Library};
+use settings::Settings;
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -30,8 +33,6 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-
-actions!(open_dj, [OpenFolder, OpenMix]);
 
 const JUMP_BEATS: f64 = 4.0;
 const LOOP_BEATS: f64 = 4.0;
@@ -44,7 +45,7 @@ pub struct Parts {
     pub remote: Remote,
     pub audio: Arc<dyn Audio>,
     pub library: Library,
-    pub settings_path: PathBuf,
+    pub state_path: PathBuf,
 }
 
 /// What the pressed mouse button took hold of.
@@ -138,10 +139,14 @@ pub struct DjView {
     pub(crate) adding: Task<()>,
     /// Looking for what is in a folder, so `entries` are out of date.
     pub(crate) is_scanning: bool,
+    /// The settings last followed. `None` until there are some that can be read.
+    pub(crate) settings: Option<Settings>,
+    /// Looking for the mixes to choose from.
+    pub(crate) finding_mixes: Task<()>,
     /// The mix being performed.
     pub(crate) performance: Option<Performance>,
     pub(crate) outputs: Outputs,
-    settings_path: PathBuf,
+    state_path: PathBuf,
     saving: Task<()>,
     pub(crate) layout: Layout,
     /// Where it was last put, to be there next time.
@@ -184,7 +189,7 @@ pub struct DjView {
     status_timer: Task<()>,
     pub(crate) scroll: Scroll,
     focus: FocusHandle,
-    _deactivation: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 /// What is on screen, for drawing it and for `dj`.
@@ -304,12 +309,12 @@ impl DjView {
             mut remote,
             audio,
             library,
-            settings_path,
+            state_path,
         } = parts;
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let entries = library.entries();
-        let settings = Settings::load(&settings_path);
+        let state = State::load(&state_path);
         let motion = Motion::new(cx);
         let window_size = window.viewport_size();
         let mut view = Self {
@@ -324,14 +329,16 @@ impl DjView {
             library_jobs: Vec::new(),
             adding: Task::ready(()),
             is_scanning: false,
+            settings: None,
+            finding_mixes: Task::ready(()),
             performance: None,
-            outputs: Outputs::new(audio, settings.outputs),
-            settings_path,
+            outputs: Outputs::new(audio, state.outputs),
+            state_path,
             saving: Task::ready(()),
-            layout: settings.layout,
-            headphone_volume: settings.headphone_volume,
+            layout: state.layout,
+            headphone_volume: state.headphone_volume,
             settling: None,
-            shown: settings.layout.fit(window_size),
+            shown: state.layout.fit(window_size),
             arrivals: [(None, Glide::at(1.0)); 2],
             peaks: [Peak::new(&motion); 2],
             marks: [0.0; 2],
@@ -355,9 +362,14 @@ impl DjView {
             status_timer: Task::ready(()),
             scroll: Scroll::new(ROW),
             focus,
-            _deactivation: cx.observe_window_activation(window, |view, window, cx| {
-                // The system does not report keys or buttons released while another window has focus.
-                if !window.is_window_active() {
+            _subscriptions: [
+                cx.observe_global::<SettingsStore>(Self::follow_settings),
+                cx.observe_window_activation(window, |view, window, cx| {
+                    if window.is_window_active() {
+                        // It is in another app that they are edited.
+                        return SettingsStore::reload(cx);
+                    }
+                    // The system does not report keys or buttons released while another window has focus.
                     view.let_go(cx);
                     view.chord = None;
                     view.browsing = None;
@@ -368,15 +380,16 @@ impl DjView {
                         view.lift(Control::Deck(id, DeckControl::Cue), cx);
                         view.lift(Control::Deck(id, DeckControl::Loop), cx);
                     }
-                }
-            }),
+                }),
+            ],
         };
         match entries {
             Ok(entries) => view.entries = entries,
             Err(error) => view.report(error, cx),
         }
-        view.slide(Control::HeadphoneVolume, settings.headphone_volume, cx);
+        view.slide(Control::HeadphoneVolume, state.headphone_volume, cx);
         view.watch_outputs(cx);
+        view.follow_settings(cx);
         view
     }
 
@@ -396,17 +409,17 @@ impl DjView {
     }
 
     /// One save at a time, so that the latest is the one that lasts.
-    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
-        let settings = Settings {
+    pub(crate) fn save_state(&mut self, cx: &mut Context<Self>) {
+        let state = State {
             outputs: self.outputs.wanted().clone(),
             layout: self.layout,
             headphone_volume: self.headphone_volume,
         };
-        let path = self.settings_path.clone();
+        let path = self.state_path.clone();
         let before = std::mem::replace(&mut self.saving, Task::ready(()));
         self.saving = cx.background_spawn(async move {
             before.await;
-            settings.save(&path).ok();
+            state.save(&path).ok();
         });
     }
 
@@ -660,7 +673,7 @@ impl DjView {
                     control: Control::HeadphoneVolume,
                     ..
                 },
-            ) => self.save_settings(cx),
+            ) => self.save_state(cx),
             _ => {}
         }
         if self.grip.take().is_some() {
@@ -870,7 +883,7 @@ impl DjView {
         if let Some(rest) = control.resting_fraction() {
             self.slide_at(control, rest, Pace::Gentle, cx);
             if control == Control::HeadphoneVolume {
-                self.save_settings(cx);
+                self.save_state(cx);
             }
         }
     }
@@ -1073,6 +1086,9 @@ impl Render for DjView {
             .track_focus(&self.focus)
             .on_action(cx.listener(|view, _: &OpenFolder, _, cx| view.choose_folder(cx)))
             .on_action(cx.listener(|view, _: &OpenMix, _, cx| view.choose_mix(cx)))
+            .on_action(cx.listener(|view, mix: &PerformMix, _, cx| {
+                view.open_mix(mix.path.clone(), cx);
+            }))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_released))

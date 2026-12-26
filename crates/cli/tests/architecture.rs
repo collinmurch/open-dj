@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 /// What each crate may depend on. Widening a line here is a design decision.
-const ALLOWED: [(&str, &[&str]); 6] = [
+const ALLOWED: [(&str, &[&str]); 7] = [
     ("engine", &["libm"]),
     ("analysis", &["anyhow", "engine", "symphonia"]),
     ("library", &["analysis", "anyhow", "engine", "rusqlite"]),
@@ -9,6 +9,7 @@ const ALLOWED: [(&str, &[&str]); 6] = [
         "host",
         &["anyhow", "cpal", "engine", "rtrb", "serde", "triple_buffer"],
     ),
+    ("settings", &["anyhow", "serde", "toml"]),
     (
         "app",
         &[
@@ -21,6 +22,7 @@ const ALLOWED: [(&str, &[&str]); 6] = [
             "library",
             "serde",
             "serde_json",
+            "settings",
         ],
     ),
     (

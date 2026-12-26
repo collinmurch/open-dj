@@ -1,15 +1,16 @@
 //! What is learned from files: which tracks there are, and what is in them.
 
-use crate::DjView;
+use crate::{DjView, menus, settings_store::SettingsStore};
 use analysis::Analyzed;
 use anyhow::Context as _;
 use engine::{Command, DeckCommand, DeckId, Track, TrackId};
 use gpui::{Context, PathPromptOptions, SharedString, Task, prelude::*};
 use library::{Entry, Library, Summary};
+use settings::Settings;
 use std::{
     cell::RefCell,
     mem,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -50,6 +51,43 @@ impl DjView {
         self.choose(false, "Perform", Self::open_mix, cx);
     }
 
+    /// Does whatever the user's settings now say otherwise. Until they can be read, nothing changes.
+    pub(crate) fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        let settings = match SettingsStore::get(cx) {
+            Ok(settings) => settings.clone(),
+            Err(problem) => return self.report(problem, cx),
+        };
+        let before = self.settings.replace(settings.clone());
+        let changed = |folder: fn(&Settings) -> &Path| {
+            let now = folder(&settings);
+            (before.as_ref().map(folder) != Some(now)).then(|| now.to_owned())
+        };
+        self.status = None;
+        if let Some(music) = changed(|settings| &settings.library.folder) {
+            self.open_folder(music, cx);
+        }
+        if let Some(mixes) = changed(Settings::mixes_folder) {
+            self.find_mixes(mixes, cx);
+        }
+        cx.notify();
+    }
+
+    /// Puts every mix in `folder` in the menu.
+    fn find_mixes(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        let find = cx.background_spawn(async move { library::find_mixes(&folder) });
+        self.finding_mixes = cx.spawn(async move |view, cx| {
+            let found = find.await;
+            view.update(cx, |view, cx| {
+                let mixes = found.unwrap_or_else(|error| {
+                    view.report(error, cx);
+                    Vec::new()
+                });
+                menus::show(mixes, cx);
+            })
+            .ok();
+        });
+    }
+
     /// Shows what is in `folder` at once, then reads whatever is new.
     pub fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.status = None;
@@ -57,14 +95,17 @@ impl DjView {
         self.is_scanning = true;
         self.adding = Task::ready(());
         let library = self.library.clone();
-        let scan = cx.background_spawn(async move {
-            let files = library::find(&folder)?;
-            let mut library = lock(&library);
-            library.replace(&files)?;
-            library.entries()
-        });
+        let find = cx.background_spawn(async move { library::find(&folder) });
         self.library_jobs = vec![cx.spawn(async move |view, cx| {
-            let entries = scan.await;
+            let found = find.await;
+            // Apart from finding them, as another folder may have been opened meanwhile, and this be
+            // cancelled.
+            let entries = cx.background_spawn(async move {
+                let mut library = lock(&library);
+                library.replace(&found?)?;
+                library.entries()
+            });
+            let entries = entries.await;
             view.update(cx, |view, cx| {
                 view.is_scanning = false;
                 match entries {
@@ -80,8 +121,7 @@ impl DjView {
     /// A folder is opened and a mix is performed. Music is added to the library, and put on the deck it
     /// was dropped on.
     pub fn open_paths(&mut self, paths: &[PathBuf], deck: Option<DeckId>, cx: &mut Context<Self>) {
-        let is_mix = |path: &&PathBuf| path.extension().is_some_and(|end| end == "dj");
-        if let Some(mix) = paths.iter().find(is_mix) {
+        if let Some(mix) = paths.iter().find(|path| library::is_mix(path)) {
             return self.open_mix(mix.clone(), cx);
         }
         let (library, paths) = (self.library.clone(), paths.to_vec());

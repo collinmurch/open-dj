@@ -16,7 +16,6 @@ icons!(
     "pause",
     "headphones",
     "speaker",
-    "folder",
     "chevron",
     "check",
     "close",

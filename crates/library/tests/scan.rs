@@ -1,6 +1,6 @@
 use engine::{BeatGrid, Track, TrackId};
-use library::{Entry, Library, Summary, find, titled};
-use std::{env, fs};
+use library::{Entry, Library, Summary, find, find_mixes, titled};
+use std::{env, fs, os::unix::fs::PermissionsExt as _};
 
 #[test]
 fn rescanning_keeps_analysis_until_a_file_changes_or_goes() {
@@ -71,4 +71,37 @@ fn part_of_a_title_is_enough_if_only_one_has_it() {
     assert_eq!(id("SUN").unwrap(), 3);
     assert!(id("low").unwrap_err().to_string().contains("Low Sun"));
     assert!(id("high").is_err());
+}
+
+#[test]
+fn folders_are_looked_through_to_the_bottom() {
+    let folder = env::temp_dir().join(format!("open-dj-deep-{}", std::process::id()));
+    let deep = folder.join("house/late/2024");
+    let private = folder.join("private");
+    fs::create_dir_all(&deep).unwrap();
+    fs::create_dir_all(&private).unwrap();
+    for name in ["song.flac", "Closing.DJ", "cover.png"] {
+        fs::write(deep.join(name), "").unwrap();
+    }
+    fs::write(folder.join("opening.dj"), "").unwrap();
+    // Back to the top, which would never end.
+    std::os::unix::fs::symlink(&folder, deep.join("again")).unwrap();
+    // What cannot be read does not hide the rest.
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let [song] = <[_; 1]>::try_from(find(&folder).unwrap()).unwrap();
+    assert_eq!(song.path(), deep.join("song.flac"));
+    let mixes = find_mixes(&folder).unwrap();
+    let names = mixes.iter().map(|mix| mix.name.as_str());
+    assert_eq!(
+        names.collect::<Vec<_>>(),
+        ["house/late/2024/Closing", "opening"]
+    );
+    assert_eq!(mixes[1].path, folder.join("opening.dj"));
+
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o755)).unwrap();
+    let missing = folder.join("missing");
+    assert!(find(&missing).is_err());
+    assert!(find_mixes(&missing).is_err());
+    fs::remove_dir_all(folder).unwrap();
 }

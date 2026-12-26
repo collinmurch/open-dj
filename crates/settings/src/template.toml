@@ -1,0 +1,13 @@
+# Settings for Open DJ. Save this file and go back to the app, and it follows.
+# A folder is written in full, or from ~, and includes every folder within it.
+
+# Which version of these settings this file is written for.
+version = 1
+
+[library]
+# Where your music is.
+folder = "~/Music"
+
+[mixes]
+# Where your mixes are. Unless you say, they are looked for among your music.
+# folder = "~/Music/Mixes"
