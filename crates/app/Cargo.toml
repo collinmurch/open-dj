@@ -16,7 +16,9 @@ path = "src/main.rs"
 [dependencies]
 analysis.workspace = true
 anyhow.workspace = true
+desktop.workspace = true
 engine.workspace = true
+futures-channel.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 host.workspace = true

@@ -134,6 +134,7 @@ impl Engine {
             easing: self.crossfader.is_easing()
                 || self.headphones.is_easing()
                 || self.decks.iter().any(Deck::is_easing),
+            paused: self.score.is_held,
             beat: self.beat(),
             frames: self.frames,
             commands: self.commands,
@@ -159,7 +160,26 @@ impl Engine {
             }
             Command::Later(step) => self.score.add(step),
             Command::Become(other) => self.become_other(other),
-            Command::DropScore => self.score.clear(),
+            Command::DropScore => {
+                self.score.clear();
+                self.hold(false);
+            }
+            // Again, it must not forget what it stopped.
+            Command::Pause if self.score.is_held && self.decks.iter().all(|deck| !deck.playing) => {
+            }
+            Command::Pause => {
+                for id in DeckId::ALL {
+                    self.apply(Command::Deck(id, DeckCommand::ReleaseCue));
+                }
+                self.score.is_held = true;
+                self.hold(true);
+                self.decks.iter_mut().for_each(Deck::pause);
+            }
+            Command::Resume => {
+                self.score.is_held = false;
+                self.hold(false);
+                self.decks.iter_mut().for_each(Deck::resume);
+            }
             Command::Settle => {
                 self.crossfader.settle();
                 for deck in &mut self.decks {
@@ -218,6 +238,14 @@ impl Engine {
         }
     }
 
+    /// Whether what a score is moving waits, or goes on.
+    fn hold(&mut self, is_held: bool) {
+        self.crossfader.hold(is_held);
+        for deck in &mut self.decks {
+            deck.hold(is_held);
+        }
+    }
+
     fn go_round(&mut self, id: DeckId, early: f64) {
         let beats = self.decks[id as usize].go_round(early);
         if let Some(sync) = self.sync.as_mut().filter(|_| beats > 0.0) {
@@ -241,6 +269,9 @@ impl Engine {
 
     /// Does whatever in the score is due.
     pub(crate) fn perform(&mut self) {
+        if self.score.is_held {
+            return;
+        }
         while let Some(step) = self.score.next() {
             if let Step::Wait(moment) = *step {
                 let late = self.late_for(moment);

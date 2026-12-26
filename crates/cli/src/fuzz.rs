@@ -21,7 +21,10 @@ pub fn fuzz(output: PathBuf, seed: u64, steps: usize) -> anyhow::Result<()> {
             Some(line) => (*line).to_owned(),
             None => {
                 let session = script.session();
-                random.action(|control| session.bounds(control).is_ok())
+                random.action(
+                    |control| session.bounds(control).is_ok(),
+                    |control| matches!(session.read(|view| view.is_closed(control)), Ok(false)),
+                )
             }
         };
         history.push(line.clone());
@@ -65,7 +68,10 @@ fn check(script: &Script) -> anyhow::Result<()> {
     ensure!(synced != [true, true], "both decks follow each other");
     for control in Control::all() {
         // These scroll away with the row they are on.
-        if matches!(control, Control::Deck(_, DeckControl::Load)) {
+        if matches!(
+            control,
+            Control::Deck(_, DeckControl::Load) | Control::PlayMix | Control::EditMix
+        ) {
             continue;
         }
         if session.read(|view| view.is_closed(control))? {
@@ -80,10 +86,12 @@ fn check(script: &Script) -> anyhow::Result<()> {
     Ok(())
 }
 
-const RARE: [&str; 6] = [
+const RARE: [&str; 8] = [
     "unplug Speakers\nwait 2.1\nplug Speakers",
     "hover a.overview",
     "restart",
+    "media play_pause",
+    "choose View > Music",
     "resize 1152 640",
     "resize 1280 800",
     "resize 1728 1080",
@@ -103,7 +111,12 @@ impl Random {
         (self.next() % limit as u64) as usize
     }
 
-    fn action(&mut self, on_screen: impl Fn(Control) -> bool) -> String {
+    /// What is on a panel that is closing is on screen, but does not stay for long enough to be dragged.
+    fn action(
+        &mut self,
+        on_screen: impl Fn(Control) -> bool,
+        stays: impl Fn(Control) -> bool,
+    ) -> String {
         let controls = Control::all()
             .filter(|control| on_screen(*control))
             .collect::<Vec<_>>();
@@ -117,7 +130,9 @@ impl Random {
         let distance = self.below(801) as i64 - 400;
         match self.below(11) {
             0 => format!("wait {tenths}"),
-            1 if control.resting_fraction().is_some() => format!("drag {control} {tenths}"),
+            1 if control.resting_fraction().is_some() && stays(control) => {
+                format!("drag {control} {tenths}")
+            }
             1 => format!("click {control}"),
             2 if on_screen(waveform) => {
                 format!("grab {waveform}\nmove {distance} 0 {tenths}\nrelease")

@@ -1,37 +1,30 @@
 use crate::{
     Control, DeckControl, DjView,
+    dragging::Carried,
     keys::{self, KeyAction},
     scroll::MARGIN,
     theme,
-    widgets::{clock, floating, key_hint, number},
+    widgets::{clock, key_hint, number},
 };
 use engine::DeckId;
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, MouseButton, Pixels, Role, Window, div,
-    prelude::*, px, uniform_list,
+    AnyElement, ClickEvent, Context, Div, MouseButton, Pixels, div, prelude::*, px, uniform_list,
 };
-use library::Entry;
 use std::ops::Range;
 
-/// A library row in the user's hand, on its way to a deck.
-#[derive(Clone, Debug)]
-pub struct Carried(pub Entry);
-
-impl Render for Carried {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        floating()
-            .max_w(px(320.0))
-            .px_3()
-            .py_1()
-            .text_color(theme::text())
-            .text_size(theme::BODY)
-            .font_family(theme::TEXT_FONT)
-            .child(div().truncate().child(self.0.title.clone()))
-    }
-}
-
-/// The height of a track in the library.
+/// The height of a track in the library, or of a mix.
 pub const ROW: Pixels = px(30.0);
+
+/// In place of a list that is empty.
+pub(crate) fn nothing(why: &'static str) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme::muted())
+        .child(why)
+}
 
 impl DjView {
     pub(crate) fn browser_panel(
@@ -49,20 +42,11 @@ impl DjView {
         .track_scroll(&self.scroll.handle)
         .py(px(MARGIN))
         .size_full();
-        let empty = || {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme::muted())
-                .child("Open or drop a folder of music to begin")
-        };
         div()
             .relative()
             .size_full()
             .map(|body| match self.entries.is_empty() {
-                true => body.child(empty()),
+                true => body.child(nothing("Open or drop a folder of music to begin")),
                 false => body.child(list),
             })
             .children(self.scrollbar(has_moved, None, cx))
@@ -79,7 +63,8 @@ impl DjView {
             None => ("–".into(), "–".into()),
         };
         let on = |id| self.snapshot.deck(id).track == Some(entry.id);
-        let decks = if index == self.pointed_row.unwrap_or(self.selected) {
+        let selected = index == self.selected;
+        let decks = if self.is_row_in_hand(Control::Row(index), selected) {
             DeckId::ALL
                 .map(|id| self.load_button(id, index, on(id), cx).into_any_element())
                 .into()
@@ -90,7 +75,6 @@ impl DjView {
                 .map(|id| dot(id).into_any_element())
                 .collect::<Vec<_>>()
         };
-        let selected = index == self.selected;
         // The key is on the part it moves.
         let browse = keys::key_that(self.chord, |action| action == KeyAction::Browse)
             .filter(|_| selected)
@@ -119,7 +103,7 @@ impl DjView {
                     view.load_on_free_deck(cx);
                 }
             }))
-            .on_drag(Carried(entry.clone()), |carried, _, _, cx| {
+            .on_drag(Carried::Track(entry.clone()), |carried, _, _, cx| {
                 cx.new(|_| carried.clone())
             })
             .into_any_element()
@@ -134,26 +118,9 @@ impl DjView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let control = Control::Deck(id, DeckControl::Load);
-        let accent = theme::accent(id);
-        let faint = theme::selected().blend(accent.opacity(0.2));
-        let background = self.shade(control, if lit { accent } else { faint }, accent);
-        let ink = if lit { theme::ink() } else { accent };
-        let ink = self.shade(control, ink, theme::ink());
         let key = keys::key_for(control, self.chord).filter(|_| index == self.selected);
         let name = ["Load A", "Load B"][id as usize];
-        self.worked(control, Role::Button, cx)
-            .h(px(20.0))
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1()
-            .rounded(theme::SLIGHTLY_ROUND)
-            .text_size(theme::LABEL)
-            .font_weight(FontWeight::SEMIBOLD)
-            .bg(background)
-            .text_color(ink)
-            .child(name)
-            .children(key.map(|key| key_hint(key, ink)))
+        self.row_button(control, name, lit, theme::accent(id), key, cx)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| {

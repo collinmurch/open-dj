@@ -1,34 +1,16 @@
 use crate::{
-    Control, DeckControl, DjView,
-    browser::Carried,
-    keys, theme, waveform,
-    widgets::{Face, clock, key_hint, number, ring},
+    Control, DeckControl, DjView, keys, theme, waveform,
+    widgets::{Face, clock, key_hint, number},
 };
 use engine::{CueAction, DeckId};
 use gpui::{
-    Context, Div, ExternalPaths, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent,
-    SharedString, div, prelude::*, px,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, div,
+    prelude::*, px,
 };
 
 const ENDING_SECONDS: f64 = 30.0;
 
 impl DjView {
-    /// Over a deck while something is dragged, to load it by dropping it there.
-    fn drop_target(&self, id: DeckId, cx: &mut Context<Self>) -> Option<Div> {
-        let accent = theme::accent(id);
-        cx.has_active_drag().then(|| {
-            ring(accent.opacity(0.35), px(0.0))
-                .drag_over::<Carried>(move |style, _, _, _| style.border_color(accent))
-                .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(accent))
-                .on_drop(cx.listener(move |view, carried: &Carried, _, cx| {
-                    view.load(id, carried.0.clone(), cx);
-                }))
-                .on_drop(cx.listener(move |view, dropped: &ExternalPaths, _, cx| {
-                    view.open_paths(dropped.paths(), Some(id), cx);
-                }))
-        })
-    }
-
     pub(crate) fn waveform_strip(
         &self,
         id: DeckId,
@@ -61,7 +43,7 @@ impl DjView {
                     .rounded(theme::SLIGHTLY_ROUND)
                     .bg(theme::well().opacity(0.85))
             }))
-            .children(self.drop_target(id, cx))
+            .children(self.deck_drop_target(id, cx))
     }
 
     /// Over the waveform of a track that has just been loaded, clearing.
@@ -181,7 +163,7 @@ impl DjView {
                     .child(self.slider(at(DeckControl::Tempo), "Tempo", accent, cx)),
             )
             .children(self.mix_ring(at(DeckControl::Panel), px(0.0)))
-            .children(self.drop_target(id, cx))
+            .children(self.deck_drop_target(id, cx))
     }
 
     /// Goes round as many beats as it says, with a button on either side for half as many and twice.

@@ -1,6 +1,6 @@
 //! What is learned from files: which tracks there are, and what is in them.
 
-use crate::{DjView, menus, settings_store::SettingsStore};
+use crate::{DjView, settings_store::SettingsStore, tabs::Tab};
 use analysis::Analyzed;
 use anyhow::Context as _;
 use engine::{Command, DeckCommand, DeckId, Track, TrackId};
@@ -66,26 +66,29 @@ impl DjView {
         if let Some(music) = changed(|settings| &settings.library.folder) {
             self.open_folder(music, cx);
         }
-        if let Some(mixes) = changed(Settings::mixes_folder) {
-            self.find_mixes(mixes, cx);
+        if changed(Settings::mixes_folder).is_some() {
+            self.find_mixes(cx);
         }
         cx.notify();
     }
 
-    /// Puts every mix in `folder` in the menu.
-    fn find_mixes(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        let find = cx.background_spawn(async move { library::find_mixes(&folder) });
-        self.finding_mixes = cx.spawn(async move |view, cx| {
-            let found = find.await;
-            view.update(cx, |view, cx| {
-                let mixes = found.unwrap_or_else(|error| {
-                    view.report(error, cx);
-                    Vec::new()
-                });
-                menus::show(mixes, cx);
-            })
-            .ok();
-        });
+    /// Opens a file in the user's text editor.
+    pub(crate) fn edit(&self, file: PathBuf, cx: &mut Context<Self>) {
+        let desktop = self.desktop.clone();
+        let edit = cx.background_spawn(async move { desktop.edit(&file) });
+        cx.spawn(async move |view, cx| {
+            if let Err(error) = edit.await {
+                view.update(cx, |view, cx| view.report(error, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn edit_settings(&mut self, cx: &mut Context<Self>) {
+        match SettingsStore::file(cx) {
+            Ok(file) => self.edit(file, cx),
+            Err(error) => self.report(error, cx),
+        }
     }
 
     /// Shows what is in `folder` at once, then reads whatever is new.
@@ -140,6 +143,9 @@ impl DjView {
                 Ok(Added::Folder(folder)) => view.open_folder(folder, cx),
                 Ok(Added::Tracks { entries, first }) => {
                     view.show_entries(entries, cx);
+                    if view.tab() == Tab::Mixes {
+                        view.choose_tab(Tab::Music, cx);
+                    }
                     view.select(first, cx);
                     if let Some(deck) = deck {
                         view.load_selected(deck, cx);
@@ -211,7 +217,10 @@ impl DjView {
     }
 
     pub(crate) fn load_selected(&mut self, id: DeckId, cx: &mut Context<Self>) {
-        if let Some(entry) = self.selected().cloned() {
+        // Out of sight, the track that is selected is not what anyone means.
+        if self.tab() != Tab::Mixes
+            && let Some(entry) = self.selected().cloned()
+        {
             self.load(id, entry, cx);
         }
     }

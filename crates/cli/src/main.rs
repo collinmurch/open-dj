@@ -63,7 +63,7 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             for control in Control::all() {
                 println!("control {control}");
             }
-            println!("control row.N\ncontrol line.N\ncontrol choice.N");
+            println!("control row.N\ncontrol mix.N\ncontrol line.N\ncontrol choice.N");
             for (key, action) in KEYMAP {
                 println!("key {key:6} {action:?}");
             }

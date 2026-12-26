@@ -2,10 +2,9 @@
 
 use crate::actions::{
     About, Close, FullScreen, Hide, HideOthers, Minimize, OpenFolder, OpenMix, OpenSettings,
-    PerformMix, Quit, ShowAll, Zoom,
+    PlayOrPause, Quit, ShowAll, ShowMixes, ShowMusic, Zoom,
 };
 use gpui::{App, KeyBinding, Menu, MenuItem, SystemMenuType};
-use library::MixFile;
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
@@ -15,19 +14,13 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("alt-cmd-h", HideOthers, None),
         KeyBinding::new("cmd-o", OpenFolder, None),
         KeyBinding::new("shift-cmd-o", OpenMix, None),
+        KeyBinding::new("cmd-p", PlayOrPause, None),
+        KeyBinding::new("cmd-1", ShowMusic, None),
+        KeyBinding::new("cmd-2", ShowMixes, None),
         KeyBinding::new("cmd-w", Close, None),
         KeyBinding::new("cmd-m", Minimize, None),
         KeyBinding::new("ctrl-cmd-f", FullScreen, None),
     ]);
-    show(Vec::new(), cx);
-}
-
-/// Shows the menus, with these mixes to choose from.
-pub(crate) fn show(mixes: Vec<MixFile>, cx: &App) {
-    let has_none = mixes.is_empty();
-    let mixes = mixes
-        .into_iter()
-        .map(|MixFile { name, path }| MenuItem::action(name, PerformMix { path }));
     cx.set_menus([
         Menu::new("Open DJ").items([
             MenuItem::action("About Open DJ", About),
@@ -45,10 +38,14 @@ pub(crate) fn show(mixes: Vec<MixFile>, cx: &App) {
         Menu::new("File").items([
             MenuItem::action("Open Folder…", OpenFolder),
             MenuItem::action("Perform Mix…", OpenMix),
-            MenuItem::submenu(Menu::new("Mixes").items(mixes).disabled(has_none)),
             MenuItem::separator(),
             MenuItem::action("Close", Close),
         ]),
+        Menu::new("View").items([
+            MenuItem::action("Music", ShowMusic),
+            MenuItem::action("Mixes", ShowMixes),
+        ]),
+        Menu::new("Controls").items([MenuItem::action("Play or Pause", PlayOrPause)]),
         // The system knows this one by its name, and adds to it.
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),

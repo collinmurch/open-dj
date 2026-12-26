@@ -3,6 +3,7 @@
 use crate::{
     Control, DjView,
     motion::{Glide, Glow, Motion},
+    tabs::Tab,
     theme,
     view::Grip,
 };
@@ -136,17 +137,24 @@ impl Scroll {
 impl DjView {
     /// The list in the bottom pane.
     fn scroll(&self) -> &Scroll {
-        self.page().map_or(&self.scroll, |page| &page.scroll)
+        match (self.tab(), self.page()) {
+            (Tab::Performance, Some(page)) => &page.scroll,
+            (Tab::Mixes, _) => &self.mixes.scroll,
+            _ => &self.scroll,
+        }
     }
 
     fn scroll_mut(&mut self) -> &mut Scroll {
-        if self.is_showing_mix()
-            && let Some(performance) = &mut self.performance
-            && let Some(page) = &mut performance.page
-        {
-            return &mut page.scroll;
+        let tab = self.tab();
+        let performance = self.performance.as_mut();
+        match (
+            tab,
+            performance.and_then(|performance| performance.page.as_mut()),
+        ) {
+            (Tab::Performance, Some(page)) => &mut page.scroll,
+            (Tab::Mixes, _) => &mut self.mixes.scroll,
+            _ => &mut self.scroll,
         }
-        &mut self.scroll
     }
 
     pub fn has_scrollbar(&self) -> bool {
@@ -174,7 +182,9 @@ impl DjView {
     /// Whoever scrolls the text of a mix may be looking at another part of it.
     pub(crate) fn scrolled_by_hand(&mut self, cx: &mut Context<Self>) {
         self.scroll_mut().stop();
-        if let Some(page) = self.page_mut() {
+        if self.tab() == Tab::Performance
+            && let Some(page) = self.page_mut()
+        {
             page.is_scrolled_by_hand = true;
         }
         cx.notify();

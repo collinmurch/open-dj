@@ -99,7 +99,7 @@ fn rendering_never_touches_the_heap() {
     }
     assert_eq!(rig.engine.snapshot().to_perform, 1);
     rig.engine.render(
-        [Command::DropScore],
+        [Command::Pause, Command::Resume, Command::DropScore],
         Output {
             main: &mut [],
             cue: &mut [],

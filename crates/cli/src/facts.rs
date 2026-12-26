@@ -104,6 +104,9 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     add("phase_error".into(), state.phase_error().into());
     let selected = view.selected().map(|entry| entry.title.as_str());
     add("selected".into(), selected.into());
+    add("tab".into(), view.tab().title().into());
+    let mixes = view.mixes().collect::<Vec<_>>().join(", ");
+    add("mixes".into(), mixes.as_str().into());
     add("performing".into(), view.is_performing().into());
     add(
         "line".into(),

@@ -3,6 +3,7 @@
 use crate::{
     Control, DjView,
     motion::{Glide, Glow},
+    tabs,
     theme::{self, HAIRLINE},
     view::Grip,
 };
@@ -20,8 +21,7 @@ const LEAST_DECK_HEIGHT: f32 = 180.0;
 /// Any narrower, and the words on its buttons meet their keys.
 const LEAST_DECK_WIDTH: f32 = 326.0;
 pub const LEAST_MIXER: f32 = 498.0;
-/// Room for one row.
-const LEAST_LIBRARY: f32 = 44.0;
+const LEAST_LIBRARY: f32 = tabs::LEAST_HEIGHT;
 /// How near an edge must come to its original place to jump to it.
 const SNAP: f32 = 10.0;
 
@@ -112,6 +112,11 @@ impl Panels {
             0.0 => 0.0,
             strip => 2.0 * (strip + HAIRLINE),
         }
+    }
+
+    /// The height of the waveforms and the decks: all that a mix plays with.
+    pub fn board(&self) -> f32 {
+        self.strips() + self.decks
     }
 
     /// The middle of an edge, down or across the window.
@@ -304,6 +309,15 @@ impl DjView {
             from: self.shown,
             along,
         });
+    }
+
+    /// Opens the pane at the bottom, if it is closed.
+    pub(crate) fn open_library(&mut self, cx: &mut Context<Self>) {
+        if !self.layout.library_open {
+            self.layout.library_open = true;
+            self.begin_settling();
+            self.save_state(cx);
+        }
     }
 
     fn grip_edge(&mut self, edge: Edge, pointer: Point<Pixels>, cx: &mut Context<Self>) {

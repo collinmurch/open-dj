@@ -3,8 +3,7 @@
 //! What happens is up to whoever has what it takes: the view for the music, and here for the app and
 //! its window.
 
-use gpui::{Action, App, PromptLevel, Window, actions};
-use std::path::PathBuf;
+use gpui::{App, PromptLevel, Window, actions};
 
 actions!(
     open_dj,
@@ -20,18 +19,16 @@ actions!(
         OpenFolder,
         /// Asks for a mix, and performs it.
         OpenMix,
+        /// Plays or pauses the mix being performed, or else the decks.
+        PlayOrPause,
+        ShowMusic,
+        ShowMixes,
         Close,
         Minimize,
         Zoom,
         FullScreen
     ]
 );
-
-#[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = open_dj, no_json)]
-pub struct PerformMix {
-    pub path: PathBuf,
-}
 
 pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());

@@ -61,11 +61,11 @@ impl DjView {
     pub(crate) fn area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         self.place(control)
             .on_hover(cx.listener(move |view, inside, _, cx| {
-                if let Control::Row(index) = control {
+                if let Control::Row(_) | Control::Mix(_) = control {
                     // Still so over the buttons on it.
                     if *inside {
-                        view.pointed_row = Some(index);
-                    } else if view.pointed_row == Some(index) {
+                        view.pointed_row = Some(control);
+                    } else if view.pointed_row == Some(control) {
                         view.pointed_row = None;
                     }
                 }
@@ -192,10 +192,14 @@ impl DjView {
     pub(crate) fn plain_button(
         &self,
         control: Control,
-        name: &'static str,
-        label: SharedString,
+        face: Face,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let (name, label) = match face {
+            Face::Text(label) => (None, Some(label)),
+            Face::Icon(name) => (Some(name), None),
+            Face::Both(name, label) => (Some(name), Some(label)),
+        };
         self.worked(control, Role::Button, cx)
             .h(theme::BUTTON)
             .max_w(px(220.0))
@@ -208,10 +212,45 @@ impl DjView {
             .text_size(theme::BODY)
             .bg(self.shade(control, theme::raised(), theme::hovered()))
             .active(|style| style.bg(theme::handle()))
-            .child(icon(name, 13.0, theme::muted()))
-            .child(div().truncate().child(label))
+            .children(name.map(|name| icon(name, 13.0, theme::muted())))
+            .children(label.map(|label| div().truncate().child(label)))
             // What is under it would take this for a press of its own.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+
+    /// Whether a row is the one with buttons on it: the one pointed at, or else the one selected.
+    pub(crate) fn is_row_in_hand(&self, row: Control, is_selected: bool) -> bool {
+        self.pointed_row
+            .map_or(is_selected, |pointed| pointed == row)
+    }
+
+    /// A small button on a row, for what can be done with that. `key` works it.
+    pub(crate) fn row_button(
+        &self,
+        control: Control,
+        name: &'static str,
+        is_lit: bool,
+        accent: Hsla,
+        key: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let faint = theme::selected().blend(accent.opacity(0.2));
+        let background = self.shade(control, if is_lit { accent } else { faint }, accent);
+        let ink = if is_lit { theme::ink() } else { accent };
+        let ink = self.shade(control, ink, theme::ink());
+        self.worked(control, Role::Button, cx)
+            .h(px(20.0))
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .rounded(theme::SLIGHTLY_ROUND)
+            .text_size(theme::LABEL)
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(background)
+            .text_color(ink)
+            .child(name)
+            .children(key.map(|key| key_hint(key, ink)))
     }
 
     /// A line in a list, as wide as the list is.

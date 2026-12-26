@@ -54,6 +54,11 @@ pub enum Command {
     DropScore,
     /// Stops every control that is on its way somewhere, where it has got to.
     Settle,
+    /// Stops every deck that is playing, and the score with whatever it is moving. All is silent, even
+    /// an echo.
+    Pause,
+    /// Goes on from there, with the decks that `Pause` stopped, unless they have been used since.
+    Resume,
     /// Goes over to an engine that has been somewhere else, such as one that has rehearsed. The
     /// headphones stay as they are.
     Become(Box<Engine>),

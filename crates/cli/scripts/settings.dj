@@ -11,10 +11,11 @@ expect edited == settings.toml
 settings library.folder = '{here}/mixes'
 expect message == ""
 expect mixes == "bass_swap, cuts, late_song, long_opening"
-settings library.folder = '{output}/music'; mixes.folder = '{here}'
+settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
 expect message == "2 tracks"
 expect row.1 == "Night Bus"
-choose File > Mixes > mixes/bass_swap
+click tab.mixes
+double mix.0
 wait 1
 expect performing == true
 expect a.deck == "Glass Harbour"
@@ -27,6 +28,7 @@ expect performing == true
 expect a.play == true
 expect main.gap_ms < 5
 click stop_mix
+click tab.music
 expect row.1 == "Night Bus"
 
 # Put right, there is nothing left to say. Neither is there if the file was only looked at.

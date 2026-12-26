@@ -7,7 +7,7 @@ use crate::{
     performance::Performance,
     scroll::{MARGIN, Scroll},
     theme::{self, HAIRLINE},
-    widgets::number,
+    widgets::{Face, number},
 };
 use gpui::{
     Context, FontWeight, HighlightStyle, MouseButton, Pixels, SharedString, StyledText, Task, div,
@@ -193,10 +193,6 @@ impl DjView {
         self.performance.as_mut()?.page.as_mut()
     }
 
-    pub(crate) fn is_showing_mix(&self) -> bool {
-        self.page().is_some()
-    }
-
     /// Whether the text of the mix is somewhere else than the mix.
     pub(crate) fn is_looking_elsewhere(&self) -> bool {
         self.page().is_some_and(|page| page.is_elsewhere)
@@ -249,7 +245,7 @@ impl DjView {
         let words = self.label(Control::Follow);
         let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
             let back = self
-                .plain_button(Control::Follow, "loop", words, cx)
+                .plain_button(Control::Follow, Face::Both("loop", words), cx)
                 .border_1()
                 .border_color(theme::handle())
                 .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)));

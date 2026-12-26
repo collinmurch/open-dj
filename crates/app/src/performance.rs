@@ -6,6 +6,7 @@ use crate::{
     mix::Mix,
     mix_panel::Page,
     rehearsal::{Load, Rehearsal},
+    tabs::Tab,
 };
 use anyhow::Context as _;
 use engine::{Command, DeckCommand, Engine, Pace, Step, Track};
@@ -41,8 +42,12 @@ pub(crate) struct Performance {
     target: usize,
     /// Finds the way there.
     going: Option<Task<()>>,
+    /// It was paused on the way.
+    pauses_on_arrival: bool,
     /// What the mix has moved lately, and until when to say so.
     shown: Vec<(Control, Instant)>,
+    /// When that was last seen to.
+    seen: Instant,
     _ticking: Task<()>,
 }
 
@@ -117,17 +122,24 @@ impl DjView {
 
     /// Performs lines without showing them, on the decks as they are.
     pub fn perform(&mut self, lines: Vec<Line>, cx: &mut Context<Self>) {
-        self.send(Command::DropScore, cx);
         self.start_performing(None, lines, cx);
     }
 
     fn start_performing(&mut self, page: Option<Page>, lines: Vec<Line>, cx: &mut Context<Self>) {
         self.stop_performing(cx);
+        self.send(Command::DropScore, cx);
         self.status = None;
+        if page.is_some() {
+            self.choose_tab(Tab::Performance, cx);
+        }
         let ticking = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                if view.update(cx, Self::advance_performance).is_err() {
+                let advance = |view: &mut Self, cx: &mut Context<Self>| {
+                    view.advance_performance(cx);
+                    view.tell_desktop();
+                };
+                if view.update(cx, advance).is_err() {
                     return;
                 }
             }
@@ -142,7 +154,9 @@ impl DjView {
             next: Next::Unread,
             target: 0,
             going: None,
+            pauses_on_arrival: false,
             shown: Vec::new(),
+            seen: cx.background_executor().now(),
             _ticking: ticking,
         });
         self.advance_performance(cx);
@@ -247,11 +261,18 @@ impl DjView {
         // Someone following along sees the last move to its end.
         let is_still = performance.page.is_none() || !self.snapshot.easing;
         let is_over = performance.performed == lines.len();
-        Ok(is_over && is_still && performance.going.is_none())
+        Ok(is_over && is_still && !self.snapshot.paused && performance.going.is_none())
     }
 
     fn show_performed(&mut self, performance: &mut Performance, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
+        let since = now - mem::replace(&mut performance.seen, now);
+        if self.snapshot.paused {
+            // What it moves has as far to go as before.
+            for (_, until) in &mut performance.shown {
+                *until += since;
+            }
+        }
         let before = performance.performed;
         performance.performed = (self.snapshot.performed as usize).min(performance.sent);
         for line in &performance.lines[before..performance.performed] {
@@ -351,6 +372,7 @@ impl DjView {
         });
         performance.target = target;
         performance.going = Some(going);
+        performance.pauses_on_arrival = false;
         cx.notify();
     }
 
@@ -365,7 +387,24 @@ impl DjView {
         performance.is_ready = false;
         performance.next = Next::Unread;
         performance.shown.clear();
+        let pauses = mem::take(&mut performance.pauses_on_arrival);
         self.send(Command::Become(Box::new(engine)), cx);
+        if pauses {
+            self.send(Command::Pause, cx);
+        }
+    }
+
+    /// The engine that the mix goes over to knows nothing of a pause while the way there is found.
+    pub(crate) fn pause_on_arrival(&mut self, pauses: bool) {
+        if let Some(performance) = &mut self.performance {
+            performance.pauses_on_arrival = pauses && performance.is_going();
+        }
+    }
+
+    /// Whether anything about it changes by itself.
+    pub(crate) fn is_performance_moving(&self) -> bool {
+        let is_moving = |performance: &Performance| performance.is_going() || !self.snapshot.paused;
+        self.performance.as_ref().is_some_and(is_moving)
     }
 
     fn find_times(&self, mut rehearsal: Rehearsal, cx: &mut Context<Self>) -> Task<()> {

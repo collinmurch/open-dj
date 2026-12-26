@@ -22,8 +22,9 @@ Finder.
 
 ### Settings
 
-Choose Open DJ › Settings…, or press `⌘,`, to edit `~/.config/open-dj/settings.toml`. Save it and go back
-to the app, and it follows. A mistake is pointed out in the title bar, and changes nothing.
+Choose Open DJ › Settings…, or press `⌘,`, to edit `~/.config/open-dj/settings.toml` in the app that you
+have chosen for such files. Save it and go back to the app, and it follows. A mistake is pointed out in
+the title bar, and changes nothing.
 
 ```toml
 version = 1
@@ -35,8 +36,8 @@ folder = "~/Music"
 folder = "~/Developer/open-dj/mixes"
 ```
 
-Every mix in the mixes folder, however deep, is under File › Mixes. Without one, they are looked for
-among your music. A folder or a track that you open or drop in is there until you quit.
+Every mix in the mixes folder, however deep, is in the Mixes tab. Without one, they are looked for among
+your music. A folder or a track that you open or drop in is there until you quit.
 
 ### Playing
 
@@ -86,15 +87,21 @@ deck B. Tap space twice for the middle.
 Cue returns a deck to its marked starting place and stops. Stopped there, hold it to listen from that
 place. Stopped anywhere else, the button reads Set Cue and moves the mark.
 
+**Everything at once.** The button beside the title, `⌘P` and the play key of a keyboard or headphones
+pause whatever is playing, and then play what they paused, still in step. While a mix is performed, they
+pause and play that. With nothing to go on with, they play the mix selected in the Mixes tab.
+
 **The window.** Drag the line between two panels to resize them, or far enough to close the waveforms,
 the mixer or the library. It catches at its original place, and a double click returns it there. Keys
 go on working for whatever is closed.
 
 ## Mixes as text
 
-A mix can be written down, performed by the app, and followed on screen as it happens. Choose it from
-File › Mixes, choose File › Perform Mix to find it elsewhere, drop it on the window, or
-`make release MIX=mixes/tech-house.dj`.
+A mix can be written down, performed by the app, and followed on screen as it happens. The Mixes tab
+(`⌘2`; `⌘1` is the music) lists yours: double click one or press Play, or drag it onto the decks. Edit
+opens it in the text editor that the settings open in. To perform one from elsewhere, choose File ›
+Perform Mix, drop it on the window, or `make release MIX=mixes/tech-house.dj`. Its text has a tab of its
+own for as long as it lasts, so you can go on browsing.
 
 ```
 section "Trade the bass"

@@ -13,7 +13,7 @@ double edge.decks
 wait 0.3
 grab edge.decks
 move 0 -400 0.3
-wait 0.05
+wait 0.02
 expect redrawing == true
 wait 0.3
 expect redrawing == false

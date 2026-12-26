@@ -21,7 +21,9 @@ icons!(
     "close",
     "less",
     "more",
-    "loop"
+    "loop",
+    "music",
+    "mix"
 );
 
 impl AssetSource for Assets {

@@ -5,7 +5,7 @@ use crate::{
     layout::BAR,
     motion::Glow,
     theme::{self, HAIRLINE},
-    widgets::{floating, icon},
+    widgets::{Face, floating, icon},
 };
 use gpui::{
     Anchor, Context, Div, MouseButton, MouseDownEvent, Role, Window, anchored, deferred, div,
@@ -21,19 +21,23 @@ impl DjView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        // Without its rows, the library still shows which track would be loaded.
+        // Without its rows, a list still shows which of them is selected.
         let is_open = self.panels().library > 0.0;
-        let selected = self.selected().filter(|_| !is_open);
+        let selected = self.selected_name().filter(|_| !is_open);
         let name = self.page().map(|page| page.name.clone());
         let (words, color) = match (&self.status, name, selected) {
             (Some(_), ..) => (self.message(), theme::warning()),
             (None, Some(name), _) => (name, theme::text()),
-            (None, None, Some(entry)) => (entry.title.clone().into(), theme::text()),
+            (None, None, Some(name)) => (name, theme::text()),
             (None, None, None) => (self.message(), theme::muted()),
         };
-        let close = self.is_showing_mix().then(|| {
-            self.plain_button(Control::StopMix, "close", "Close Mix".into(), cx)
-                .on_click(cx.listener(|view, _, _, cx| view.stop_performing(cx)))
+        let close = self.page().is_some().then(|| {
+            self.plain_button(
+                Control::StopMix,
+                Face::Both("close", "Close Mix".into()),
+                cx,
+            )
+            .on_click(cx.listener(|view, _, _, cx| view.stop_performing(cx)))
         });
         let inset = if window.is_fullscreen() {
             theme::INSET
@@ -58,10 +62,12 @@ impl DjView {
                     .flex_1()
                     .min_w_0()
                     .px_2()
-                    .truncate()
-                    .text_center()
-                    .text_color(color)
-                    .child(words),
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .child(div().truncate().text_color(color).child(words))
+                    .child(self.play_or_pause_button(cx)),
             )
             .child(self.output_menu(Bus::Main, "speaker", cx))
             .child(self.output_menu(Bus::Headphones, "headphones", cx))
@@ -93,7 +99,7 @@ impl DjView {
         let is_open = self.menu == Some(bus);
         let glow = self.motion.glow(control, Glow::Open, is_open);
         let button = self
-            .plain_button(control, name, self.outputs.current(bus), cx)
+            .plain_button(control, Face::Both(name, self.outputs.current(bus)), cx)
             .child(icon("chevron", 10.0, theme::muted()))
             .aria_expanded(is_open)
             .when(is_open, |button| button.bg(theme::hovered()))

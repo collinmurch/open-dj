@@ -9,6 +9,8 @@ pub struct Score {
     pub beats: f64,
     /// How many steps are finished.
     pub performed: u64,
+    /// Paused, so nothing is performed and no time goes by.
+    pub is_held: bool,
 }
 
 impl Default for Score {
@@ -18,6 +20,7 @@ impl Default for Score {
             seconds: 0.0,
             beats: 0.0,
             performed: 0,
+            is_held: false,
         }
     }
 }
@@ -47,6 +50,7 @@ impl Score {
     pub fn clear(&mut self) {
         self.steps.clear();
         self.performed = 0;
+        self.is_held = false;
     }
 
     /// Those still to be loaded.
@@ -68,6 +72,9 @@ impl Score {
     }
 
     pub fn advance(&mut self, seconds: f64, beat: f64) {
+        if self.is_held {
+            return;
+        }
         self.seconds += seconds;
         self.beats += seconds / beat;
     }
