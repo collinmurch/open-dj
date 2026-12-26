@@ -167,8 +167,8 @@ for that song still come when they would have, for the sake of the other deck. T
 plays and pauses the whole mix, and leaves a deck that you have stopped as it is.
 
 Click a line to go to five seconds before it, or as many as your settings
-say, forwards or back. The mix goes on from there if it is playing, and waits there if it is paused,
-unless you double click, which plays it from there; a section leads to the first line in it, and one
+say, forwards or back. The mix goes on from there if anything is playing, and waits there if all is paused.
+Double click, and it always plays from there. A section leads to the first line in it, and one
 inside an `every` to its first round. The line stays marked, counting down, until it happens. It sounds
 as it would have if the mix had been played that far, because the last of it has been, silently, from the
 nearest place that the engine remembers. That takes a tenth or two of a second, however long the mix is.

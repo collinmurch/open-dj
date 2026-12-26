@@ -399,13 +399,18 @@ impl DjView {
     }
 
     /// Goes to a little before a line of the text, or before the next that does anything, and goes on from
-    /// there unless it is paused. What is playing goes on until that is ready.
+    /// there if anything is playing, even only a deck that a hand has started. What is playing goes on until
+    /// that is ready.
     pub(crate) fn go_to_line(&mut self, number: usize, cx: &mut Context<Self>) {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
         let mut lines = performance.lines.iter();
         if let Some(target) = lines.position(|line| line.row + 1 >= number) {
+            let mut decks = self.snapshot.decks.iter();
+            let is_heard = decks.any(|deck| deck.playing && !deck.listening);
+            performance.plays_there |=
+                self.snapshot.paused && is_heard && !performance.is_opening();
             self.go_to(&mut performance, target, cx);
         }
         self.performance = Some(performance);
