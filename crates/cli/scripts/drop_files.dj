@@ -36,7 +36,7 @@ drop mixes/bass_swap.dj row.0
 wait 0.5
 expect performing == true
 expect a.play == false
-click stop_mix
+click eject_mix
 drop ../tests a.deck
 expect message == ""
 expect tracks == 0

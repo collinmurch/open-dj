@@ -150,10 +150,10 @@ impl DjView {
             .children(self.scrollbar(has_moved, mark, cx))
     }
 
-    fn stop_tab_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn eject_tab_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         const AROUND: f32 = 3.0;
 
-        let control = Control::StopTab;
+        let control = Control::EjectTab;
         self.worked(control, Role::Button, cx)
             .flex_none()
             // The square is as far in as the icon at the other end.
@@ -161,10 +161,10 @@ impl DjView {
             .p(px(AROUND))
             .rounded(theme::SLIGHTLY_ROUND)
             .bg(self.shade(control, theme::handle().opacity(0.0), theme::handle()))
-            .child(icon("stop", ICON, theme::text()))
+            .child(icon("eject", ICON, theme::text()))
             // It is not the tab that is pressed.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|view, _, _, cx| view.stop_mix(cx)))
+            .on_click(cx.listener(|view, _, _, cx| view.eject_mix(cx)))
     }
 
     fn tab_row(&self, tab: Tab, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -180,7 +180,7 @@ impl DjView {
             theme::muted()
         };
         let label = self.tab_label(tab);
-        let stop = !self.is_closed(Control::StopTab) && tab == Tab::Performance;
+        let eject = !self.is_closed(Control::EjectTab) && tab == Tab::Performance;
         self.area(control, cx)
             .role(Role::Tab)
             .aria_label(label.clone())
@@ -195,7 +195,7 @@ impl DjView {
             .bg(background)
             .child(icon(tab.icon(), ICON, ink))
             .child(div().flex_1().truncate().child(label))
-            .children(stop.then(|| self.stop_tab_button(cx)))
+            .children(eject.then(|| self.eject_tab_button(cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| view.press(control, cx)),

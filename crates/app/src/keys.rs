@@ -14,7 +14,10 @@ pub enum KeyAction {
     /// Moves through the library with the trackpad for as long as the key is down.
     Browse,
     Crossfade(f32),
+    /// While a loop is held, makes it longer or shorter, as `ResizeLoop` does.
     MoveSelection(isize),
+    /// Makes any loop that is held so many times as long.
+    ResizeLoop(f64),
 }
 
 const fn press(deck: DeckId, control: DeckControl) -> KeyAction {
@@ -31,7 +34,7 @@ const fn press_or_ride(deck: DeckId, press: DeckControl, ride: DeckControl) -> K
 
 /// All under the left hand, as the right is on the trackpad. Deck A has the top two rows and deck B
 /// the bottom two, with the sliders in the middle so that each is next to its twin.
-pub const KEYMAP: [(&str, KeyAction); 31] = {
+pub const KEYMAP: [(&str, KeyAction); 33] = {
     use DeckControl::*;
     use DeckId::*;
     use KeyAction::*;
@@ -67,6 +70,8 @@ pub const KEYMAP: [(&str, KeyAction); 31] = {
         ("tab", Browse),
         ("up", MoveSelection(-1)),
         ("down", MoveSelection(1)),
+        ("left", ResizeLoop(0.5)),
+        ("right", ResizeLoop(2.0)),
     ]
 };
 
@@ -144,7 +149,9 @@ pub fn how_to(control: Control) -> Option<String> {
     let action = action_for(key, None)?;
     Some(match action {
         KeyAction::Press(_) if is_loop => {
-            format!("{key}; hold and slide to resize; with shift, roll")
+            format!(
+                "{key}; hold with option and slide, or press arrows, to resize; hold with shift to roll"
+            )
         }
         KeyAction::PressOrRide(pressed, _) if pressed == control => key.to_owned(),
         KeyAction::Press(_) => key.to_owned(),

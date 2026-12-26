@@ -16,7 +16,7 @@ hover line.33
 swipe 0 600 0.2
 wait 0.5
 expect line.33 == none
-expect follow == "Back to Now"
+expect follow == "Scroll to Now"
 shot elsewhere
 click follow
 wait 0.5
@@ -27,7 +27,7 @@ move 0 200 0.2
 release
 wait 0.3
 expect line.33 == none
-expect follow == "Back to Now"
+expect follow == "Scroll to Now"
 shot scrollbar
 click follow
 wait 0.5
@@ -36,7 +36,7 @@ expect line.33 != none
 # Scrolled back to it, it follows again.
 hover line.33
 swipe 0 200 0.2
-expect follow == "Back to Now"
+expect follow == "Scroll to Now"
 swipe 0 -200 0.2
 expect line.33 != none
 expect follow == none
@@ -47,7 +47,7 @@ expect follow == none
 
 # Clicking a line elsewhere goes there, and the text follows it from then on.
 swipe 0 -200 0.2
-expect follow == "Back to Now"
+expect follow == "Scroll to Now"
 click line.26
 wait 0.5
 expect line == 28

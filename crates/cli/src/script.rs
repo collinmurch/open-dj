@@ -29,7 +29,7 @@ folder PATH                     fill the library from real music
 perform PATH                    open a mix, as from the menu, and go on while it plays; PATH is from
                                 where the script is
 wait SECONDS                    let time pass
-key KEY                         tap a key; `dj map` lists them; shift-KEY holds shift too
+key KEY                         tap a key; `dj map` lists them; shift-KEY and alt-KEY hold that too
 hold KEY SECONDS                hold a key down
 press KEY                       press a key, and keep it down
 lift KEY                        let that key up

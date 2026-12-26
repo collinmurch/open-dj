@@ -236,7 +236,7 @@ impl DjView {
                 let choice = self.outputs.choices(self.menu?).into_iter().nth(index);
                 choice.map(|choice| choice.label)
             }
-            Control::Follow => Some("Back to Now".into()),
+            Control::Follow => Some("Scroll to Now".into()),
             Control::PlayAll => Some(self.play_or_pause_label()),
             Control::Tab(tab) => Some(self.tab_label(tab)),
             Control::Mix(index) => self.mixes.name(index),
@@ -293,8 +293,8 @@ impl DjView {
         match control {
             // What is opening is not there to be used yet.
             _ if self.is_settling() => true,
-            Control::StopMix => self.page().is_none(),
-            Control::StopTab => {
+            Control::EjectMix => self.page().is_none(),
+            Control::EjectTab => {
                 let tab = Control::Tab(Tab::Performance);
                 self.pointed_row != Some(tab) || self.is_closed(tab)
             }
@@ -576,6 +576,18 @@ impl DjView {
             self.send_deck(id, DeckCommand::Loop(Some(beats)), cx);
         }
         cx.notify();
+    }
+
+    /// Resizes every loop whose key or button is held down. Returns whether there is any.
+    fn resize_held_loops(&mut self, times: f64, cx: &mut Context<Self>) -> bool {
+        let held = DeckId::ALL.map(|id| {
+            let control = Control::Deck(id, DeckControl::Loop);
+            self.is_held(control) || self.rides.iter().any(|ride| ride.control == control)
+        });
+        for (id, _) in DeckId::ALL.into_iter().zip(held).filter(|(_, held)| *held) {
+            self.resize_loop(id, times, cx);
+        }
+        held.contains(&true)
     }
 
     pub(crate) fn slide(&mut self, control: Control, fraction: f32, cx: &mut Context<Self>) {
@@ -973,23 +985,34 @@ impl DjView {
         if stroke.key == "escape" && self.menu.take().is_some() {
             cx.notify();
         }
-        if stroke.modifiers.platform || stroke.modifiers.control || stroke.modifiers.alt {
+        if stroke.modifiers.platform || stroke.modifiers.control {
             return;
         }
         let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
         let Some(action) = keys::action_for(key, self.chord) else {
             return;
         };
+        let is_for_loops = matches!(
+            action,
+            KeyAction::Press(Control::Deck(_, DeckControl::Loop))
+                | KeyAction::ResizeLoop(_)
+                | KeyAction::MoveSelection(_)
+        );
+        if stroke.modifiers.alt && !is_for_loops {
+            return;
+        }
         if event.is_held && !matches!(action, KeyAction::MoveSelection(_)) {
             return;
         }
         self.chord = keys::chord_of(key).or(self.chord);
         match action {
-            // It acts at once, and while it is down fingers make it longer or shorter.
+            // It acts at once, unless option says only to change how long it is. While it is down, fingers
+            // make it longer or shorter.
             KeyAction::Press(control @ Control::Deck(id, DeckControl::Loop)) => {
-                match shift {
-                    true => self.roll(id, ROLL_BEATS, cx),
-                    false => self.press(control, cx),
+                if shift {
+                    self.roll(id, ROLL_BEATS, cx);
+                } else if !stroke.modifiers.alt {
+                    self.press(control, cx);
                 }
                 self.ride(control, cx);
             }
@@ -1011,7 +1034,15 @@ impl DjView {
                     }
                 }
             }
-            KeyAction::MoveSelection(rows) => self.move_selection(rows, cx),
+            KeyAction::ResizeLoop(times) => {
+                self.resize_held_loops(times, cx);
+            }
+            KeyAction::MoveSelection(rows) => {
+                let times = if rows < 0 { 2.0 } else { 0.5 };
+                if !self.resize_held_loops(times, cx) {
+                    self.move_selection(rows, cx);
+                }
+            }
         }
     }
 

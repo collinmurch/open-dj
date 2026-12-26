@@ -22,7 +22,7 @@ wait 4.5
 expect a.play == true
 expect b.play == true
 expect b.fader ~ 0.167 0.02
-click stop_mix
+click eject_mix
 
 # Any line can be gone to first, and it still waits.
 drop mixes/bass_swap.dj a.deck
@@ -41,10 +41,10 @@ wait 0.5
 expect a.play == true
 expect play_all == Pause
 
-# Stopped before it was played, it leaves the decks ready.
+# Ejected before it was played, it leaves the decks ready.
 drop mixes/bass_swap.dj a.deck
 wait 0.5
-click stop_mix
+click eject_mix
 wait 0.5
 expect performing == false
 expect a.play == false
@@ -55,7 +55,7 @@ expect a.play == true
 # One that cannot be loaded leaves the music alone.
 drop mixes/cuts.dj a.deck
 wait 0.5
-click stop_mix
+click eject_mix
 library Low_Tide:120:60
 double row.0
 click a.play

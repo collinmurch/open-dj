@@ -59,6 +59,78 @@ lift shift-6
 expect a.loop == none
 expect a.loop_length == 0.5
 
+# So do the arrow keys, for a loop held by its key or its button, or for a roll. Otherwise they go
+# through the library, and leave loops alone.
+key 6
+press 6
+expect a.loop == none
+key right
+expect a.loop_length == 1
+key left
+key down
+expect a.loop_length == 0.25
+key up
+expect a.loop_length == 0.5
+expect selected == house
+lift 6
+key right
+expect a.loop_length == 0.5
+key down
+expect selected == techno
+expect a.loop_length == 0.5
+grab a.loop
+expect a.loop == 0.5
+key right
+key right
+expect a.loop == 2
+release
+expect a.loop == 2
+grab a.loop
+key left
+key left
+release
+press shift-6
+key left
+expect a.loop == 0.25
+lift shift-6
+expect a.loop == none
+expect a.loop_length == 0.5
+
+# Two held together change together.
+press 6
+press n
+key right
+expect a.loop_length == 1
+expect b.loop_length == 16
+key left
+lift n
+lift 6
+key 6
+key n
+
+# With option, its key changes how long it is and never starts it or lets it go. A tap does nothing.
+press alt-6
+key alt-right
+expect a.loop == none
+expect a.loop_length == 1
+swipe 110 0 0.3
+expect a.loop == none
+expect a.loop_length == 4
+lift alt-6
+key alt-6
+expect a.loop == none
+key 6
+expect a.loop == 4
+press alt-6
+key alt-left
+expect a.loop == 2
+swipe 0 -110 0.3
+expect a.loop == 0.5
+lift alt-6
+expect a.loop == 0.5
+key 6
+expect a.loop == none
+
 # There is a shortest and a longest.
 click a.loop_halve
 click a.loop_halve

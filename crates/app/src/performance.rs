@@ -42,6 +42,8 @@ pub(crate) struct Performance {
     target: usize,
     /// Finds the way there.
     going: Option<Task<()>>,
+    /// Paused, it is to be played once it is there.
+    plays_there: bool,
     /// It is not to play as soon as it is open.
     opens_paused: bool,
     /// What the mix has moved lately, and until when to say so.
@@ -169,6 +171,7 @@ impl DjView {
             next: Next::Unread,
             target: 0,
             going: None,
+            plays_there: false,
             opens_paused: waits,
             shown: Vec::new(),
             seen: cx.background_executor().now(),
@@ -179,7 +182,7 @@ impl DjView {
     }
 
     /// Stops the music, and puts the mix away. The decks can go on from there without it.
-    pub(crate) fn stop_mix(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn eject_mix(&mut self, cx: &mut Context<Self>) {
         self.send(Command::Pause, cx);
         self.put_mix_away(cx);
     }
@@ -361,6 +364,17 @@ impl DjView {
         self.performance = Some(performance);
     }
 
+    /// Plays the mix from the line last gone to. On the way there, nothing is heard of where it was.
+    pub(crate) fn play_from_there(&mut self, cx: &mut Context<Self>) {
+        let is_paused = self.is_performance_paused();
+        self.open_paused(false);
+        match &mut self.performance {
+            Some(performance) if performance.is_going() => performance.plays_there = is_paused,
+            Some(_) if is_paused => self.send(Command::Resume, cx),
+            _ => {}
+        }
+    }
+
     fn go_to(&self, performance: &mut Performance, target: usize, cx: &mut Context<Self>) {
         let Some(loads) = &performance.loads else {
             return;
@@ -381,6 +395,7 @@ impl DjView {
                     Err(error) => {
                         if let Some(performance) = &mut view.performance {
                             performance.target = 0;
+                            performance.plays_there = false;
                             if performance.sent == 0 {
                                 view.put_mix_away(cx);
                             }
@@ -402,6 +417,7 @@ impl DjView {
             return;
         };
         let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
+        let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.sent = performance.performed + snapshot.to_perform;
@@ -415,6 +431,8 @@ impl DjView {
         self.send(Command::Become(Box::new(engine)), cx);
         if is_opening && opens_paused {
             self.send(Command::Pause, cx);
+        } else if plays_there {
+            self.send(Command::Resume, cx);
         }
     }
 
@@ -422,6 +440,7 @@ impl DjView {
     pub(crate) fn open_paused(&mut self, is_paused: bool) {
         if let Some(performance) = &mut self.performance {
             performance.opens_paused = is_paused;
+            performance.plays_there = false;
         }
     }
 

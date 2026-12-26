@@ -42,7 +42,7 @@ pub(crate) fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Drawn>) ->
                 let last = beats.partition_point(|&beat| beat < frame(start + span));
                 window.paint_layer(|window| {
                     for beat in &beats[first..last] {
-                        let color = theme::bright().opacity(0.35);
+                        let color = theme::beat(id);
                         paint_marker(x(beat / track.sample_rate), px(1.0), color, bounds, window);
                     }
                 });

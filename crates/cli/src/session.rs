@@ -569,11 +569,12 @@ fn menu_items(cx: &App, names: &[&str]) -> anyhow::Result<Vec<OwnedMenuItem>> {
     Ok(items)
 }
 
-/// What macOS reports for a key, which may be written after `shift-`.
+/// What macOS reports for a key, which may be written after `shift-` or `alt-`.
 fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
-    let (shift, name) = match key.strip_prefix("shift-") {
-        Some(name) => (true, name),
-        None => (false, key),
+    let (shift, alt, name) = match key.split_once('-') {
+        Some(("shift", name)) => (true, false, name),
+        Some(("alt", name)) => (false, true, name),
+        _ => (false, false, key),
     };
     let (name, _) = KEYMAP
         .iter()
@@ -591,5 +592,6 @@ fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
     };
     let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
     stroke.modifiers.shift = shift && symbol.is_none();
+    stroke.modifiers.alt = alt;
     Ok(stroke)
 }

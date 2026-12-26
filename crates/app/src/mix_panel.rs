@@ -6,19 +6,19 @@ use crate::{
     motion::{Glow, Motion},
     performance::Performance,
     scroll::{MARGIN, Scroll},
-    theme::{self, HAIRLINE},
+    theme,
     widgets::{Face, number},
 };
 use engine::Timeline;
 use gpui::{
-    Context, FontWeight, HighlightStyle, MouseButton, Pixels, SharedString, StyledText, Task, div,
-    prelude::*, px, uniform_list,
+    Context, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, Pixels, SharedString,
+    StyledText, Task, div, prelude::*, px, uniform_list,
 };
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 const ROW: Pixels = px(22.0);
-/// Where the times are.
-const GUTTER: f32 = 64.0;
+/// As wide as the times get.
+const TIME: Pixels = px(40.0);
 
 enum Kind {
     Title,
@@ -231,34 +231,29 @@ impl DjView {
                 .py(px(MARGIN))
                 .size_full()
         });
-        let line = div()
-            .absolute()
-            .top_0()
-            .left(px(GUTTER))
-            .w(px(HAIRLINE))
-            .h_full()
-            .bg(theme::hairline());
+        let now = self.performance.as_ref().and_then(Performance::row_now);
+        let is_above = |page: &Page| now.is_some_and(|row| page.scroll.is_above(row));
+        let is_above = self.page().is_some_and(is_above);
+        let arrow = if is_above { "up" } else { "down" };
         let words = self.label(Control::Follow);
         let back = words.filter(|_| self.is_looking_elsewhere()).map(|words| {
             let back = self
-                .plain_button(Control::Follow, Face::Both("loop", words), cx)
+                .plain_button(Control::Follow, Face::Both(arrow, words), cx)
                 .border_1()
                 .border_color(theme::handle())
                 .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)));
             div()
                 .absolute()
-                .bottom(px(theme::INSET))
+                .map(|side| match is_above {
+                    true => side.top(px(theme::INSET)),
+                    false => side.bottom(px(theme::INSET)),
+                })
                 .w_full()
                 .flex()
                 .justify_center()
                 .child(back)
         });
-        div()
-            .relative()
-            .size_full()
-            .children(list)
-            .child(line)
-            .children(back)
+        div().relative().size_full().children(list).children(back)
     }
 
     fn mix_row(&self, row: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -287,13 +282,13 @@ impl DjView {
         // It was the last to happen, and fades as the next one lights.
         let glow = self.motion.glow(control, Glow::Performed, is_now);
         let time = number(self.time_beside(row).unwrap_or_default())
-            .w(px(GUTTER - theme::INSET))
-            .pr(px(theme::INSET))
+            .flex_none()
+            .w(TIME)
             .text_right()
             .text_size(theme::LABEL)
             .map(|time| match is_now {
                 true => time.font_weight(FontWeight::SEMIBOLD),
-                false => time.text_color(theme::muted()),
+                false => time.text_color(theme::faint()),
             });
         self.list_row(control, ROW, is_now, cx)
             .pl_0()
@@ -326,7 +321,13 @@ impl DjView {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, _, cx| view.press(control, cx)),
+                // The text may have moved since the first of two clicks, so the second is about the same line.
+                cx.listener(
+                    move |view, event: &MouseDownEvent, _, cx| match event.click_count {
+                        2 => view.play_from_there(cx),
+                        _ => view.press(control, cx),
+                    },
+                ),
             )
     }
 }
