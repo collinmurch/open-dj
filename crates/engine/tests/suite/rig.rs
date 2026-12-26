@@ -1,5 +1,6 @@
 use engine::{
-    BeatGrid, Command, DeckCommand, DeckId, Engine, Frame, Output, Snapshot, Track, TrackId,
+    BeatGrid, Command, DeckCommand, DeckId, Engine, Frame, Output, Snapshot, Step, Timeline, Track,
+    TrackId,
 };
 use std::sync::Arc;
 
@@ -61,6 +62,13 @@ impl Rig {
         }
         (main, cue)
     }
+}
+
+/// An engine that is `lead` seconds from having performed the first `count` of `steps`.
+pub fn rehearse(rate: f64, steps: &[Step], count: usize, lead: f64) -> Option<Engine> {
+    let timeline = Timeline::new(rate, steps);
+    let way = timeline.way(count, lead)?;
+    Some(timeline.go(&way, steps))
 }
 
 pub fn peak(frames: &[Frame]) -> f32 {

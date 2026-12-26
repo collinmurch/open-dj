@@ -101,7 +101,7 @@ impl Dial {
     }
 
     pub fn advance(&mut self, seconds: f64) {
-        if self.is_held {
+        if !self.is_easing() {
             return;
         }
         let left = self.goal - self.value;
@@ -191,7 +191,7 @@ impl Biquad {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Eq {
     sample_rate: f32,
     dials: [Dial; 3],
@@ -240,15 +240,17 @@ impl Eq {
         self.dials.each_ref().map(|dial| dial.value)
     }
 
+    /// Moves the knobs.
+    pub fn advance(&mut self, seconds: f64) {
+        self.dials.iter_mut().for_each(|dial| dial.advance(seconds));
+    }
+
     /// Retunes filters that are still gliding. Call once per chunk.
     pub fn glide(&mut self, frames: usize) {
         let rate = f64::from(self.sample_rate);
-        for ((band, (db, filter)), dial) in Band::ALL
-            .into_iter()
-            .zip(&mut self.bands)
-            .zip(&mut self.dials)
+        for ((band, (db, filter)), dial) in
+            Band::ALL.into_iter().zip(&mut self.bands).zip(&self.dials)
         {
-            dial.advance(frames as f64 / rate);
             db.target = dial.value;
             if !db.is_settled() {
                 let db = db.step(Smooth::coefficient(rate, frames));
@@ -265,7 +267,7 @@ impl Eq {
 }
 
 /// Repeats the last beat, each time quieter.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Echo {
     sample_rate: f64,
     pub dial: Dial,
@@ -296,10 +298,21 @@ impl Echo {
         self.sample_rate = sample_rate;
     }
 
-    /// Moves the knob. Call once per chunk. The beat, in seconds, is taken when it is turned up, as
+    /// Forgets all it has heard, and can hear more or not.
+    pub fn empty(&mut self, has_room: bool) {
+        let length = if has_room { Self::MOST } else { 0 };
+        self.memory = vec![Frame::default(); length].into();
+    }
+
+    /// How much it fades in so many frames, as a power of e. `None` while it is off.
+    pub fn fades(&self, frames: usize) -> Option<f32> {
+        let repeats = frames as f32 / self.length as f32;
+        (self.dial.value > 0.0).then(|| -libm::logf(self.dial.value) * repeats)
+    }
+
+    /// Follows the knob. Call once per chunk. The beat, in seconds, is taken when it is turned up, as
     /// it may be another track's before the last repeat.
-    pub fn glide(&mut self, frames: usize, beat: f64) {
-        self.dial.advance(frames as f64 / self.sample_rate);
+    pub fn glide(&mut self, beat: f64) {
         if self.amount.current() == 0.0 {
             let length = libm::round(beat * self.sample_rate) as usize;
             self.length = length.clamp(1, Self::MOST);
@@ -331,7 +344,7 @@ impl Echo {
 }
 
 /// One knob that takes away the highs one way, and the lows the other.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Filter {
     sample_rate: f32,
     pub dial: Dial,
@@ -372,10 +385,9 @@ impl Filter {
         }
     }
 
-    /// Moves the knob and retunes. Call once per chunk.
+    /// Follows the knob. Call once per chunk.
     pub fn glide(&mut self, frames: usize) {
         let rate = f64::from(self.sample_rate);
-        self.dial.advance(frames as f64 / rate);
         self.amount.target = self.dial.value;
         if !self.amount.is_settled() {
             self.amount.step(Smooth::coefficient(rate, frames));

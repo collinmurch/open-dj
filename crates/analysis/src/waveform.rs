@@ -1,4 +1,4 @@
-use crate::Audio;
+use engine::Track;
 use std::f32::consts::TAU;
 
 /// Peak level of each `Band` over time, scaled so the loudest peak is 255.
@@ -11,13 +11,13 @@ pub struct Waveform {
 impl Waveform {
     pub const BINS_PER_SECOND: f64 = 200.0;
 
-    pub fn new(audio: &Audio) -> Self {
-        let pole = |hz: f32| 1.0 - (-TAU * hz / audio.sample_rate as f32).exp();
+    pub fn new(track: &Track) -> Self {
+        let pole = |hz: f32| 1.0 - (-TAU * hz / track.sample_rate as f32).exp();
         let (bass, treble) = (pole(160.0), pole(2_500.0));
         let (mut below_bass, mut below_treble) = (0.0f32, 0.0f32);
         let mut peaks: Vec<[f32; 3]> = Vec::new();
-        for (index, frame) in audio.frames.iter().enumerate() {
-            let bin = (index as f64 / audio.sample_rate * Self::BINS_PER_SECOND) as usize;
+        for (index, frame) in track.frames().iter().enumerate() {
+            let bin = (index as f64 / track.sample_rate * Self::BINS_PER_SECOND) as usize;
             if bin == peaks.len() {
                 peaks.push([0.0; 3]);
             }

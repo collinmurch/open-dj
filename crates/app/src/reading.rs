@@ -1,22 +1,17 @@
 //! What is learned from files: which tracks there are, and what is in them.
 
-use crate::{DjView, settings_store::SettingsStore, tabs::Tab};
-use analysis::Analyzed;
+use crate::{DjView, settings_store::SettingsStore, tabs::Tab, waveform::Drawn};
+use analysis::Waveform;
 use anyhow::Context as _;
 use engine::{Command, DeckCommand, DeckId, Track, TrackId};
 use gpui::{Context, PathPromptOptions, SharedString, Task, prelude::*};
 use library::{Entry, Library, Summary};
 use settings::Settings;
 use std::{
-    cell::RefCell,
     mem,
     path::{Path, PathBuf},
-    rc::Rc,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
-
-/// How many tracks are read at once. Each is held in memory, decoded, while it is.
-pub(crate) const READERS: usize = 3;
 
 impl DjView {
     /// Asks for a file, or a folder, and does something with it.
@@ -102,7 +97,7 @@ impl DjView {
             let folder = folder.clone();
             async move { library::find(&folder) }
         });
-        self.library_jobs = vec![cx.spawn(async move |view, cx| {
+        self.library_job = cx.spawn(async move |view, cx| {
             let found = find.await;
             // Apart from finding them, as another folder may have been opened meanwhile, and this be
             // cancelled.
@@ -124,7 +119,7 @@ impl DjView {
                 view.advance_performance(cx);
             })
             .ok();
-        })];
+        });
     }
 
     /// A folder is opened and a mix is loaded. Music is added to the library, and put on the deck it
@@ -136,13 +131,11 @@ impl DjView {
         let (library, paths) = (self.library.clone(), paths.to_vec());
         // What is being looked through replaces everything, so this has to come after.
         let scan = match self.is_scanning {
-            true => mem::take(&mut self.library_jobs),
-            false => Vec::new(),
+            true => mem::replace(&mut self.library_job, Task::ready(())),
+            false => Task::ready(()),
         };
         self.adding = cx.spawn(async move |view, cx| {
-            for job in scan {
-                job.await;
-            }
+            scan.await;
             let added = cx.background_spawn(async move { add(&library, &paths) });
             let added = added.await;
             view.update(cx, |view, cx| match added {
@@ -169,31 +162,28 @@ impl DjView {
         self.unread = unread.len();
         self.music.replace(entries);
 
-        let queue = Rc::new(RefCell::new(unread.into_iter()));
-        let reader = |_| {
-            let (queue, library) = (queue.clone(), self.library.clone());
-            cx.spawn(async move |view, cx| {
-                while let Some(entry) = { queue.borrow_mut().next() } {
-                    let library = library.clone();
-                    let read = cx.background_spawn(async move {
-                        let read = read(&library, &entry)?;
-                        anyhow::Ok((entry.id, Summary::of(&read.track)))
-                    });
-                    let read = read.await;
-                    let shown = view.update(cx, |view, cx| {
-                        view.unread -= 1;
-                        match read {
-                            Ok((track, summary)) => view.show_summary(track, summary, cx),
-                            Err(error) => view.report(error, cx),
-                        }
-                    });
-                    if shown.is_err() {
-                        return;
+        let library = self.library.clone();
+        // One at a time, as each is held in memory, decoded, while it is read.
+        self.library_job = cx.spawn(async move |view, cx| {
+            for entry in unread {
+                let (library, id) = (library.clone(), entry.id);
+                let read = cx.background_spawn(async move {
+                    let track = read(&library, &entry)?;
+                    anyhow::Ok(Summary::of(&track))
+                });
+                let read = read.await;
+                let shown = view.update(cx, |view, cx| {
+                    view.unread -= 1;
+                    match read {
+                        Ok(summary) => view.show_summary(id, summary, cx),
+                        Err(error) => view.report(error, cx),
                     }
+                });
+                if shown.is_err() {
+                    return;
                 }
-            })
-        };
-        self.library_jobs = (0..READERS).map(reader).collect();
+            }
+        });
         cx.notify();
     }
 
@@ -260,18 +250,34 @@ impl DjView {
         let library = self.library.clone();
         let read = cx.background_spawn(async move { read(&library, &entry) });
         cx.spawn(async move |view, cx| {
-            let Analyzed { track, waveform } = read.await?;
+            let track = Arc::new(read.await?);
             view.update(cx, |view, cx| {
                 view.show_summary(track.id, Summary::of(&track), cx);
-                let outline = Arc::new(track.outline());
-                let drawn = Analyzed {
-                    track: outline,
-                    waveform,
-                };
-                view.drawn.insert(track.id, drawn);
+                view.learn_to_draw(track.clone(), cx);
             })?;
             Ok(track)
         })
+    }
+
+    /// A track can be played while this goes on.
+    fn learn_to_draw(&self, track: Arc<Track>, cx: &mut Context<Self>) {
+        if self.drawn.contains_key(&track.id) {
+            return;
+        }
+        let drawn = cx.background_spawn(async move {
+            let waveform = Arc::new(Waveform::new(&track));
+            let track = Arc::new(track.outline());
+            Drawn { track, waveform }
+        });
+        cx.spawn(async move |view, cx| {
+            let drawn = drawn.await;
+            view.update(cx, |view, cx| {
+                view.drawn.insert(drawn.track.id, drawn);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// A track without its sound, which need not be read again to know the rest.
@@ -285,14 +291,14 @@ impl DjView {
             let known = lock(&library).outline(entry.id)?;
             let outline = match known {
                 Some(outline) => outline,
-                None => read(&library, &entry)?.track.outline(),
+                None => read(&library, &entry)?.outline(),
             };
             Ok(Arc::new(outline))
         })
     }
 
     /// How to draw the track on a deck.
-    pub(crate) fn drawn(&self, id: DeckId) -> Option<Analyzed> {
+    pub(crate) fn drawn(&self, id: DeckId) -> Option<Drawn> {
         let track = self.snapshot.deck(id).track?;
         self.drawn.get(&track).cloned()
     }
@@ -337,10 +343,14 @@ fn add(library: &Mutex<Library>, paths: &[PathBuf]) -> anyhow::Result<Added> {
 }
 
 /// Reads a file, and remembers for next time what that teaches.
-fn read(library: &Mutex<Library>, entry: &Entry) -> anyhow::Result<Analyzed> {
-    let read = analysis::analyze(entry.id, &entry.path)?;
-    lock(library).record(&read.track)?;
-    Ok(read)
+fn read(library: &Mutex<Library>, entry: &Entry) -> anyhow::Result<Track> {
+    let known = lock(library).outline(entry.id)?;
+    let is_known = known.is_some();
+    let track = analysis::read(entry.id, &entry.path, known)?;
+    if !is_known {
+        lock(library).record(&track)?;
+    }
+    Ok(track)
 }
 
 fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {

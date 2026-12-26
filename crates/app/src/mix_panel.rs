@@ -9,11 +9,12 @@ use crate::{
     theme::{self, HAIRLINE},
     widgets::{Face, number},
 };
+use engine::Timeline;
 use gpui::{
     Context, FontWeight, HighlightStyle, MouseButton, Pixels, SharedString, StyledText, Task, div,
     prelude::*, px, uniform_list,
 };
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 const ROW: Pixels = px(22.0);
 /// Where the times are.
@@ -74,9 +75,9 @@ pub(crate) struct Page {
     rounds: HashMap<usize, Rounds>,
     /// For each line, how many rows are over and done with when it is the one waited for.
     done: Vec<usize>,
-    /// How many seconds into the mix each line is performed, once that is known.
-    pub(crate) times: Vec<f64>,
-    /// Finds `times`.
+    /// When each line is performed, once that is known.
+    pub(crate) timeline: Option<Arc<Timeline>>,
+    /// Finds `timeline`.
     pub(crate) timing: Option<Task<()>>,
     pub(crate) scroll: Scroll,
     /// The row that was happening when last drawn.
@@ -121,7 +122,7 @@ impl Page {
             moments,
             rounds,
             done,
-            times: Vec::new(),
+            timeline: None,
             timing: None,
             scroll: Scroll::new(ROW),
             row_drawn: None,
@@ -151,11 +152,11 @@ impl Page {
 impl Performance {
     /// How long until the line to look out for, when the last moment was so many seconds ago.
     fn remaining(&self, waited: f64) -> Option<f64> {
-        let times = &self.page.as_ref()?.times;
-        let next = times.get(self.marked())?;
+        let timeline = self.page.as_ref()?.timeline.as_ref()?;
+        let next = timeline.time(self.marked())?;
         let done = &self.lines[..self.performed];
         let last = done.iter().rposition(Line::waits);
-        let last = last.map_or(0.0, |last| times[last]);
+        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
         Some(next - last - waited)
     }
 
@@ -171,8 +172,8 @@ impl Performance {
         let page = self.page.as_ref()?;
         let moments = page.moments.get(&row)?;
         let next = moments.iter().find(|index| **index >= self.performed);
-        let time = page.times.get(*next.or(moments.last())?)?;
-        Some(clock(*time).into())
+        let time = page.timeline.as_ref()?.time(*next.or(moments.last())?)?;
+        Some(clock(time).into())
     }
 
     /// Which round it is, beside a row whose rounds are going by.

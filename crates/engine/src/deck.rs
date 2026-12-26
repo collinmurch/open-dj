@@ -20,7 +20,7 @@ const SPLICE_SECONDS: f64 = 0.01;
 const MOST_DRIFT_SECONDS: f64 = 0.015;
 
 /// What a deck was playing before a discontinuity, fading out under what replaced it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Ghost {
     track: Arc<Track>,
     position: f64,
@@ -40,7 +40,7 @@ struct Loop {
     missed: Option<f64>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Deck {
     pub track: Option<Arc<Track>>,
     /// Playhead in source frames. Negative before the track starts.
@@ -85,7 +85,7 @@ pub struct Deck {
     eq: Eq,
     filter: Filter,
     fader: Dial,
-    echo: Echo,
+    pub echo: Echo,
     level: Smooth,
     monitor: Smooth,
     peak: f32,
@@ -556,14 +556,13 @@ impl Deck {
     }
 
     /// Moves every control that is on its way somewhere. `beat` is how many seconds one lasts.
-    fn move_controls(&mut self, frames: usize, crossfade: f32, beat: f64) {
+    fn move_controls(&mut self, frames: usize, beat: f64) {
         let seconds = frames as f64 / self.output_rate;
-        self.eq.glide(frames);
-        self.filter.glide(frames);
-        self.echo.glide(frames, beat);
-        self.trim_db.advance(seconds);
-        self.trim.target = db_to_gain(self.trim_db.value);
-        self.fader.advance(seconds);
+        self.eq.advance(seconds);
+        for dial in self.dials() {
+            dial.advance(seconds);
+        }
+        self.echo.glide(beat);
         if let Some(goal) = self.tempo_goal
             && !self.is_tempo_held
         {
@@ -571,7 +570,6 @@ impl Deck {
             self.tempo += (goal - self.tempo).clamp(-step, step);
             self.tempo_goal.take_if(|goal| *goal == self.tempo);
         }
-        self.level.target = self.fader.value * crossfade;
     }
 
     /// Goes to the end of a chunk, and stops at the end of the track.
@@ -587,13 +585,9 @@ impl Deck {
         }
     }
 
-    pub fn is_echoing(&self) -> bool {
-        self.echo.dial.value > 0.0
-    }
-
     /// As `render`, but nothing is heard, which is most of the work.
-    pub fn pass(&mut self, end: f64, crossfade: f32, beat: f64, frames: usize) {
-        self.move_controls(frames, crossfade, beat);
+    pub fn pass(&mut self, end: f64, beat: f64, frames: usize) {
+        self.move_controls(frames, beat);
         self.echo.pass();
         self.ghost = None;
         self.fade = 1.0;
@@ -614,7 +608,11 @@ impl Deck {
         let frames = main.len();
         let per_frame = Smooth::coefficient(self.output_rate, 1);
         let seconds = frames as f64 / self.output_rate;
-        self.move_controls(frames, crossfade, beat);
+        self.move_controls(frames, beat);
+        self.eq.glide(frames);
+        self.filter.glide(frames);
+        self.trim.target = db_to_gain(self.trim_db.value);
+        self.level.target = self.fader.value * crossfade;
 
         let mut step = (end - self.position) / frames as f64;
         let in_key = self.playing && !self.is_held() && step > 0.0;

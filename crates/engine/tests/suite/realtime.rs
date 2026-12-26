@@ -1,24 +1,31 @@
-use crate::rig::{Rig, steady, tone, track};
-use engine::{Band, Command, DeckCommand::*, DeckId::*, Engine, Frame, Moment, Output, Pace, Step};
+use crate::rig::{Rig, rehearse, steady, tone, track};
+use engine::{
+    Band, Command, DeckCommand::*, DeckId::*, Frame, Moment, Output, Pace, Step, Timeline,
+};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
 };
 
-thread_local!(static HEAP_CALLS: Cell<usize> = const { Cell::new(0) });
+thread_local! {
+    static HEAP_CALLS: Cell<usize> = const { Cell::new(0) };
+    static HEAP_BYTES: Cell<isize> = const { Cell::new(0) };
+}
 
 struct Counting;
 
-// SAFETY: defers to `System`; counting touches only a const-initialised thread local.
+// SAFETY: defers to `System`; counting touches only const-initialised thread locals.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         HEAP_CALLS.set(HEAP_CALLS.get() + 1);
+        HEAP_BYTES.set(HEAP_BYTES.get() + layout.size() as isize);
         // SAFETY: the caller upholds the contract of `alloc`.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         HEAP_CALLS.set(HEAP_CALLS.get() + 1);
+        HEAP_BYTES.set(HEAP_BYTES.get() - layout.size() as isize);
         // SAFETY: the caller upholds the contract of `dealloc`.
         unsafe { System.dealloc(pointer, layout) }
     }
@@ -35,7 +42,7 @@ fn rendering_never_touches_the_heap() {
     let [first, second, third, fourth] = tracks.clone();
     let (mut main, mut cue) = ([Frame::default(); 512], [Frame::default(); 512]);
 
-    let next = Engine::rehearse(48_000.0, &[], 0, 0.0).unwrap();
+    let next = rehearse(48_000.0, &[], 0, 0.0).unwrap();
     let next = Command::Become(Box::new(next));
 
     let before = HEAP_CALLS.get();
@@ -117,4 +124,26 @@ fn rendering_never_touches_the_heap() {
     assert_eq!(HEAP_CALLS.get() - before, 0);
     assert!(left.is_some());
     drop(tracks);
+}
+
+/// Twelve hours, with as much going on as in a busy mix.
+#[test]
+fn the_timeline_of_the_longest_mix_is_small() {
+    let song = track(48_000.0, 400.0, steady(124.0, 0.1, 400.0), |_| [0.0; 2]);
+    let songs = (0..144).flat_map(|index| {
+        let deck = [A, B][index % 2];
+        let start = [Load(song.clone()), Sync(true), Play(true)];
+        let moves = (0..75).flat_map(move |index| {
+            let level = Fader(f32::from(index % 2 == 0), Pace::Seconds(3.0));
+            [Step::Deck(deck, level), Step::Wait(Moment::Seconds(4.0))]
+        });
+        let start = start.map(|command| Step::Deck(deck, command));
+        start.into_iter().chain(moves)
+    });
+    let steps = songs.collect::<Vec<_>>();
+    let before = HEAP_BYTES.get();
+    let timeline = Timeline::new(48_000.0, &steps);
+    let bytes = HEAP_BYTES.get() - before;
+    assert!(timeline.time(steps.len() - 1).unwrap() > 43_000.0);
+    assert!(bytes < 300_000, "{bytes}");
 }

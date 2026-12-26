@@ -53,6 +53,11 @@ impl Track {
         }
     }
 
+    /// All of its sound.
+    pub fn frames(&self) -> &[Frame] {
+        &self.frames
+    }
+
     pub fn is_outline(&self) -> bool {
         self.frames.len() < self.length
     }
@@ -140,7 +145,11 @@ pub fn interpolate([y0, y1, y2, y3]: [Frame; 4], t: f32) -> Frame {
 
 /// Every beat's position in source frames, so tempo changes need no special case.
 #[derive(Clone, Debug, PartialEq)]
-pub struct BeatGrid(Box<[f64]>);
+pub struct BeatGrid {
+    beats: Box<[f64]>,
+    /// How many frames a beat lasts, on average.
+    period: f64,
+}
 
 impl BeatGrid {
     /// `None` unless there are at least two strictly increasing, finite beats.
@@ -149,29 +158,40 @@ impl BeatGrid {
         let valid = beats.len() >= 2
             && beats.iter().all(|beat| beat.is_finite())
             && beats.windows(2).all(|pair| pair[0] < pair[1]);
-        valid.then_some(Self(beats))
+        valid.then(|| Self {
+            period: (beats[beats.len() - 1] - beats[0]) / (beats.len() - 1) as f64,
+            beats,
+        })
     }
 
     pub fn beats(&self) -> &[f64] {
-        &self.0
+        &self.beats
     }
 
     /// The fractional beat at a source frame, extrapolating past either end.
     pub fn beat_at(&self, frame: f64) -> f64 {
-        let after = self.0.partition_point(|&beat| beat <= frame);
-        let index = after.clamp(1, self.0.len() - 1) - 1;
-        let (start, end) = (self.0[index], self.0[index + 1]);
+        let beats = &self.beats;
+        let last = beats.len() - 2;
+        // They are nearly always evenly spaced, and then there is no need to search.
+        let guess = (((frame - beats[0]) / self.period) as usize).min(last);
+        let index = match beats[guess] <= frame && frame < beats[guess + 1] {
+            true => guess,
+            false => {
+                let after = beats.partition_point(|&beat| beat <= frame);
+                after.saturating_sub(1).min(last)
+            }
+        };
+        let (start, end) = (beats[index], beats[index + 1]);
         index as f64 + (frame - start) / (end - start)
     }
 
     pub fn frame_at(&self, beat: f64) -> f64 {
-        let index = libm::floor(beat).clamp(0.0, (self.0.len() - 2) as f64) as usize;
-        let (start, end) = (self.0[index], self.0[index + 1]);
+        let index = libm::floor(beat).clamp(0.0, (self.beats.len() - 2) as f64) as usize;
+        let (start, end) = (self.beats[index], self.beats[index + 1]);
         start + (beat - index as f64) * (end - start)
     }
 
     pub fn bpm(&self, sample_rate: f64) -> f64 {
-        let span = self.0[self.0.len() - 1] - self.0[0];
-        60.0 * sample_rate * (self.0.len() - 1) as f64 / span
+        60.0 * sample_rate / self.period
     }
 }

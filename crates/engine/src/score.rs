@@ -2,7 +2,7 @@ use crate::{DeckCommand, Step, Track};
 use alloc::{collections::VecDeque, sync::Arc};
 
 /// Steps waiting to be performed, and the time since the last moment among them.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Score {
     steps: VecDeque<Step>,
     pub seconds: f64,
@@ -44,18 +44,31 @@ impl Score {
 
     /// Forgets the step if there is no room, which whoever sends them must see to.
     pub fn add(&mut self, step: Step) {
-        if self.steps.is_empty() {
-            (self.seconds, self.beats) = (0.0, 0.0);
-        }
         if !self.is_full() {
             self.steps.push_back(step);
         }
     }
 
+    /// Adds as many as there is room for.
+    pub fn fill(&mut self, steps: &mut impl Iterator<Item = Step>) {
+        while !self.is_full()
+            && let Some(step) = steps.next()
+        {
+            self.add(step);
+        }
+    }
+
     pub fn clear(&mut self) {
         self.steps.clear();
+        (self.seconds, self.beats) = (0.0, 0.0);
         self.performed = 0;
         self.is_held = false;
+    }
+
+    /// Lets go of its steps, and has room for others or not.
+    pub fn empty(&mut self, has_room: bool) {
+        let capacity = if has_room { Self::CAPACITY } else { 0 };
+        self.steps = VecDeque::with_capacity(capacity);
     }
 
     /// Those still to be loaded.
@@ -77,7 +90,8 @@ impl Score {
     }
 
     pub fn advance(&mut self, seconds: f64, beat: f64) {
-        if self.is_held {
+        // With nothing to wait for, the last moment is not to count from.
+        if self.is_held || self.steps.is_empty() {
             return;
         }
         self.seconds += seconds;

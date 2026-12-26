@@ -13,10 +13,10 @@ use crate::{
     settings_store::SettingsStore,
     state::State,
     tabs::{Tab, Tabs},
-    theme, waveform,
+    theme,
+    waveform::{self, Drawn},
     widgets::HANDLE,
 };
-use analysis::Analyzed;
 use desktop::{Desktop, NowPlaying};
 use engine::{Command, DeckCommand, DeckId, Pace, Snapshot, TrackId, range};
 use gpui::{
@@ -139,10 +139,10 @@ pub struct DjView {
     pub(crate) unread: usize,
     /// How to draw every track read for a deck so far, without its sound, which is nearly all of its
     /// size and only for the engine.
-    pub(crate) drawn: HashMap<TrackId, Analyzed>,
+    pub(crate) drawn: HashMap<TrackId, Drawn>,
     pub(crate) loading: [Option<Task<()>>; 2],
     /// Replacing these cancels whatever the library was still working through.
-    pub(crate) library_jobs: Vec<Task<()>>,
+    pub(crate) library_job: Task<()>,
     /// Adding files from outside to it.
     pub(crate) adding: Task<()>,
     /// Looking for what is in a folder, so `music` is out of date.
@@ -367,7 +367,7 @@ impl DjView {
             unread: 0,
             drawn: HashMap::new(),
             loading: [None, None],
-            library_jobs: Vec::new(),
+            library_job: Task::ready(()),
             adding: Task::ready(()),
             is_scanning: false,
             settings: None,

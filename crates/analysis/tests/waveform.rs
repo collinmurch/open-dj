@@ -1,5 +1,5 @@
-use analysis::{Audio, Waveform};
-use engine::Band;
+use analysis::Waveform;
+use engine::{Band, Track, TrackId};
 
 #[test]
 fn peaks_are_found_at_any_zoom() {
@@ -13,10 +13,12 @@ fn peaks_are_found_at_any_zoom() {
             0.0
         }; 2]
     });
-    let waveform = Waveform::new(&Audio {
-        sample_rate: 8_000.0,
-        frames: frames.collect(),
-    });
+    let waveform = Waveform::new(&Track::new(
+        TrackId(1),
+        8_000.0,
+        frames.collect::<Vec<_>>(),
+        None,
+    ));
     let bass = |from, to| waveform.peaks(from, to)[Band::Low as usize];
     assert!(bass(10.5, 10.505) > 0.5);
     assert!(bass(0.0, 60.0) == 1.0);

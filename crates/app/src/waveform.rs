@@ -1,21 +1,29 @@
 use crate::theme;
-use analysis::{Analyzed, Waveform};
-use engine::{DeckId, DeckSnapshot, LoopSnapshot, db_to_gain};
+use analysis::Waveform;
+use engine::{DeckId, DeckSnapshot, LoopSnapshot, Track, db_to_gain};
 use gpui::{Bounds, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size};
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 const VISIBLE_SECONDS: f64 = 8.0;
+
+/// How to draw a track.
+#[derive(Clone)]
+pub(crate) struct Drawn {
+    /// Without its sound.
+    pub(crate) track: Arc<Track>,
+    pub(crate) waveform: Arc<Waveform>,
+}
 
 pub fn visible_seconds(deck: &DeckSnapshot) -> f64 {
     VISIBLE_SECONDS * deck.tempo
 }
 
 /// The waveform around the playhead. Time is scaled by tempo, so synced beats line up.
-pub fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Analyzed>) -> impl IntoElement {
+pub(crate) fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Drawn>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let Some(Analyzed { track, waveform }) = drawn else {
+            let Some(Drawn { track, waveform }) = drawn else {
                 return;
             };
             let span = visible_seconds(&deck);
@@ -48,16 +56,16 @@ pub fn scrolling(id: DeckId, deck: DeckSnapshot, drawn: Option<Analyzed>) -> imp
     .size_full()
 }
 
-pub fn overview(
+pub(crate) fn overview(
     id: DeckId,
     deck: DeckSnapshot,
-    drawn: Option<Analyzed>,
+    drawn: Option<Drawn>,
     pointed: Option<f64>,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let Some(Analyzed { waveform, .. }) = drawn else {
+            let Some(Drawn { waveform, .. }) = drawn else {
                 return;
             };
             paint_bands(

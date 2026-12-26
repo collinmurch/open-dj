@@ -13,16 +13,17 @@ mod deck;
 mod dsp;
 mod headphones;
 mod mixer;
-mod rehearsal;
 mod score;
 mod snapshot;
 mod sync;
+mod timeline;
 mod track;
 
 pub use command::{Band, Command, CueAction, DeckCommand, DeckId, Moment, Pace, Step};
 pub use dsp::db_to_gain;
 pub use mixer::{Engine, Output};
 pub use snapshot::{DeckSnapshot, LoopSnapshot, Snapshot};
+pub use timeline::{Timeline, Way};
 pub use track::{BeatGrid, Track, TrackId, interpolate};
 
 pub type Frame = [f32; 2];

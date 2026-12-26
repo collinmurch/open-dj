@@ -19,7 +19,7 @@ use std::{
 };
 
 /// The engine holds a thousand steps, and a mix may be longer.
-const AHEAD: usize = 256;
+pub(crate) const AHEAD: usize = 256;
 /// How often to see to a performance while the window is not being drawn.
 const TICK: Duration = Duration::from_millis(100);
 /// Long enough to notice what an instant change was.
@@ -264,7 +264,7 @@ impl DjView {
             && page.timing.is_none()
         {
             let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
-            page.timing = Some(self.find_times(rehearsal, cx));
+            page.timing = Some(self.find_timeline(rehearsal, cx));
         }
         let lines = performance.lines.clone();
         while performance.sent - performance.performed < AHEAD
@@ -365,16 +365,13 @@ impl DjView {
         let Some(loads) = &performance.loads else {
             return;
         };
-        let lines = &performance.lines;
-        // The engine is given one track ahead, as there may be no time to read it later.
-        let mut later = loads.iter().filter(|load| load.line > target);
-        let end = later.nth(1).map_or(lines.len(), |load| load.line);
-        let mut rehearsal = Rehearsal::new(lines.clone(), loads.clone());
-        rehearsal.end = end.min(target + AHEAD);
+        let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
+        let page = performance.page.as_ref();
+        let timeline = page.and_then(|page| page.timeline.clone());
         let settings = self.settings.clone().unwrap_or_default();
         let lead = f64::from(settings.mixes.lead_time);
         let going = cx.spawn(async move |view, cx| {
-            let ready = rehearsal.go_to(target, lead, &view, cx).await;
+            let ready = rehearsal.go_to(target, lead, timeline, &view, cx).await;
             view.update(cx, |view, cx| {
                 if let Some(performance) = &mut view.performance {
                     performance.going = None;
@@ -451,13 +448,13 @@ impl DjView {
         self.performance.as_ref().is_some_and(is_moving)
     }
 
-    fn find_times(&self, mut rehearsal: Rehearsal, cx: &mut Context<Self>) -> Task<()> {
+    fn find_timeline(&self, mut rehearsal: Rehearsal, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |view, cx| {
             // A track that cannot be read is reported when it is needed.
-            let times = rehearsal.times(&view, cx).await.unwrap_or_default();
+            let timeline = rehearsal.timeline(&view, cx).await.ok();
             view.update(cx, |view, cx| {
                 if let Some(page) = view.page_mut() {
-                    page.times = times;
+                    page.timeline = timeline.map(Arc::new);
                     cx.notify();
                 }
             })
