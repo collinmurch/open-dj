@@ -8,7 +8,7 @@ e2e.test "How long before a line of a mix a click on it leads is a setting"
   click play everything
   click line 17
   wait 0.2 seconds
-  expect line 18 == "-2.3"
+  expect line 18 == "-0:05"
   expect position on deck a == 0:04.9 within 0.1
 
 e2e.test "It counts from the next click on"
@@ -17,7 +17,7 @@ e2e.test "It counts from the next click on"
   expect position on deck a == 0:04.9 within 0.1
   click line 18
   wait 0.2 seconds
-  expect line 18 == "-1.1"
+  expect line 18 == "-0:01"
   expect position on deck a == 0:07.9 within 0.1
 
 e2e.test "Without any, a click leads to the line itself, just before it happens"
@@ -25,7 +25,7 @@ e2e.test "Without any, a click leads to the line itself, just before it happens"
   click line 18
   wait 0.2 seconds
   expect current line == 18
-  expect line 18 == "-0.1"
+  expect line 18 == "-0:00"
   expect position on deck a == 0:09.9 within 0.1
   expect low on deck a > -0.4db
   click play everything

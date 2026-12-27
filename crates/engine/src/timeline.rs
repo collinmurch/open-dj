@@ -1,4 +1,4 @@
-use crate::{Engine, Moment, Step, mixer::CHUNK};
+use crate::{Engine, Step, mixer::CHUNK};
 use alloc::vec::Vec;
 use core::mem;
 
@@ -22,8 +22,6 @@ pub struct Timeline {
     sample_rate: f64,
     /// The chunk in which each step is performed, up to the last that is.
     performed: Vec<u32>,
-    /// The steps that wait for a place in a song, and how many beats into the mix they are over.
-    places: Vec<(u32, f32)>,
     /// From each of these chunks on, the one since when an echo may be of what was heard. `None`
     /// while there is no echo.
     echoes: Vec<(usize, Option<usize>)>,
@@ -52,7 +50,6 @@ impl Timeline {
         let mut timeline = Self {
             sample_rate,
             performed: Vec::with_capacity(steps.len()),
-            places: Vec::new(),
             echoes: Vec::new(),
             marks: Vec::new(),
             spacing: sample_rate as usize / CHUNK,
@@ -62,7 +59,6 @@ impl Timeline {
         let mut later = steps.iter().cloned();
         // When each of the last stages began, and how far the one under way has got.
         let (mut stages, mut faded) = ([0; STAGES + 1], 0.0);
-        let mut beats = 0.0;
         for chunk in 0.. {
             engine.score.fill(&mut later);
             engine.perform();
@@ -84,19 +80,12 @@ impl Timeline {
                 timeline.echoes.push((chunk, echo));
             }
             let performed = engine.score.performed as usize;
-            let before = timeline.performed.len();
-            for (step, done) in (before..).zip(&steps[before..performed]) {
-                if matches!(done, Step::Wait(Moment::Reaches(..))) {
-                    timeline.places.push((step as u32, beats as f32));
-                }
-            }
             timeline.performed.resize(performed, chunk as u32);
             let last = timeline.performed.last().map_or(0, |last| *last as usize);
             if performed == steps.len() || chunk - last > longest {
                 break;
             }
             engine.advance(false);
-            beats += timeline.seconds(1) / engine.beat();
         }
         timeline.marks.shrink_to_fit();
         timeline
@@ -122,15 +111,6 @@ impl Timeline {
     pub fn time(&self, step: usize) -> Option<f64> {
         let chunk = *self.performed.get(step)?;
         Some(self.seconds(chunk as usize))
-    }
-
-    /// How many beats into the mix a step is over that waits for a place in a song. `None` for any other,
-    /// and if that never comes.
-    pub fn beats_until(&self, step: usize) -> Option<f64> {
-        let found = self
-            .places
-            .binary_search_by_key(&step, |(step, _)| *step as usize);
-        Some(f64::from(self.places[found.ok()?].1))
     }
 
     /// The way to `lead` seconds before the first `count` steps have been performed. `None` if they

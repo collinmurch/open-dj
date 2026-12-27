@@ -1,7 +1,6 @@
 //! Which rows are under which, and which of a mix's lines each of them is. What is repeated is several.
 
 use crate::mix::Line;
-use engine::{Moment, Step};
 use std::ops::Range;
 
 #[derive(Debug, Default)]
@@ -22,8 +21,6 @@ pub(crate) struct Part {
 #[derive(Debug)]
 pub(crate) struct Outline {
     pub(crate) parts: Vec<Part>,
-    /// The lines that wait for the start, or for a place in a song.
-    places: Vec<usize>,
 }
 
 impl Outline {
@@ -40,20 +37,12 @@ impl Outline {
             }
         });
         let mut parts = rows.collect::<Vec<_>>();
-        let mut places = Vec::new();
         for (index, line) in lines.iter().enumerate() {
             let part = &mut parts[line.row];
             match (&line.act, line.is_moment) {
                 (_, true) => part.moments.push(index),
                 _ if line.waits() => part.ends.push(index),
                 _ => part.acts.push(index),
-            }
-            let is_place = matches!(
-                line.act,
-                crate::mix::Act::Step(Step::Wait(Moment::Reaches(..)))
-            );
-            if is_place || line.is_moment && places.is_empty() {
-                places.push(index);
             }
         }
         let own = |part: &Part| {
@@ -85,21 +74,13 @@ impl Outline {
                 None => part.last = after,
             }
         }
-        Self { parts, places }
+        Self { parts }
     }
 
     /// Whether all of a row is over when `line` is the one waited for.
     pub(crate) fn is_done(&self, row: usize, line: usize) -> bool {
         let last = self.parts.get(row).and_then(|part| part.last);
         last.is_none_or(|last| last < line)
-    }
-
-    /// The lines from the last place that has been waited for, once so many lines have been performed, to
-    /// the next.
-    pub(crate) fn since_place(&self, performed: usize) -> Option<Range<usize>> {
-        let next = self.places.partition_point(|place| *place < performed);
-        let start = *self.places.get(next.checked_sub(1)?)?;
-        Some(start..self.places.get(next).copied().unwrap_or(usize::MAX))
     }
 
     /// The rows that do something at the moment that this one says, or else whenever it does.

@@ -27,8 +27,6 @@ pub struct Line {
     pub pace: Pace,
     /// Where it is in the text, counted from 0.
     pub row: usize,
-    /// How many beats after the last `at` it happens.
-    pub(crate) beats: f64,
     /// It waits for a moment that is written there, not for the end of something.
     pub(crate) is_moment: bool,
 }
@@ -115,13 +113,12 @@ impl<'a> Writer<'a> {
     }
 
     fn write(&mut self, line: language::Line) -> Result<(), String> {
-        let (row, beats) = (line.row, line.beats);
+        let row = line.row;
         let plain = |act| Line {
             act,
             shows: Vec::new(),
             pace: Pace::AT_ONCE,
             row,
-            beats,
             is_moment: false,
         };
         let moment = |moment, is_moment| Line {

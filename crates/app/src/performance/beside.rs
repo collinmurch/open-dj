@@ -1,80 +1,25 @@
-//! What is said beside the rows of a mix: when they happen, and which round it is.
+//! What is said beside the rows of a mix: how long until they happen, and which round it is.
 
 use super::Performance;
-use engine::Snapshot;
+use crate::mix::Line;
 use gpui::SharedString;
 
-const BEATS_IN_A_BAR: u64 = 4;
-
-/// So many bars, and beats beside them, as in `1.2`.
-fn bars(beats: u64) -> String {
-    format!("{}.{}", beats / BEATS_IN_A_BAR, beats % BEATS_IN_A_BAR)
-}
-
-/// A beat counts until it is over, and however late it is, there are no fewer than none.
-fn left(beats: f64) -> SharedString {
-    const NEARLY: f64 = 1e-3;
-    format!("-{}", bars((beats - NEARLY).ceil().max(0.0) as u64)).into()
-}
-
 impl Performance {
-    /// Beside a row that waits for a moment, when that comes: in bars and beats from now if it is counted
-    /// from a place that has been, or is the next to come, and else on the clock. Beside that place, how
-    /// long ago it was.
-    pub(crate) fn time_beside(&self, row: usize, now: &Snapshot) -> Option<SharedString> {
+    /// How long until the moment comes that a row waits for, or the marked row, unless it is over.
+    pub(crate) fn time_beside(&self, row: usize) -> Option<SharedString> {
         let page = self.page.as_ref()?;
-        let part = page.outline.parts.get(row)?;
-        let is_now = self.row_now() == Some(row);
-        if self.is_ready && !self.is_going() {
-            let since = page.outline.since_place(self.performed);
-            // One that was asked for need not be a moment.
-            let next = match is_now {
-                true => Some(self.marked()),
-                false => part
-                    .moments
-                    .iter()
-                    .copied()
-                    .find(|line| *line >= self.performed),
-            };
-            match (next, since) {
-                (Some(next), Some(since)) if since.contains(&next) => {
-                    return Some(left(self.lines[next].beats - self.beats(now)));
-                }
-                (Some(_), since) if is_now => {
-                    return Some(left(self.remaining(since.map(|since| since.start), now)?));
-                }
-                (None, Some(since)) if part.moments == [since.start] => {
-                    return Some(bars(self.beats(now) as u64).into());
-                }
-                _ => {}
+        let next = match self.row_now() == Some(row) {
+            true => self.marked(),
+            false => {
+                let mut moments = page.outline.parts.get(row)?.moments.iter();
+                *moments.find(|line| **line >= self.performed)?
             }
-        }
-        let mut moments = part.moments.iter();
-        let next = moments.find(|line| **line >= self.performed);
-        let time = page.timeline.as_ref()?;
-        let time = time.time(*next.or(part.moments.last())?)?.max(0.0) as u64;
-        Some(format!("{}:{:02}", time / 60, time % 60).into())
-    }
-
-    /// How many beats ago the last place in a song was, or the start.
-    fn beats(&self, now: &Snapshot) -> f64 {
-        let last = self.lines[..self.performed]
-            .iter()
-            .rfind(|line| line.waits());
-        last.map_or(0.0, |line| line.beats) + now.waited
-    }
-
-    /// How many beats until the line to look out for, which is after the next place in a song or is that,
-    /// from the last place, which was where `since` starts.
-    fn remaining(&self, since: Option<usize>, now: &Snapshot) -> Option<f64> {
-        let page = self.page.as_ref()?;
+        };
         let timeline = page.timeline.as_ref()?;
-        // The mix itself starts with none before it.
-        let last = since.and_then(|line| timeline.beats_until(line));
-        let marked = self.marked();
-        let next = page.outline.since_place(marked + 1)?.start;
-        let next = timeline.beats_until(next)? + self.lines[marked].beats;
-        Some(next - last.unwrap_or(0.0) - self.beats(now))
+        let last = self.lines[..self.performed].iter().rposition(Line::waits);
+        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
+        let left = (timeline.time(next)? - last - self.waited).max(0.0) as u64;
+        Some(format!("-{}:{:02}", left / 60, left % 60).into())
     }
 
     /// Whether nothing comes of a row, or for one that says when, of anything that happens then.

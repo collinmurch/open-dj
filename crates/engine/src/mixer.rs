@@ -202,7 +202,7 @@ impl Engine {
             frames: self.frames,
             commands: self.commands,
             performed: self.score.performed,
-            waited: self.score.beats,
+            waited: self.score.seconds,
             to_perform: self.score.len(),
         }
     }
@@ -348,7 +348,7 @@ impl Engine {
     }
 
     /// How long a beat lasts now, on the deck that sets the tempo.
-    pub(crate) fn beat(&self) -> f64 {
+    fn beat(&self) -> f64 {
         let deck = &self.decks[self.leader() as usize];
         deck.native_bpm()
             .map_or(USUAL_BEAT, |bpm| 60.0 / (bpm * deck.tempo.now))

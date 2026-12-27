@@ -16,8 +16,8 @@ e2e.test "Scrolled to somewhere else, the text stays there while the mix goes on
   expect current line == 18
 
 e2e.test "Beside every moment is when in the mix it comes"
-  expect line 22 == "0:09"
-  expect line 24 == "0:11"
+  expect line 22 == "-0:04"
+  expect line 24 == "-0:06"
 
 e2e.test "Ahead, to the end of the loop"
   # What came before has been done, and the beat is kept.
@@ -26,7 +26,7 @@ e2e.test "Ahead, to the end of the loop"
   click line 25
   wait 0.5 seconds
   expect current line == 25
-  expect line 25 == "-2.2"
+  expect line 25 == "-0:04"
   shot "coming" of music tab, scrollbar
   expect play on deck a == on
   expect play on deck b == on
@@ -38,7 +38,7 @@ e2e.test "Ahead, to the end of the loop"
   expect gap on main < 5ms
   wait 3 seconds
   expect current line == 25
-  expect line 25 == "-1.0"
+  expect line 25 == "-0:01"
   expect loop on deck a == 1 beat
   expect fader on deck b == full
   wait 1.8 seconds

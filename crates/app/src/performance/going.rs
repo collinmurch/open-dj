@@ -94,6 +94,7 @@ impl DjView {
         let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
+        performance.waited = snapshot.waited;
         performance.sent = performance.performed + snapshot.to_perform;
         performance.is_ready = false;
         performance.next = Next::Unread;

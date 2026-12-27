@@ -12,7 +12,7 @@ e2e.test "A mix written down is performed by itself, and shows what it is doing"
   expect low on deck b == off
 
 e2e.test "Beside the next moment is how long is left until it comes"
-  expect line 12 == "-1.2"
+  expect line 12 == "-0:02"
   expect no line 11
 
 e2e.test "Both start on the beat"

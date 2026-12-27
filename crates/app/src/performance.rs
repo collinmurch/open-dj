@@ -36,6 +36,8 @@ pub(crate) struct Performance {
     sent: usize,
     /// How many of those it has finished.
     pub(crate) performed: usize,
+    /// How many seconds ago the last moment was that it waited for.
+    waited: f64,
     /// What the engine reports is about this score, not the one before.
     pub(crate) is_ready: bool,
     next: Next,
@@ -186,6 +188,7 @@ impl DjView {
             loads: None,
             sent: 0,
             performed: 0,
+            waited: 0.0,
             is_ready: false,
             next: Next::Unread,
             target: 0,
@@ -345,6 +348,7 @@ impl DjView {
         }
         let before = performance.performed;
         performance.performed = (self.snapshot.performed as usize).min(performance.sent);
+        performance.waited = self.snapshot.waited;
         for index in before..performance.performed {
             let line = &performance.lines[index];
             if let Some(deck) = line.act.deck() {

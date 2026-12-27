@@ -5,7 +5,7 @@ e2e.test "The text of a mix keeps up with it, even when the first moment is far 
   perform "mixes/long_opening.dj"
   wait 0.5 seconds
   expect current line == 27
-  expect line 27 == "-0.3"
+  expect line 27 == "-0:01"
   expect no line 2
   shot "opening" of music tab, scrollbar
   wait 4 seconds
