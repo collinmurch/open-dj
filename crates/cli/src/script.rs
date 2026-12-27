@@ -41,7 +41,8 @@ impl Script {
         &mut self.session
     }
 
-    /// Runs all of a script, then saves the recordings. A failure also saves the final screen and state.
+    /// Runs all of a script, then saves the recordings. A failure also saves the final screen, and keeps
+    /// the tracks.
     pub fn run(&mut self, name: &str, source: &str) -> anyhow::Result<()> {
         let result = self.run_all_of(source);
         self.session.save_recordings()?;
@@ -53,7 +54,7 @@ impl Script {
             let error = error.context(name.to_owned());
             return Err(error.context(format!("evidence is in {}", output.display())));
         }
-        Ok(())
+        self.session.delete_tracks()
     }
 
     /// Runs one line, as if it were in a test.

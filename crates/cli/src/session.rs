@@ -32,6 +32,8 @@ const SAMPLE_RATE: u32 = 48_000;
 const FRAMES_PER_SECOND: u32 = 60;
 const AUDIO_PER_FRAME: usize = (SAMPLE_RATE / FRAMES_PER_SECOND) as usize;
 const WINDOW: Size<Pixels> = size(px(1280.0), px(800.0));
+const MUSIC: &str = "music";
+const ELSEWHERE: &str = "elsewhere";
 const SETTINGS: &str = "settings.toml";
 
 /// The real interface and engine, with time that moves only when told to.
@@ -65,7 +67,7 @@ impl Session {
         if output.exists() {
             fs::remove_dir_all(&output)?;
         }
-        let music = output.join("music");
+        let music = output.join(MUSIC);
         fs::create_dir_all(&music)?;
         let settings = format!("library.folder = '{}'", music.display());
         fs::write(output.join(SETTINGS), settings)?;
@@ -109,7 +111,7 @@ impl Session {
 
     /// Replaces the library with synthetic tracks, through real files and a real scan.
     pub fn make_library(&mut self, fixtures: &[Fixture<'_>]) -> anyhow::Result<()> {
-        let folder = self.output.join("music");
+        let folder = self.output.join(MUSIC);
         if folder.exists() {
             fs::remove_dir_all(&folder)?;
         }
@@ -129,7 +131,7 @@ impl Session {
 
     /// Makes a synthetic track that is not in the library.
     pub fn make_track(&self, fixture: &Fixture<'_>) -> anyhow::Result<PathBuf> {
-        let folder = self.output.join("elsewhere");
+        let folder = self.output.join(ELSEWHERE);
         fs::create_dir_all(&folder)?;
         fixture.write(&folder)
     }
@@ -371,6 +373,16 @@ impl Session {
         if let Some(film) = self.film.take() {
             let film = film.end(&self.output.join("main.wav"))?;
             println!("{}", film.display());
+        }
+        Ok(())
+    }
+
+    /// Deletes the tracks that were made up for it, which take far more room than all else that it leaves.
+    pub fn delete_tracks(&self) -> anyhow::Result<()> {
+        for folder in [MUSIC, ELSEWHERE].map(|name| self.output.join(name)) {
+            if folder.exists() {
+                fs::remove_dir_all(folder)?;
+            }
         }
         Ok(())
     }

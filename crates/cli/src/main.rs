@@ -42,7 +42,8 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
         ["repl"] => repl(),
         ["fuzz", seed, steps] => {
             let output = output(&format!("fuzz-{seed}"));
-            fuzz(output, seed.parse()?, steps.parse()?)
+            fuzz(output.clone(), seed.parse()?, steps.parse()?)?;
+            Ok(std::fs::remove_dir_all(output)?)
         }
         ["mix", mix, folder, recording @ ..] => {
             let mut session = Session::new(output("mix"))?;

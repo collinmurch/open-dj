@@ -4,8 +4,11 @@ use engine::{Moment, Step};
 use language::{Say, Value};
 use std::{collections::BTreeSet, fs, path::Path, path::PathBuf, thread};
 
-fn output(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+/// Does something with a folder of its own, which is only left there if it goes wrong.
+fn within(name: &str, act: impl FnOnce(&Path) -> anyhow::Result<()>) {
+    let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    act(&output).unwrap_or_else(|error| panic!("{error:?}"));
+    fs::remove_dir_all(output).unwrap();
 }
 
 fn scripts() -> Vec<(PathBuf, String)> {
@@ -21,8 +24,8 @@ fn scripts() -> Vec<(PathBuf, String)> {
 #[test]
 fn every_script_passes_and_looks_as_approved() {
     let paths = scripts().into_iter().map(|(path, _)| path);
-    run_all(&paths.collect::<Vec<_>>(), &output(""), Aim::Check)
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let paths = paths.collect::<Vec<_>>();
+    within("scripts", |output| run_all(&paths, output, Aim::Check));
 }
 
 /// With made up songs, as real ones cannot be kept here. They have the right titles, and last longer.
@@ -34,12 +37,13 @@ fn every_mix_can_be_performed() {
         .map(|entry| entry.unwrap().path());
     thread::scope(|scope| {
         for path in mixes {
-            scope.spawn(move || perform(&path).unwrap_or_else(|error| panic!("{error:?}")));
+            let name = format!("mix-{}", path.file_stem().unwrap().to_string_lossy());
+            scope.spawn(move || within(&name, |output| perform(&path, output)));
         }
     });
 }
 
-fn perform(path: &Path) -> anyhow::Result<()> {
+fn perform(path: &Path, output: &Path) -> anyhow::Result<()> {
     let mix = Mix::parse(&fs::read_to_string(path)?)?;
     let titles = mix.lines.iter().filter_map(|line| match &line.act {
         Act::Load(_, title) => Some(title),
@@ -47,8 +51,7 @@ fn perform(path: &Path) -> anyhow::Result<()> {
     });
     let songs = titles.zip([129, 126, 125].into_iter().cycle());
     let songs = songs.map(|(title, bpm)| format!("\"{title}, {bpm} bpm, 400 seconds\""));
-    let name = path.file_stem().unwrap().to_string_lossy();
-    let mut script = Script::new(output(&format!("mix-{name}")), None)?;
+    let mut script = Script::new(output.to_owned(), None)?;
     script.line(&format!("library {}", songs.collect::<Vec<_>>().join(", ")))?;
     script.line(&format!("perform \"{}\"", path.display()))?;
     // Until the first song is read, there is nothing to hear.
@@ -69,16 +72,16 @@ fn every_line_of_a_mix_leads_to_one_place() {
         .filter(|path| path.is_file());
     thread::scope(|scope| {
         for path in mixes {
-            scope
-                .spawn(move || click_every_line(&path).unwrap_or_else(|error| panic!("{error:?}")));
+            let name = format!("lines-{}", path.file_stem().unwrap().to_string_lossy());
+            scope.spawn(move || within(&name, |output| click_every_line(&path, output)));
         }
     });
 }
 
-fn click_every_line(path: &Path) -> anyhow::Result<()> {
+fn click_every_line(path: &Path, output: &Path) -> anyhow::Result<()> {
     let mix = Mix::parse(&fs::read_to_string(path)?)?;
     let name = path.file_stem().unwrap().to_string_lossy();
-    let mut script = Script::new(output(&format!("lines-{name}")), None)?;
+    let mut script = Script::new(output.to_owned(), None)?;
     // Tall enough for all of the text.
     script.line("resize 1280 by 1600")?;
     script.line(
@@ -262,8 +265,9 @@ fn random_use_breaks_nothing() {
     thread::scope(|scope| {
         for seed in 1..=4 {
             scope.spawn(move || {
-                fuzz(output(&format!("fuzz-{seed}")), seed, 150)
-                    .unwrap_or_else(|error| panic!("{error:?}"));
+                within(&format!("fuzz-{seed}"), |output| {
+                    fuzz(output.to_owned(), seed, 150)
+                });
             });
         }
     });
@@ -271,35 +275,40 @@ fn random_use_breaks_nothing() {
 
 #[test]
 fn a_wrong_expectation_fails_and_leaves_evidence() {
-    let output = output("wrong");
-    let evidence = output.join("failure.png");
-    let mut script = Script::new(output, None).unwrap();
-    let error = script.run(
-        "wrong",
-        &format!("{}  key \"2\"\n  expect play on deck a == on", Script::HEAD),
-    );
-    let message = format!("{:#}", error.unwrap_err());
-    assert!(message.contains("line 5: expect play"), "{message}");
-    assert!(message.contains("play on deck a is off"), "{message}");
-    assert!(evidence.exists());
-    for mistake in [
-        "expect plya on deck a == on",
-        "key \"j\"",
-        "click lod on deck a",
-        "drag play on deck a to on",
-        "expect low on deck a == 0.01db",
-    ] {
-        assert!(script.line(mistake).is_err(), "{mistake} was accepted");
-    }
+    within("wrong", |output| {
+        let evidence = output.join("failure.png");
+        let mut script = Script::new(output.to_owned(), None).unwrap();
+        let error = script.run(
+            "wrong",
+            &format!("{}  key \"2\"\n  expect play on deck a == on", Script::HEAD),
+        );
+        let message = format!("{:#}", error.unwrap_err());
+        assert!(message.contains("line 5: expect play"), "{message}");
+        assert!(message.contains("play on deck a is off"), "{message}");
+        assert!(evidence.exists());
+        for mistake in [
+            "expect plya on deck a == on",
+            "key \"j\"",
+            "click lod on deck a",
+            "drag play on deck a to on",
+            "expect low on deck a == 0.01db",
+        ] {
+            assert!(script.line(mistake).is_err(), "{mistake} was accepted");
+        }
+        Ok(())
+    });
 }
 
 #[test]
 fn a_changed_screen_fails_against_its_golden() {
-    let golden = output("changed-golden");
-    let mut bless = Script::new(output("changed"), Some((golden.clone(), true))).unwrap();
-    bless.line("shot \"screen\"").unwrap();
-    let mut script = Script::new(output("changed"), Some((golden, false))).unwrap();
-    script.line("shot \"screen\"").unwrap();
-    script.line("drag fader on deck a to 90%").unwrap();
-    assert!(script.line("shot \"screen\"").is_err());
+    within("changed", |output| {
+        let golden = output.join("golden");
+        let mut bless = Script::new(output.join("screen"), Some((golden.clone(), true))).unwrap();
+        bless.line("shot \"screen\"").unwrap();
+        let mut script = Script::new(output.join("screen"), Some((golden, false))).unwrap();
+        script.line("shot \"screen\"").unwrap();
+        script.line("drag fader on deck a to 90%").unwrap();
+        assert!(script.line("shot \"screen\"").is_err());
+        Ok(())
+    });
 }
