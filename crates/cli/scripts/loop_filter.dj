@@ -9,7 +9,7 @@ drag a.filter 0
 wait 0.5
 wait 0.5
 expect main.peak < 0.25
-shot closed
+shot closed a.trim b.monitor
 double a.filter
 expect a.filter == 0.5
 
@@ -30,7 +30,7 @@ expect b.filter < 0.4
 # Pressed again, the loop lets go.
 click a.loop
 expect a.loop == 4
-shot looping
+shot looping a.waveform a.deck
 wait 5
 expect a.position < 7
 expect main.gap_ms < 60
@@ -54,6 +54,6 @@ move -400 0 0.2
 release
 key 6
 hover b.loop
-shot narrow
+shot narrow b.deck
 drag b.filter 0.5
 expect b.filter ~ 0.5 0.01

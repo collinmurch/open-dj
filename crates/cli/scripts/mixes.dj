@@ -10,7 +10,7 @@ expect title == ~/music
 expect mix.0 == bass_swap
 expect mix.3 == long_opening
 expect row.0 == none
-shot mixes
+shot mixes tab.music mix.1
 
 # Keys move through the list that is shown, and do not load a track that is not.
 key down

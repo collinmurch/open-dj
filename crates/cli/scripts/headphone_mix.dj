@@ -4,7 +4,7 @@ double row.0
 double row.1
 expect headphones.mix == 0
 expect headphones.volume == none
-shot without
+shot without a.trim b.monitor
 click output.headphones
 click choice.2
 expect output.headphones == Headset
@@ -30,7 +30,7 @@ expect headphones.peak < 0.001
 press `
 swipe 0 -200 0.2
 expect headphones.mix ~ 0.5 0.001
-shot blending
+shot blending a.trim b.monitor
 lift `
 wait 1
 expect headphones.peak > 0.1
@@ -59,7 +59,7 @@ click output.headphones
 expect headphones.volume == 1
 drag headphones.volume 0.5
 expect headphones.volume == 0.5
-shot volume
+shot volume output.main choice.2
 wait 1
 expect headphones.peak > 0.02
 drag headphones.volume 0

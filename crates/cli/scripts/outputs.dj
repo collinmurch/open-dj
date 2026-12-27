@@ -12,7 +12,7 @@ expect headphones.peak == 0
 click output.main
 expect choice.0 == "System output (Speakers)"
 click output.headphones
-shot menu
+shot menu output.main choice.2
 click choice.2
 wait 1
 expect output.headphones == Headset

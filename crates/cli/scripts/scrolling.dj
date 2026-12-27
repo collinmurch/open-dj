@@ -18,7 +18,7 @@ key down
 expect selected == b7
 expect row.15 == b7
 expect row.0 == none
-shot bottom
+shot bottom tab.music scrollbar
 
 # Fingers move it wherever over it the pointer is.
 hover scrollbar

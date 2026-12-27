@@ -1,6 +1,7 @@
 use crate::{
     desk::Desk,
     facts::{self, Facts, Heard},
+    film::Film,
     fixture::Fixture,
     raster::SoftwareRenderer,
     stage::Stage,
@@ -17,6 +18,7 @@ use gpui::{
 };
 use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
+use image::RgbaImage;
 use library::Library;
 use std::{
     fs, mem,
@@ -52,6 +54,7 @@ pub struct Session {
     is_bringing: bool,
     is_redrawing: bool,
     output: PathBuf,
+    film: Option<Film>,
 }
 
 impl Session {
@@ -86,6 +89,7 @@ impl Session {
             is_bringing: false,
             is_redrawing: false,
             output,
+            film: None,
         };
         session.settle()?;
         Ok(session)
@@ -370,8 +374,32 @@ impl Session {
         Ok(())
     }
 
-    pub fn screenshot(&mut self) -> anyhow::Result<image::RgbaImage> {
-        self.cx.capture_screenshot(self.window.into())
+    /// Of the whole window, or only as much of it as has all of `controls`.
+    pub fn screenshot(&mut self, controls: &[Control]) -> anyhow::Result<RgbaImage> {
+        const AROUND: Pixels = px(8.0);
+
+        let shot = self.cx.capture_screenshot(self.window.into())?;
+        let bounds = controls.iter().map(|control| self.bounds(*control));
+        let bounds = bounds.collect::<anyhow::Result<Vec<_>>>()?.into_iter();
+        let Some(area) = bounds.reduce(|all, one| all.union(&one)) else {
+            return Ok(shot);
+        };
+        let window = Bounds::new(Point::default(), self.size);
+        let area = area.dilate(AROUND).intersect(&window);
+        let scale = shot.width() as f32 / f32::from(self.size.width);
+        let pixels = |length: Pixels| (f32::from(length) * scale).round() as u32;
+        let (at, size) = (area.origin.map(pixels), area.size.map(pixels));
+        Ok(image::imageops::crop_imm(&shot, at.x, at.y, size.width, size.height).to_image())
+    }
+
+    /// Keeps what is on screen from now on, for `save_recordings`.
+    pub fn begin_film(&mut self) -> anyhow::Result<()> {
+        self.film = Some(Film::begin(&self.output, FRAMES_PER_SECOND)?);
+        // It is as long as its sound.
+        self.main.clear();
+        self.headphones.clear();
+        self.recent = 0;
+        Ok(())
     }
 
     pub fn facts(&self) -> anyhow::Result<Facts> {
@@ -409,7 +437,7 @@ impl Session {
         &self.output
     }
 
-    pub fn save_recordings(&self) -> anyhow::Result<()> {
+    pub fn save_recordings(&mut self) -> anyhow::Result<()> {
         let spec = hound::WavSpec {
             channels: 2,
             sample_rate: SAMPLE_RATE,
@@ -425,6 +453,10 @@ impl Session {
                 writer.write_sample(sample)?;
             }
             writer.finalize()?;
+        }
+        if let Some(film) = self.film.take() {
+            let film = film.end(&self.output.join("main.wav"))?;
+            println!("{}", film.display());
         }
         Ok(())
     }
@@ -501,7 +533,11 @@ impl Session {
             .update_window(window, |_, window, cx| window.simulate_next_frame(cx))?;
         self.is_redrawing = callbacks > 0;
         self.cx.run_until_parked();
-        Ok(started.elapsed())
+        let took = started.elapsed();
+        if let Some(film) = &mut self.film {
+            film.show(|| self.cx.capture_screenshot(window))?;
+        }
+        Ok(took)
     }
 
     /// As long as a screen lasts, in which sound is played.

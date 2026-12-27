@@ -1,5 +1,5 @@
 use app::{Act, Control, KEYMAP, Mix};
-use cli::{Script, fuzz, run_all};
+use cli::{Aim, Script, fuzz, run_all};
 use engine::{Moment, Step};
 use std::{fs, path::Path, path::PathBuf, thread};
 
@@ -20,7 +20,7 @@ fn scripts() -> Vec<(PathBuf, String)> {
 #[test]
 fn every_script_passes_and_looks_as_approved() {
     let paths = scripts().into_iter().map(|(path, _)| path);
-    run_all(&paths.collect::<Vec<_>>(), &output(""), Some(false))
+    run_all(&paths.collect::<Vec<_>>(), &output(""), Aim::Check)
         .unwrap_or_else(|error| panic!("{error:?}"));
 }
 
@@ -286,8 +286,9 @@ fn a_mistake_in_a_mix_is_found_before_it_starts() {
     }
 }
 
+/// So nothing is in the language that nobody needs.
 #[test]
-fn every_control_and_key_appears_in_a_script() {
+fn every_verb_control_and_key_appears_in_a_script() {
     let sources = scripts().into_iter().map(|(_, source)| source);
     let lines = sources.collect::<Vec<_>>().join("\n");
     let uses = |verbs: &[&str], name: &str| {
@@ -296,6 +297,18 @@ fn every_control_and_key_appears_in_a_script() {
             words.next().is_some_and(|verb| verbs.contains(&verb)) && words.next() == Some(name)
         })
     };
+    let verbs = Script::LANGUAGE
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split(' ').next())
+        // For real music, and for trying things by hand.
+        .filter(|verb| !["folder", "state"].contains(verb))
+        .filter(|verb| {
+            !lines
+                .lines()
+                .any(|line| line.split(' ').next() == Some(verb))
+        })
+        .map(str::to_owned);
     let controls = Control::all()
         .map(|control| control.to_string())
         .filter(|name| !uses(&["click", "drag", "grab", "hover"], name));
@@ -303,7 +316,8 @@ fn every_control_and_key_appears_in_a_script() {
         .iter()
         .map(|(key, _)| (*key).to_owned())
         .filter(|key| !uses(&["key", "hold", "press"], key));
-    assert_eq!(controls.chain(keys).collect::<Vec<_>>(), [""; 0]);
+    let unused = verbs.chain(controls).chain(keys);
+    assert_eq!(unused.collect::<Vec<_>>(), [""; 0]);
 }
 
 #[test]

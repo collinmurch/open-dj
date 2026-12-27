@@ -33,7 +33,7 @@ expect b.sync == true
 expect phase_error ~ 0 0.0001
 expect b.bpm ~ 124 0.02
 expect heard.offset_ms ~ 0 1
-shot synced
+shot synced a.waveform b.waveform
 
 key space
 key space
@@ -47,4 +47,4 @@ wait 1
 expect a.play == false
 expect b.play == true
 expect main.peak > 0.1
-shot blended
+shot blended a.deck b.deck

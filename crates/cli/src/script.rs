@@ -1,6 +1,6 @@
 use crate::{Session, facts, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
-use app::{Parser, without_comment};
+use app::{Control, Parser, without_comment};
 use desktop::MediaKey;
 use image::RgbaImage;
 use std::{
@@ -54,7 +54,8 @@ resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina displa
 restart                         quit and open again
 expect FACT OP VALUE            OP is == != < > or ~ with a tolerance: expect a.bpm ~ 128 0.1
 state                           print every fact
-shot NAME                       save a screenshot";
+shot NAME [CONTROL]...          save a screenshot, of only the part of the window with those controls
+                                if there are any";
 
     pub fn new(output: PathBuf, golden: Option<(PathBuf, bool)>) -> anyhow::Result<Self> {
         Ok(Self {
@@ -88,7 +89,7 @@ shot NAME                       save a screenshot";
         if let Err(error) = result {
             let output = self.session.output().to_owned();
             self.session
-                .screenshot()?
+                .screenshot(&[])?
                 .save(output.join("failure.png"))?;
             return Err(error.context(format!("evidence is in {}", output.display())));
         }
@@ -201,13 +202,16 @@ shot NAME                       save a screenshot";
                 }
                 Ok(())
             }
-            ("shot", [name]) => self.shot(name),
+            ("shot", [name, controls @ ..]) => {
+                let controls = controls.iter().map(|control| control.parse());
+                self.shot(name, &controls.collect::<anyhow::Result<Vec<_>>>()?)
+            }
             _ => bail!("not understood; the language is:\n{}", Self::LANGUAGE),
         }
     }
 
-    fn shot(&mut self, name: &str) -> anyhow::Result<()> {
-        let shot = self.session.screenshot()?;
+    fn shot(&mut self, name: &str, controls: &[Control]) -> anyhow::Result<()> {
+        let shot = self.session.screenshot(controls)?;
         let path = self.session.output().join(format!("{name}.png"));
         shot.save(&path)?;
         println!("{}", path.display());
@@ -243,19 +247,31 @@ fn is_own(line: &str) -> bool {
     verb.is_some() && own.any(|line| line.split(' ').next() == verb)
 }
 
-/// Runs script files side by side, each in its own folder of `output`. `bless` says whether their
-/// screenshots replace the approved ones or must match them; without it they are only saved.
-pub fn run_all(
-    scripts: &[impl AsRef<Path> + Sync],
-    output: &Path,
-    bless: Option<bool>,
-) -> anyhow::Result<()> {
+/// What scripts are run for, besides what they expect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aim {
+    /// To see what they do.
+    Run,
+    /// The same, with a film of it.
+    Film,
+    /// Their screenshots must match the approved ones.
+    Check,
+    /// They replace the approved ones.
+    Bless,
+}
+
+/// Runs script files side by side, each in its own folder of `output`.
+pub fn run_all(scripts: &[impl AsRef<Path> + Sync], output: &Path, aim: Aim) -> anyhow::Result<()> {
     let run = |path: &Path| {
         let name = path.file_stem().unwrap_or_default();
         let source =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        let golden = bless.map(|bless| (path.with_extension("golden"), bless));
+        let golden = matches!(aim, Aim::Check | Aim::Bless)
+            .then(|| (path.with_extension("golden"), aim == Aim::Bless));
         let mut script = Script::new(output.join(name), golden)?;
+        if aim == Aim::Film {
+            script.session.begin_film()?;
+        }
         script.folder = path.parent().unwrap_or(Path::new("")).to_owned();
         script.run(&path.to_string_lossy(), &source)?;
         println!("ok {}", name.display());

@@ -9,7 +9,7 @@ expect b.deck == techno
 # The buttons are beside the row that is pointed at, without choosing it first.
 hover row.2
 expect selected == techno
-shot loading
+shot loading row.0 row.2
 click a.load
 wait 0.2
 expect a.deck == trance
@@ -71,7 +71,7 @@ expect a.high == 1
 expect a.fader ~ 0.6 0.001
 expect b.trim ~ 0.2 0.001
 expect crossfader ~ 0.3 0.001
-shot moved
+shot moved a.deck b.deck
 
 # What was pointed at before a mix was opened is not once it is closed.
 library Glass_Harbour:124:40 Night_Bus:128:40

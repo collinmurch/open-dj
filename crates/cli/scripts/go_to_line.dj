@@ -18,12 +18,12 @@ expect line.23 == "0:11"
 
 # Ahead, to the end of the loop. What came before has been done, and the beat is kept.
 hover line.24
-shot pointing
+shot pointing tab.music scrollbar
 click line.24
 wait 0.5
 expect line == 24
 expect line.24 == "-0:04"
-shot coming
+shot coming tab.music scrollbar
 expect a.play == true
 expect b.play == true
 expect b.fader > 0.8
