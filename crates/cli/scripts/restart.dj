@@ -1,14 +1,16 @@
-# What was learned and chosen is still there next time.
-library house:124 techno:131
-click output.headphones
-click choice.2
-wait 0.2
-restart
-wait 0.2
-expect tracks == 2
-expect output.headphones == Headset
-expect a.deck == "Drag a track here"
-double row.1
-expect a.deck == techno
-expect a.bpm ~ 131 0.02
-shot reopened
+import e2e
+
+e2e.test "What was learned and chosen is still there next time"
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  click headphone output
+  click output choice 2
+  wait 0.2 seconds
+  restart
+  wait 0.2 seconds
+  expect track count == 2
+  expect headphone output == "Headset"
+  expect deck a == "Drag a track here"
+  double click track 1
+  expect deck a == "techno"
+  expect bpm on deck a == 131 within 0.02
+  shot "reopened"

@@ -24,4 +24,5 @@ gpui_platform_apple.workspace = true
 host.workspace = true
 hound.workspace = true
 image.workspace = true
+language.workspace = true
 library.workspace = true

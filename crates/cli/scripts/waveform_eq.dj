@@ -1,25 +1,28 @@
-# The waveform shows what the EQ does to each band: cut ones shrink and boosted ones grow.
-library house:120
-resize 1280 800 2
-double row.0
-drag a.overview 0.2
-wait 0.5
-shot flat a.waveform
-drag a.low 0
-wait 0.5
-shot no_low a.waveform
-drag a.low 0.8125
-drag a.high 0
-wait 0.5
-shot no_high a.waveform
-drag a.high 1
-wait 0.5
-shot more_high a.waveform
+import e2e
 
-# Easing back to rest, the waveform follows to the end.
-key q
-key q
-wait 1
-expect a.high ~ 0.8125 0.001
-expect redrawing == false
-shot flat_again a.waveform
+e2e.test "The waveform shows what the EQ does to each band"
+  # cut ones shrink and boosted ones grow.
+  library "house, 120 bpm, 40 seconds"
+  resize 1280 by 800 at scale 2
+  double click track 0
+  drag overview on deck a to 20%
+  wait 0.5 seconds
+  shot "flat" of waveform on deck a
+  drag low on deck a to off
+  wait 0.5 seconds
+  shot "no_low" of waveform on deck a
+  drag low on deck a to flat
+  drag high on deck a to off
+  wait 0.5 seconds
+  shot "no_high" of waveform on deck a
+  drag high on deck a to +6db
+  wait 0.5 seconds
+  shot "more_high" of waveform on deck a
+
+e2e.test "Easing back to rest, the waveform follows to the end"
+  key "q"
+  key "q"
+  wait 1 second
+  expect high on deck a == flat
+  expect redrawing == off
+  shot "flat_again" of waveform on deck a

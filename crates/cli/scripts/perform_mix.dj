@@ -1,81 +1,84 @@
-# A mix written down is performed by itself, and shows what it is doing.
-library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
-perform mixes/bass_swap.dj
-expect performing == true
-wait 1
-expect a.deck == "Glass Harbour"
-expect b.deck == "Night Bus"
-expect a.play == true
-expect b.play == false
-expect b.low == 0
+import e2e
 
-# Beside the next moment is how long is left until it comes.
-expect line.11 == "-0:02"
-expect line.10 == none
+e2e.test "A mix written down is performed by itself, and shows what it is doing"
+  library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds", "Low Tide, 120 bpm, 40 seconds"
+  perform "mixes/bass_swap.dj"
+  expect performing == on
+  wait 1 second
+  expect deck a == "Glass Harbour"
+  expect deck b == "Night Bus"
+  expect play on deck a == on
+  expect play on deck b == off
+  expect low on deck b == off
 
-# Both start on the beat. A slider on its way says so.
-wait 5
-expect b.play == true
-expect phase_error ~ 0 0.0001
-expect b.bpm ~ 124 0.02
-expect b.fader > 0.3
-expect b.fader < 0.7
-shot moving
-wait 3
-expect a.filter < 0.5
-expect a.low < 0.5
-expect b.low > 0.3
-wait 1.2
-expect a.loop == 1
-shot looping
+e2e.test "Beside the next moment is how long is left until it comes"
+  expect line 12 == "-1.2"
+  expect no line 11
 
-# What is held for a while says so, then goes back to where it was.
-wait 2.4
-expect b.filter ~ 0.8 0.001
-expect performing == true
-wait 2
-expect b.filter == 0.5
-expect performing == false
-expect a.play == false
-expect b.play == true
-expect b.fader == 1
-expect main.gap_ms < 5
-expect tracks == 3
+e2e.test "Both start on the beat"
+  # A slider on its way says so.
+  wait 5 seconds
+  expect play on deck b == on
+  expect phase error == 0 within 0.0001
+  expect bpm on deck b == 124 within 0.02
+  expect fader on deck b > 30%
+  expect fader on deck b < 70%
+  shot "moving"
+  wait 3 seconds
+  expect filter on deck a < center
+  expect low on deck a < -10db
+  expect low on deck b > -16.4db
+  wait 1.2 seconds
+  expect loop on deck a == 1 beat
+  shot "looping"
 
-# A hand on a control has the last word, and the mix goes on with the rest.
-perform mixes/bass_swap.dj
-wait 6
-drag b.fader 0.2
-wait 2.5
-expect b.fader ~ 0.2 0.02
-expect b.low > 0
-expect performing == true
+e2e.test "What is held for a while says so, then goes back to where it was"
+  wait 2.4 seconds
+  expect filter on deck b == +60%
+  expect performing == on
+  wait 2 seconds
+  expect filter on deck b == center
+  expect performing == off
+  expect play on deck a == off
+  expect play on deck b == on
+  expect fader on deck b == full
+  expect gap on main < 5ms
+  expect track count == 3
 
-# Ejected, all is silent, and everything stays as it is, even what was on its way.
-click eject_mix
-expect performing == false
-expect eject_mix == none
-expect a.filter ~ 0.405 0.01
-expect row.0 == "Glass Harbour"
-expect title == ~/music
-wait 0.5
-wait 1
-expect main.peak < 0.001
-expect a.play == false
-expect b.play == false
+e2e.test "A hand on a control has the last word, and the mix goes on with the rest"
+  perform "mixes/bass_swap.dj"
+  wait 6 seconds
+  drag fader on deck b to 20%
+  wait 2.5 seconds
+  expect fader on deck b == 20% within 2
+  expect low on deck b > off
+  expect performing == on
 
-# The decks can go on from there without it.
-click play_all
-wait 6
-expect a.filter ~ 0.405 0.01
-expect a.play == true
-expect b.play == true
-expect main.peak > 0.1
+e2e.test "Ejected, all is silent, and everything stays as it is, even what was on its way"
+  click eject mix
+  expect performing == off
+  expect no eject mix
+  expect filter on deck a == -19% within 2
+  expect track 0 == "Glass Harbour"
+  expect window title == "~/music"
+  wait 0.5 seconds
+  wait 1 second
+  expect peak on main < 0.1%
+  expect play on deck a == off
+  expect play on deck b == off
 
-# What cannot be performed says why, before anything plays.
-library Low_Tide:120:20
-perform mixes/bass_swap.dj
-expect message == "No track in the library is called Glass Harbour"
-expect performing == false
-perform mixes/missing.dj
-expect message == "missing.dj: No such file or directory (os error 2)"
+e2e.test "The decks can go on from there without it"
+  click play everything
+  wait 6 seconds
+  expect filter on deck a == -19% within 2
+  expect play on deck a == on
+  expect play on deck b == on
+  expect peak on main > 10%
+
+e2e.test "What cannot be performed says why, before anything plays"
+  library "Low Tide, 120 bpm, 20 seconds"
+  perform "mixes/bass_swap.dj"
+  expect message == "No track in the library is called Glass Harbour"
+  expect performing == off
+  perform "mixes/missing.dj"
+  expect message == "missing.dj: No such file or directory (os error 2)"

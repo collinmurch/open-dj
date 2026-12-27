@@ -1,39 +1,42 @@
-# SYNC pressed before playing takes effect at once, and starts on the beat.
-library house:120 techno:130 dnb:165:60
-double row.1
-double row.2
-expect a.deck == house
-expect b.deck == techno
-click b.sync
-wait 0.1
-expect b.bpm ~ 120 0.02
-click a.play
-wait 2.37
-click b.play
-wait 1
-expect phase_error ~ 0 0.0001
+import e2e
 
-# Loading over the deck that leads must not change what is still playing. That deck leads now.
-click a.play
-wait 0.5
-click row.0
-click a.load
-wait 1
-expect a.deck == dnb
-expect a.sync == true
-expect b.sync == false
-expect b.play == true
-expect b.bpm ~ 120 0.02
+e2e.test "SYNC pressed before playing takes effect at once, and starts on the beat"
+  library "house, 120 bpm, 40 seconds", "techno, 130 bpm, 40 seconds", "dnb, 165 bpm, 60 seconds"
+  double click track 1
+  double click track 2
+  expect deck a == "house"
+  expect deck b == "techno"
+  click sync on deck b
+  wait 0.1 seconds
+  expect bpm on deck b == 120 within 0.02
+  click play on deck a
+  wait 2.37 seconds
+  click play on deck b
+  wait 1 second
+  expect phase error == 0 within 0.0001
 
-# The new track is ready at the right speed, and starts on the beat.
-expect a.bpm ~ 120 0.02
-click a.play
-wait 2
-expect phase_error ~ 0 0.0001
-expect b.bpm ~ 120 0.02
+e2e.test "Loading over the deck that leads must not change what is still playing"
+  # That deck leads now.
+  click play on deck a
+  wait 0.5 seconds
+  click track 0
+  click load on deck a
+  wait 1 second
+  expect deck a == "dnb"
+  expect sync on deck a == on
+  expect sync on deck b == off
+  expect play on deck b == on
+  expect bpm on deck b == 120 within 0.02
 
-# Moving the slider of a deck that follows takes it back.
-drag a.tempo 0.5
-wait 0.2
-expect a.sync == false
-expect a.bpm ~ 165 0.02
+e2e.test "The new track is ready at the right speed, and starts on the beat"
+  expect bpm on deck a == 120 within 0.02
+  click play on deck a
+  wait 2 seconds
+  expect phase error == 0 within 0.0001
+  expect bpm on deck b == 120 within 0.02
+
+e2e.test "Moving the slider of a deck that follows takes it back"
+  drag tempo on deck a to 0%
+  wait 0.2 seconds
+  expect sync on deck a == off
+  expect bpm on deck a == 165 within 0.02

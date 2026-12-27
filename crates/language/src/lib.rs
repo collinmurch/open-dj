@@ -11,6 +11,7 @@
 
 mod error;
 mod grammar;
+mod help;
 mod names;
 mod package;
 mod plan;

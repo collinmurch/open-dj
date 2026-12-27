@@ -3,6 +3,7 @@
 mod bench;
 mod compare;
 mod desk;
+pub mod e2e;
 mod facts;
 mod film;
 mod fixture;

@@ -45,6 +45,8 @@ pub enum Command {
     Deck(DeckId, DeckCommand),
     /// 0 is fully deck A, 1 is fully deck B.
     Crossfader(f32, Pace),
+    /// How many beats per minute both decks should go at. Whichever follows the other still does.
+    Bpm(f64, Pace),
     /// 0 is only the monitored decks, 1 is only what the room hears. No score can ask for this.
     HeadphoneMix(f32, Pace),
     HeadphoneVolume(f32, Pace),
@@ -72,16 +74,20 @@ pub enum Command {
 pub enum Step {
     Deck(DeckId, DeckCommand),
     Crossfader(f32, Pace),
+    Bpm(f64, Pace),
     Wait(Moment),
+    /// Nothing for the engine, but it tells whoever sent it, by `Snapshot::performed`, when that was.
+    Event,
 }
 
 impl Step {
-    /// What does this at once. `None` if it only waits.
+    /// What does this at once, if there is anything to do.
     pub fn command(self) -> Option<Command> {
         match self {
             Self::Deck(id, command) => Some(Command::Deck(id, command)),
             Self::Crossfader(position, pace) => Some(Command::Crossfader(position, pace)),
-            Self::Wait(_) => None,
+            Self::Bpm(bpm, pace) => Some(Command::Bpm(bpm, pace)),
+            Self::Wait(_) | Self::Event => None,
         }
     }
 }
@@ -147,8 +153,6 @@ pub enum DeckCommand {
     JumpBeats(f64),
     /// Also stops this deck following the other.
     Tempo(f64, Pace),
-    /// As `Tempo`, but says what the beats per minute should become.
-    Bpm(f64, Pace),
     /// How many semitones higher the track sounds, to the nearest one. Its speed stays the same.
     Key(f64),
     /// Shifts a playing track by this many seconds, by briefly bending its speed. Asked for faster

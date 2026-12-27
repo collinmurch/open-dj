@@ -1,97 +1,100 @@
-# The left hand does everything while the right is on the trackpad.
-library house:120 techno:120
+import e2e
 
-# Tab and the trackpad choose a track; with tab still down, q and a load it.
-press tab
-swipe 0 -60 0.2
-expect selected == techno
-swipe 0 60 0.2
-expect selected == house
-shot loading row.0 row.1
-key q
-swipe 0 -30 0.2
-key a
-lift tab
-expect a.deck == house
-expect b.deck == techno
-key up
-expect selected == house
-key down
-expect selected == techno
+e2e.test "The left hand does everything while the right is on the trackpad"
+  library "house, 120 bpm, 40 seconds", "techno, 120 bpm, 40 seconds"
 
-# Playing and cueing happen as the key goes down.
-press 2
-expect a.play == true
-lift 2
-key x
-wait 1
-expect b.play == true
+e2e.test "Tab and the trackpad choose a track; with tab still down, q and a load it"
+  press "tab"
+  swipe right 0 up -60 over 0.2 seconds
+  expect selected title == "techno"
+  swipe right 0 up 60 over 0.2 seconds
+  expect selected title == "house"
+  shot "loading" of track 0, track 1
+  key "q"
+  swipe right 0 up -30 over 0.2 seconds
+  key "a"
+  lift "tab"
+  expect deck a == "house"
+  expect deck b == "techno"
+  key "up"
+  expect selected title == "house"
+  key "down"
+  expect selected title == "techno"
 
-# While a track plays its key only bends it, and never stops the music. The waveform goes the way
-# the fingers go: 100 pixels right is 25 ms, or a twentieth of a beat, later.
-press b
-swipe 100 0 1
-expect b.held == false
-expect main.gap_ms < 5
-lift b
-wait 0.5
-expect b.play == true
-expect phase_error ~ -0.117 0.005
-press b
-swipe -400 0 2 shift
-lift b
-wait 0.5
-expect phase_error ~ -0.067 0.005
+e2e.test "Playing and cueing happen as the key goes down"
+  press "2"
+  expect play on deck a == on
+  lift "2"
+  key "x"
+  wait 1 second
+  expect play on deck b == on
 
-# Fingers flung across it change the speed only so much.
-press 5
-swipe -2000 0 0.2
-lift 5
-wait 0.5
-expect phase_error ~ -0.12 0.02
+e2e.test "While a track plays its key only bends it, and never stops the music"
+  # The waveform goes the way the fingers go: 100 pixels right is 25 ms, or a twentieth of a beat,
+  # later.
+  press "b"
+  swipe right 100 up 0 over 1 second
+  expect held on deck b == off
+  expect gap on main < 5ms
+  lift "b"
+  wait 0.5 seconds
+  expect play on deck b == on
+  expect phase error == -0.117 within 0.005
+  press "b"
+  swipe right -400 up 0 over 2 seconds with shift
+  lift "b"
+  wait 0.5 seconds
+  expect phase error == -0.067 within 0.005
 
-# A tap jumps four beats, and shift jumps back.
-wait 1
-key 5
-expect a.position > 8.5
-key shift-5
-expect a.position < 8
-key b
-expect b.position > 8.5
-key shift-b
-expect b.position < 8
+e2e.test "Fingers flung across it change the speed only so much"
+  press "5"
+  swipe right -2000 up 0 over 0.2 seconds
+  lift "5"
+  wait 0.5 seconds
+  expect phase error == -0.12 within 0.02
 
-# A tap syncs; a hold that comes to nothing does not.
-hold 3 1
-expect a.sync == false
-key 3
-expect a.sync == true
-key 3
-expect a.sync == false
-key c
-expect b.sync == true
-key c
-key 4
-expect a.monitor == true
-key 4
-expect a.monitor == false
-key v
-expect b.monitor == true
-key v
+e2e.test "A tap jumps four beats, and shift jumps back"
+  wait 1 second
+  key "5"
+  expect position on deck a > 0:08.5
+  key "shift-5"
+  expect position on deck a < 0:08
+  key "b"
+  expect position on deck b > 0:08.5
+  key "shift-b"
+  expect position on deck b < 0:08
 
-# With space down, q and a cut to one deck, and the fingers carry on from there.
-press space
-shot cutting a.deck b.deck
-key q
-expect crossfader == 0
-swipe 40 0 0.2
-expect crossfader ~ 0.1 0.001
-key a
-expect crossfader == 1
-lift space
+e2e.test "A tap syncs; a hold that comes to nothing does not"
+  hold "3" for 1 second
+  expect sync on deck a == off
+  key "3"
+  expect sync on deck a == on
+  key "3"
+  expect sync on deck a == off
+  key "c"
+  expect sync on deck b == on
+  key "c"
+  key "4"
+  expect monitor on deck a == on
+  key "4"
+  expect monitor on deck a == off
+  key "v"
+  expect monitor on deck b == on
+  key "v"
 
-key 1
-key z
-wait 0.2
-expect a.play == false
-expect b.play == false
+e2e.test "With space down, q and a cut to one deck, and the fingers carry on from there"
+  press "space"
+  shot "cutting" of deck a, deck b
+  key "q"
+  expect crossfader == a
+  swipe right 40 up 0 over 0.2 seconds
+  expect crossfader == 10%
+  key "a"
+  expect crossfader == b
+  lift "space"
+
+  key "1"
+  key "z"
+  wait 0.2 seconds
+  expect play on deck a == off
+  expect play on deck b == off

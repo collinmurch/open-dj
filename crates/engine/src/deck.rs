@@ -2,8 +2,8 @@ mod loops;
 mod sound;
 
 use crate::{
-    BeatGrid, CueAction, DeckCommand, DeckSnapshot, LoopSnapshot, Track, TrackId, channel::Channel,
-    dsp::Smooth, range, tempo::Tempo,
+    BeatGrid, CueAction, DeckCommand, DeckSnapshot, LoopSnapshot, Pace, Track, TrackId,
+    channel::Channel, dsp::Smooth, range, snapshot::octave, tempo::Tempo,
 };
 use alloc::sync::Arc;
 use core::mem;
@@ -130,11 +130,6 @@ impl Deck {
             }
             DeckCommand::JumpBeats(beats) => self.jump_beats(beats),
             DeckCommand::Tempo(tempo, pace) => self.tempo.go(tempo, pace, beat),
-            DeckCommand::Bpm(bpm, pace) => {
-                if let Some(native) = self.native_bpm() {
-                    self.apply(DeckCommand::Tempo(bpm / native, pace), beat);
-                }
-            }
             DeckCommand::Key(semitones) => {
                 let semitones = semitones.clamp(*range::KEY.start(), *range::KEY.end());
                 self.key = libm::round(semitones);
@@ -407,6 +402,15 @@ impl Deck {
     pub fn native_bpm(&self) -> Option<f64> {
         let track = self.track.as_ref()?;
         Some(track.grid.as_ref()?.bpm(track.sample_rate))
+    }
+
+    /// Goes at this many beats per minute, or as near as half or twice as many come. `beat` is as for
+    /// `apply`.
+    pub fn go_at(&mut self, bpm: f64, pace: Pace, beat: f64) {
+        if let Some(native) = self.native_bpm() {
+            self.tempo
+                .go(bpm * octave(bpm, native) / native, pace, beat);
+        }
     }
 
     pub fn beat(&self) -> Option<f64> {

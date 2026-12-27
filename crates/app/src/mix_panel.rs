@@ -2,9 +2,8 @@
 
 use crate::{
     Control, DjView,
-    language::Line,
     motion::Glow,
-    page::{Kind, Page, ROW, Rounds},
+    page::{Kind, Page, ROW},
     performance::Performance,
     scroll::MARGIN,
     theme,
@@ -18,53 +17,6 @@ use std::ops::Range;
 
 /// As wide as the times get.
 const TIME: Pixels = px(40.0);
-
-impl Performance {
-    /// How long until the line to look out for, when the last moment was so many seconds ago.
-    fn remaining(&self, waited: f64) -> Option<f64> {
-        let timeline = self.page.as_ref()?.timeline.as_ref()?;
-        let next = timeline.time(self.marked())?;
-        let done = &self.lines[..self.performed];
-        let last = done.iter().rposition(Line::waits);
-        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
-        Some(next - last - waited)
-    }
-
-    /// When the moment comes that a row waits for, or, beside the marked row, how long is left.
-    fn time_beside(&self, row: usize, waited: f64) -> Option<SharedString> {
-        let clock = |seconds: f64| {
-            let seconds = seconds.max(0.0) as u64;
-            format!("{}:{:02}", seconds / 60, seconds % 60)
-        };
-        if self.is_ready && !self.is_going() && self.row_now() == Some(row) {
-            return Some(format!("-{}", clock(self.remaining(waited)?)).into());
-        }
-        let page = self.page.as_ref()?;
-        let moments = page.moments.get(&row)?;
-        let next = moments.iter().find(|index| **index >= self.performed);
-        let time = page.timeline.as_ref()?.time(*next.or(moments.last())?)?;
-        Some(clock(time).into())
-    }
-
-    /// Whether nothing comes of a row, or for one that says when, of anything under it.
-    fn is_row_cancelled(&self, row: usize) -> bool {
-        let page = self.page.as_ref();
-        let Some(does) = page.and_then(|page| page.does.get(&row)) else {
-            return false;
-        };
-        let next = does.iter().find(|lines| lines.end > self.performed);
-        let mut lines = next.or(does.last()).cloned().into_iter().flatten();
-        lines.all(|line| self.lines[line].waits() || self.is_cancelled(line))
-    }
-
-    /// Which round it is, beside a row whose rounds are going by.
-    fn round_beside(&self, row: usize) -> Option<SharedString> {
-        let Rounds { start, ends } = self.page.as_ref()?.rounds.get(&row)?;
-        let now = self.marked();
-        let round = ends.partition_point(|end| *end < now) + 1;
-        (now >= *start && round <= ends.len()).then(|| format!("{round} of {}", ends.len()).into())
-    }
-}
 
 impl DjView {
     pub(crate) fn page(&self) -> Option<&Page> {
@@ -89,7 +41,7 @@ impl DjView {
 
     pub(crate) fn time_beside(&self, row: usize) -> Option<SharedString> {
         let performance = self.performance.as_ref()?;
-        performance.time_beside(row, self.snapshot.waited)
+        performance.time_beside(row, &self.snapshot)
     }
 
     /// Returns whether the text of the mix has moved.
@@ -157,10 +109,9 @@ impl DjView {
         let performance = self.performance.as_ref();
         let round = performance.and_then(|performance| performance.round_beside(row));
         let page = self.page();
-        let done = performance
+        let is_done = performance
             .zip(page)
-            .and_then(|(performance, page)| page.done.get(performance.marked()));
-        let is_done = done.is_none_or(|done| row < *done);
+            .is_none_or(|(performance, page)| page.outline.is_done(row, performance.marked()));
         let is_cancelled = performance.is_some_and(|performance| performance.is_row_cancelled(row));
         let written = page.and_then(|page| page.rows.get(row)).map(|row| {
             let highlights = match is_cancelled {

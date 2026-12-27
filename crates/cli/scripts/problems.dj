@@ -1,36 +1,38 @@
-# Nothing breaks when there is nothing to play.
-shot empty
-# The system asks for a folder, and nothing changes until one is chosen.
-choose File > Open Folder…
-key 2
-key 3
-press tab
-key q
-lift tab
-drag a.overview 0.5
-wait 0.5
-expect a.deck == "Drag a track here"
-expect main.peak == 0
+import e2e
 
-library damaged house:128:8
-expect message == "damaged.wav could not be read: it is damaged, or not a kind of audio that can be played"
-expect selected == damaged
-press tab
-key q
-lift tab
-expect a.deck == "Drag a track here"
-shot damaged
+e2e.test "Nothing breaks when there is nothing to play"
+  shot "empty"
+  # The system asks for a folder, and nothing changes until one is chosen.
+  choose "File", "Open Folder…"
+  key "2"
+  key "3"
+  press "tab"
+  key "q"
+  lift "tab"
+  drag overview on deck a to 50%
+  wait 0.5 seconds
+  expect deck a == "Drag a track here"
+  expect peak on main == 0%
 
-# A good file still loads, clears the message, and stops at its end.
-key down
-press tab
-key q
-lift tab
-expect tracks == 2
-expect a.deck == house
-key 2
-wait 9
-expect a.play == false
-expect a.position ~ 8 0.001
-wait 1
-expect main.peak == 0
+  library "damaged", "house, 128 bpm, 8 seconds"
+  expect message == "damaged.wav could not be read: it is damaged, or not a kind of audio that can be played"
+  expect selected title == "damaged"
+  press "tab"
+  key "q"
+  lift "tab"
+  expect deck a == "Drag a track here"
+  shot "damaged"
+
+e2e.test "A good file still loads, clears the message, and stops at its end"
+  key "down"
+  press "tab"
+  key "q"
+  lift "tab"
+  expect track count == 2
+  expect deck a == "house"
+  key "2"
+  wait 9 seconds
+  expect play on deck a == off
+  expect position on deck a == 0:08 within 0.001
+  wait 1 second
+  expect peak on main == 0%

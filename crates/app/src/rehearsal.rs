@@ -2,7 +2,7 @@
 
 use crate::{
     DjView,
-    language::{Act, Line},
+    mix::{Act, Line},
 };
 use anyhow::Context as _;
 use engine::{DeckCommand, DeckId, Engine, Step, Timeline, Track, TrackId};
@@ -31,7 +31,7 @@ impl Load {
         let lines = lines.iter().enumerate();
         let loads = lines.filter_map(|(line, Line { act, .. })| match act {
             Act::Load(deck, title) => Some((line, *deck, title)),
-            Act::Step(_) => None,
+            _ => None,
         });
         let found = loads.map(|(line, deck, title)| {
             let entry = library::titled(entries, title)?.clone();
@@ -149,6 +149,7 @@ impl Rehearsal {
             .iter()
             .filter_map(|line| match &line.act {
                 Act::Step(step) => Some(step.clone()),
+                Act::Say(_) | Act::Block(..) => Some(Step::Event),
                 Act::Load(deck, _) => {
                     let id = loads.next()?.entry.id;
                     // One that is off the decks again before it matters only has to be there.

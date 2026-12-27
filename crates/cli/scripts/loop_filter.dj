@@ -1,59 +1,61 @@
-# The filter takes away one end of the sound, and a loop repeats four beats.
-library house:120:30 techno:126:30
-prepare h "house" on deck a
-prepare t "techno" on deck b
-key 2
-wait 1
-expect main.peak > 0.4
-drag a.filter 0
-wait 0.5
-wait 0.5
-expect main.peak < 0.25
-shot closed a.trim b.monitor
-double a.filter
-expect a.filter == 0.5
+import e2e
 
-# Its key rides it, and two taps bring it back.
-press t
-swipe 0 60 0.2
-lift t
-expect a.filter > 0.6
-key t
-key t
-wait 1
-expect a.filter == 0.5
-press g
-swipe 0 -60 0.2
-lift g
-expect b.filter < 0.4
+e2e.test "The filter takes away one end of the sound, and a loop repeats four beats"
+  library "house, 120 bpm, 30 seconds", "techno, 126 bpm, 30 seconds"
+  double click track 0
+  double click track 1
+  key "2"
+  wait 1 second
+  expect peak on main > 40%
+  drag filter on deck a to -100%
+  wait 0.5 seconds
+  wait 0.5 seconds
+  expect peak on main < 25%
+  shot "closed" of trim on deck a, monitor on deck b
+  double click filter on deck a
+  expect filter on deck a == center
 
-# Pressed again, the loop lets go.
-click a.loop
-expect a.loop == 4
-shot looping a.waveform a.deck
-wait 5
-expect a.position < 7
-expect main.gap_ms < 60
-key 6
-expect a.loop == none
-wait 1
-key n
-expect b.loop == 4
-click b.loop
-expect b.loop == none
+e2e.test "Its key rides it, and two taps bring it back"
+  press "t"
+  swipe right 0 up 60 over 0.2 seconds
+  lift "t"
+  expect filter on deck a > +20%
+  key "t"
+  key "t"
+  wait 1 second
+  expect filter on deck a == center
+  press "g"
+  swipe right 0 up -60 over 0.2 seconds
+  lift "g"
+  expect filter on deck b < -20%
 
-# Moving the track ends a loop.
-key 6
-expect a.loop == 4
-key 5
-expect a.loop == none
+e2e.test "Pressed again, the loop lets go"
+  click loop on deck a
+  expect loop on deck a == 1 bar
+  shot "looping" of waveform on deck a, deck a
+  wait 5 seconds
+  expect position on deck a < 0:07
+  expect gap on main < 60ms
+  key "6"
+  expect loop on deck a == off
+  wait 1 second
+  key "n"
+  expect loop on deck b == 1 bar
+  click loop on deck b
+  expect loop on deck b == off
 
-# The narrowest decks have room for it.
-grab edge.mixer_left
-move -400 0 0.2
-release
-key 6
-hover b.loop
-shot narrow b.deck
-drag b.filter 0.5
-expect b.filter ~ 0.5 0.01
+e2e.test "Moving the track ends a loop"
+  key "6"
+  expect loop on deck a == 1 bar
+  key "5"
+  expect loop on deck a == off
+
+e2e.test "The narrowest decks have room for it"
+  grab left mixer edge
+  move right -400 up 0 over 0.2 seconds
+  release
+  key "6"
+  hover loop on deck b
+  shot "narrow" of deck b
+  drag filter on deck b to center
+  expect filter on deck b == center within 2

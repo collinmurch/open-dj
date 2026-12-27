@@ -1,14 +1,13 @@
-prepare glass "Glass Harbour" on deck a
-prepare night "Night Bus" on deck b
-  sync to glass
+prepare "Glass Harbour" as glass on deck a
+prepare "Night Bus" as night on deck b
 at start
-  crossfader snap to a
-  glass.play on
-  night.play on
-every 2 bars, 2 times
-  on beat 3
-    crossfader to center for 1 beat
-  on beat 7
-    crossfader to b for 1 beat
-then
-  crossfader to b over 1 bar
+  crossfader to a
+  glass.play
+  night.play
+  every 2 bars for 4 bars
+    on beat 3
+      crossfader to center for 1 beat
+    on beat 7
+      crossfader to b for 1 beat
+  after 4 bars
+    crossfader to b over 1 bar

@@ -1,101 +1,106 @@
-# Clicking a line of a mix goes on from five seconds before it, as if it had been played that far. The
-# line stays marked, with how long until it happens beside it, and then the mix goes on from there.
-library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
-perform mixes/bass_swap.dj
-wait 2
-expect line == 11
-expect b.play == false
+import e2e
 
-# Scrolled to somewhere else, the text stays there while the mix goes on.
-hover line.11
-swipe 0 200 0.3
-wait 2.5
-expect line == 17
+e2e.test "Clicking a line of a mix goes on from five seconds before it, as if it had been played that far"
+  # The line stays marked, with how long until it happens beside it, and then the mix goes on from
+  # there.
+  library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds", "Low Tide, 120 bpm, 40 seconds"
+  perform "mixes/bass_swap.dj"
+  wait 2 seconds
+  expect current line == 12
+  expect play on deck b == off
 
-# Beside every moment is when in the mix it comes.
-expect line.21 == "0:09"
-expect line.23 == "0:11"
+e2e.test "Scrolled to somewhere else, the text stays there while the mix goes on"
+  hover line 12
+  swipe right 0 up 200 over 0.3 seconds
+  wait 2.5 seconds
+  expect current line == 18
 
-# Ahead, to the end of the loop. What came before has been done, and the beat is kept.
-hover line.24
-shot pointing tab.music scrollbar
-click line.24
-wait 0.5
-expect line == 24
-expect line.24 == "-0:04"
-shot coming tab.music scrollbar
-expect a.play == true
-expect b.play == true
-expect b.fader > 0.8
-expect b.low == 0
-expect b.bpm ~ 124 0.02
-expect phase_error ~ 0 0.0001
-expect a.position ~ 9.3 0.4
-expect main.gap_ms < 5
-wait 3
-expect line == 24
-expect line.24 == "-0:01"
-expect a.loop == 1
-expect b.fader == 1
-wait 1.8
-expect line == 25
-expect a.play == false
-expect b.low > 0.8
+e2e.test "Beside every moment is when in the mix it comes"
+  expect line 22 == "0:09"
+  expect line 24 == "0:11"
 
-# Back, to when the other song came in. Loops and sliders are as they were.
-swipe 0 -200 0.3
-click line.12
-wait 0.5
-expect line == 12
-expect a.play == true
-expect a.loop == none
-expect a.position ~ 2.6 0.3
-expect a.filter == 0.5
-expect a.low > 0.8
-expect b.play == false
-expect b.fader == 0
+e2e.test "Ahead, to the end of the loop"
+  # What came before has been done, and the beat is kept.
+  hover line 25
+  shot "pointing" of music tab, scrollbar
+  click line 25
+  wait 0.5 seconds
+  expect current line == 25
+  expect line 25 == "-2.2"
+  shot "coming" of music tab, scrollbar
+  expect play on deck a == on
+  expect play on deck b == on
+  expect fader on deck b > 80%
+  expect low on deck b == off
+  expect bpm on deck b == 124 within 0.02
+  expect phase error == 0 within 0.0001
+  expect position on deck a == 0:09.3 within 0.4
+  expect gap on main < 5ms
+  wait 3 seconds
+  expect current line == 25
+  expect line 25 == "-1.0"
+  expect loop on deck a == 1 beat
+  expect fader on deck b == full
+  wait 1.8 seconds
+  expect current line == 26
+  expect play on deck a == off
+  expect low on deck b > -0.4db
 
-# A note or a section leads to the moment after it, and the last of several clicks is the one that
-# counts. The headphones go on hearing the same decks.
-hover line.11
-swipe 0 100 0.3
-click line.17
-click b.monitor
-click line.12
-click line.16
-wait 0.3
-expect line == 17
-expect a.position ~ 5.4 0.4
-expect a.monitor == false
-expect b.monitor == true
-click line.12
-click line.15
-wait 0.3
-expect line == 17
-expect a.position ~ 5.4 0.4
+e2e.test "Back, to when the other song came in"
+  # Loops and sliders are as they were.
+  swipe right 0 up -200 over 0.3 seconds
+  click line 13
+  wait 0.5 seconds
+  expect current line == 13
+  expect play on deck a == on
+  expect loop on deck a == off
+  expect position on deck a == 0:02.6 within 0.3
+  expect filter on deck a == center
+  expect low on deck a > -0.4db
+  expect play on deck b == off
+  expect fader on deck b == off
 
-# A hand on a control does not outlast going somewhere else.
-drag b.fader 0.2
-hover line.17
-swipe 0 200 0.3
-click line.21
-wait 1
-expect line == 21
-expect b.fader ~ 0.5 0.15
+e2e.test "A note or a section leads to the moment after it, and the last of several clicks is the one that counts"
+  # The headphones go on hearing the same decks.
+  hover line 12
+  swipe right 0 up 100 over 0.3 seconds
+  click line 18
+  click monitor on deck b
+  click line 13
+  click line 17
+  wait 0.3 seconds
+  expect current line == 18
+  expect position on deck a == 0:05.4 within 0.4
+  expect monitor on deck a == off
+  expect monitor on deck b == on
+  click line 13
+  click line 16
+  wait 0.3 seconds
+  expect current line == 18
+  expect position on deck a == 0:05.4 within 0.4
 
-# With less than that before it, it starts from the top.
-hover line.21
-swipe 0 -300 0.3
-click line.2
-wait 0.5
-expect a.position ~ 2.6 0.3
-expect b.play == false
+e2e.test "A hand on a control does not outlast going somewhere else"
+  drag fader on deck b to 20%
+  hover line 18
+  swipe right 0 up 200 over 0.3 seconds
+  click line 22
+  wait 1 second
+  expect current line == 22
+  expect fader on deck b == 50% within 15
 
-# And it goes on to the end from wherever that was.
-hover line.11
-swipe 0 300 0.3
-click line.24
-wait 8
-expect performing == false
-expect a.play == false
-expect b.play == true
+e2e.test "With less than that before it, it starts from the top"
+  hover line 22
+  swipe right 0 up -300 over 0.3 seconds
+  click line 2
+  wait 0.5 seconds
+  expect position on deck a == 0:02.6 within 0.3
+  expect play on deck b == off
+
+e2e.test "And it goes on to the end from wherever that was"
+  hover line 12
+  swipe right 0 up 300 over 0.3 seconds
+  click line 25
+  wait 8 seconds
+  expect performing == off
+  expect play on deck a == off
+  expect play on deck b == on

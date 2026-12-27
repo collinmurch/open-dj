@@ -1,145 +1,149 @@
-# The mixes have a list of their own, beside the music.
-library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
-settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
-expect tab == Music
-expect tab.performance == none
-click row.2
-click tab.mixes
-expect tab == Mixes
-expect title == ~/music
-expect mix.0 == bass_swap
-expect mix.3 == long_opening
-expect row.0 == none
-shot mixes tab.music mix.1
+import e2e
 
-# Keys move through the list that is shown, and do not load a track that is not.
-key down
-press tab
-swipe 0 -24 0.1
-key q
-lift tab
-expect a.deck == "Drag a track here"
+e2e.test "The mixes have a list of their own, beside the music"
+  library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds", "Low Tide, 120 bpm, 40 seconds"
+  settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
+  expect shown tab == "Music"
+  expect no performance tab
+  click track 2
+  click mixes tab
+  expect shown tab == "Mixes"
+  expect window title == "~/music"
+  expect mix 0 == "bass_swap"
+  expect mix 3 == "long_opening"
+  expect no track 0
+  shot "mixes" of music tab, mix 1
 
-# One can be edited, in the editor that the settings open in.
-hover mix.3
-click edit_mix
-expect edited == long_opening.dj
-expect performing == false
-choose Open DJ > Settings…
-expect edited == settings.toml
+e2e.test "Keys move through the list that is shown, and do not load a track that is not"
+  key "down"
+  press "tab"
+  swipe right 0 up -24 over 0.1 seconds
+  key "q"
+  lift "tab"
+  expect deck a == "Drag a track here"
 
-# Or played, with its text in a tab for as long as it lasts. The other tabs still work.
-hover mix.0
-click play_mix
-wait 1
-expect performing == true
-expect tab == Performance
-expect tab.performance == bass_swap
-expect line.11 != none
-shot performance
-click tab.music
-expect row.0 == "Glass Harbour"
-expect line.11 == none
-expect selected == "Night Bus"
-wait 1
-click tab.performance
-expect line.11 != none
-expect performing == true
-click eject_mix
-expect tab == Music
-expect tab.performance == none
+e2e.test "One can be edited, in the editor that the settings open in"
+  hover mix 3
+  click edit mix
+  expect edited file == "long_opening.dj"
+  expect performing == off
+  choose "Open DJ", "Settings…"
+  expect edited file == "settings.toml"
 
-# Loaded, it is ready on the decks and waits to be played.
-click tab.mixes
-double mix.2
-expect tab == Performance
-wait 0.5
-expect a.deck == "Glass Harbour"
-wait 1
-expect main.peak == 0
-expect performing == true
-expect play_all == Play
-expect media.state == paused
-expect a.position == 0
-shot loaded
+e2e.test "Or played, with its text in a tab for as long as it lasts"
+  # The other tabs still work.
+  hover mix 0
+  click play mix
+  wait 1 second
+  expect performing == on
+  expect shown tab == "Performance"
+  expect performance tab == "bass_swap"
+  expect line 11
+  shot "performance"
+  click music tab
+  expect track 0 == "Glass Harbour"
+  expect no line 11
+  expect selected title == "Night Bus"
+  wait 1 second
+  click performance tab
+  expect line 11
+  expect performing == on
+  click eject mix
+  expect shown tab == "Music"
+  expect no performance tab
 
-# When a mix ends, its tab goes, and the one before is back.
-click play_all
-wait 1
-expect main.peak > 0.1
-wait 9
-expect performing == false
-expect tab == Mixes
+e2e.test "Loaded, it is ready on the decks and waits to be played"
+  click mixes tab
+  double click mix 2
+  expect shown tab == "Performance"
+  wait 0.5 seconds
+  expect deck a == "Glass Harbour"
+  wait 1 second
+  expect peak on main == 0%
+  expect performing == on
+  expect play everything == "Play"
+  expect media state == "paused"
+  expect position on deck a == 0:00
+  shot "loaded"
 
-# One that is dragged lights the whole board, which is where it can be dropped.
-click a.play
-grab mix.0
-move 6 -2 0.1
-shot dragging
-hover b.deck
-shot over_board
-release
-wait 1
-expect performing == true
-expect a.play == false
-click play_all
-wait 1
-expect tab.performance == bass_swap
-expect title == bass_swap
+e2e.test "When a mix ends, its tab goes, and the one before is back"
+  click play everything
+  wait 1 second
+  expect peak on main > 10%
+  wait 9 seconds
+  expect performing == off
+  expect shown tab == "Mixes"
 
-# It can be ejected from its tab too, with a button that is there while that is pointed at.
-expect a.play == true
-expect tab.eject == none
-hover tab.performance
-shot ejecting
-hover tab.mixes
-expect tab.eject == none
-hover tab.performance
-click tab.eject
-expect performing == false
-expect tab.eject == none
-expect a.play == false
-expect title == ~/music
+e2e.test "One that is dragged lights the whole board, which is where it can be dropped"
+  click play on deck a
+  grab mix 0
+  move right 6 up -2 over 0.1 seconds
+  shot "dragging"
+  hover deck b
+  shot "over_board"
+  release
+  wait 1 second
+  expect performing == on
+  expect play on deck a == off
+  click play everything
+  wait 1 second
+  expect performance tab == "bass_swap"
+  expect window title == "bass_swap"
 
-# Let go of anywhere else, nothing happens.
-click tab.mixes
-grab mix.0
-move 6 -2 0.1
-hover mix.1
-release
-wait 0.5
-expect performing == false
+e2e.test "It can be ejected from its tab too, with a button that is there while that is pointed at"
+  expect play on deck a == on
+  expect no eject tab
+  hover performance tab
+  shot "ejecting"
+  hover mixes tab
+  expect no eject tab
+  hover performance tab
+  click eject tab
+  expect performing == off
+  expect no eject tab
+  expect play on deck a == off
+  expect window title == "~/music"
 
-# The same goes for one from the Finder, even on the line between two panes. Music still goes on a deck.
-bring mixes/bass_swap.dj edge.mixer_left
-shot from_finder
-release
-wait 0.5
-expect performing == true
-expect play_all == Play
-click eject_mix
-bring visitor:126 a.deck
-shot music_from_finder
-release
-expect a.deck == visitor
-expect tab == Music
+e2e.test "Let go of anywhere else, nothing happens"
+  click mixes tab
+  grab mix 0
+  move right 6 up -2 over 0.1 seconds
+  hover mix 1
+  release
+  wait 0.5 seconds
+  expect performing == off
 
-# Its shortcut opens the pane if it is closed.
-grab edge.decks
-move 0 -400 0.3
-release
-wait 0.2
-expect tab.mixes == none
-choose View > Mixes
-wait 0.3
-expect tab == Mixes
-expect mix.0 == bass_swap
-choose View > Music
-expect tab == Music
+e2e.test "The same goes for one from the Finder, even on the line between two panes"
+  # Music still goes on a deck.
+  bring "mixes/bass_swap.dj" on left mixer edge
+  shot "from_finder"
+  release
+  wait 0.5 seconds
+  expect performing == on
+  expect play everything == "Play"
+  click eject mix
+  bring "visitor, 126 bpm, 40 seconds" on deck a
+  shot "music_from_finder"
+  release
+  expect deck a == "visitor"
+  expect shown tab == "Music"
 
-# A folder without any says so.
-click tab.mixes
-settings library.folder = '{output}/music'; mixes.folder = '{output}/music'
-expect message == ""
-expect play_mix == none
-shot none
+e2e.test "Its shortcut opens the pane if it is closed"
+  grab decks edge
+  move right 0 up -400 over 0.3 seconds
+  release
+  wait 0.2 seconds
+  expect no mixes tab
+  choose "View", "Mixes"
+  wait 0.3 seconds
+  expect shown tab == "Mixes"
+  expect mix 0 == "bass_swap"
+  choose "View", "Music"
+  expect shown tab == "Music"
+
+e2e.test "A folder without any says so"
+  click mixes tab
+  settings "library.folder = '{output}/music'", "mixes.folder = '{output}/music'"
+  expect message == ""
+  expect no play mix
+  shot "none"

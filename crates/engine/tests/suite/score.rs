@@ -65,7 +65,7 @@ fn moves_take_as_long_as_they_are_told() {
         Step::Deck(A, Play(true)),
         Step::Deck(A, Fader(0.0, Pace::Beats(8.0))),
         Step::Deck(A, Filter(-1.0, Pace::Seconds(2.0))),
-        Step::Deck(B, Bpm(120.0, Pace::Beats(4.0))),
+        Step::Bpm(120.0, Pace::Beats(4.0)),
     ]);
     rig.run(1.0);
     let [a, b] = rig.engine.snapshot().decks;
@@ -149,4 +149,43 @@ fn a_loop_let_go_as_it_comes_round_has_come_round() {
         let position = rig.engine.snapshot().decks[0].position;
         assert!((position - 3.25).abs() < 0.005, "{late}: {position}");
     }
+}
+
+/// A tempo is of the whole mix, so it goes on when the song that set it stops on its way there.
+#[test]
+fn a_tempo_outlasts_the_song_that_led() {
+    let mut rig = rig([
+        Step::Deck(B, Sync(true)),
+        Step::Deck(A, Play(true)),
+        Step::Deck(B, Play(true)),
+        Step::Bpm(128.0, Pace::Beats(8.0)),
+        Step::Wait(Beats(4.0)),
+        Step::Deck(A, Play(false)),
+    ]);
+    rig.run(1.5);
+    let snapshot = rig.engine.snapshot();
+    assert!(snapshot.phase_error().unwrap().abs() < 1e-6);
+    rig.run(3.0);
+    let snapshot = rig.engine.snapshot();
+    assert_eq!(snapshot.decks.map(|deck| deck.playing), [false, true]);
+    assert!((snapshot.decks[1].bpm.unwrap() - 128.0).abs() < 1e-6);
+    assert!(!snapshot.easing);
+}
+
+/// The other deck was on its way somewhere too, which must not go on where nobody sees it.
+#[test]
+fn a_hand_on_the_tempo_takes_it_from_both_decks() {
+    let mut rig = rig([
+        Step::Deck(B, Sync(true)),
+        Step::Deck(A, Play(true)),
+        Step::Deck(B, Play(true)),
+        Step::Bpm(128.0, Pace::Beats(8.0)),
+    ]);
+    rig.run(1.0);
+    rig.send(A, [Tempo(1.0, Pace::AT_ONCE)]);
+    rig.run(1.0);
+    assert!(!rig.engine.snapshot().easing);
+    rig.send(A, [Play(false)]);
+    rig.run(5.0);
+    assert!((rig.engine.snapshot().decks[1].bpm.unwrap() - 120.0).abs() < 1e-3);
 }

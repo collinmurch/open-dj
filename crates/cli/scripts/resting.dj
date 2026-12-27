@@ -1,18 +1,20 @@
-# The interface draws only when something is moving, and says so when a track is ending.
-library house:124:40
-expect redrawing == false
-double row.0
-wait 1
-expect redrawing == false
-click a.play
-wait 1
-expect redrawing == true
-drag a.overview 0.5
-wait 1
-shot ending a.waveform a.deck
-click a.play
-wait 3
-expect redrawing == false
-hover a.play
-wait 0.1
-expect redrawing == false
+import e2e
+
+e2e.test "The interface draws only when something is moving, and says so when a track is ending"
+  library "house, 124 bpm, 40 seconds"
+  expect redrawing == off
+  double click track 0
+  wait 1 second
+  expect redrawing == off
+  click play on deck a
+  wait 1 second
+  expect redrawing == on
+  drag overview on deck a to 50%
+  wait 1 second
+  shot "ending" of waveform on deck a, deck a
+  click play on deck a
+  wait 3 seconds
+  expect redrawing == off
+  hover play on deck a
+  wait 0.1 seconds
+  expect redrawing == off

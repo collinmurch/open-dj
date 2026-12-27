@@ -1,7 +1,7 @@
 //! What a user does with the keyboard, the mouse and the trackpad.
 
 use super::{FRAMES_PER_SECOND, Session};
-use anyhow::{Context as _, ensure};
+use anyhow::{Context as _, bail, ensure};
 use app::{Control, KEYMAP};
 use desktop::MediaKey;
 use gpui::{
@@ -9,6 +9,7 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta,
     ScrollEvent, ScrollSource, TouchPhase, point, px,
 };
+use language::Level;
 use std::{mem, path::PathBuf};
 
 impl Session {
@@ -116,8 +117,12 @@ impl Session {
         (0..COASTING).try_for_each(|_| scroll(step, TouchPhase::Moved))
     }
 
-    /// Takes a slider's handle and moves it to `fraction` in a few steps, like a hand.
-    pub fn slide(&mut self, control: Control, fraction: f32) -> anyhow::Result<()> {
+    /// Takes a slider's handle and moves it in a few steps, like a hand, to where it shows `level`.
+    pub fn slide(&mut self, control: Control, level: &Level) -> anyhow::Result<()> {
+        let Level::Amount(amount, scale) = level else {
+            bail!("{control} does not slide");
+        };
+        let fraction = scale.fraction(*amount) as f32;
         self.bounds(control)?;
         let start = self
             .read(|view| control.fraction(view.snapshot()))?

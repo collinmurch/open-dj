@@ -1,56 +1,58 @@
-# Library rows can be carried to a deck, or to its waveform.
-library house:124 techno:131 trance:138
-grab row.1
-move 6 0 0.1
-hover b.deck
-shot carrying
-expect b.deck == "Drag a track here"
-release
-wait 0.2
-expect b.deck == techno
-expect selected == techno
+import e2e
 
-grab row.0
-move 6 0 0.1
-hover a.waveform
-release
-wait 0.2
-expect a.deck == house
+e2e.test "Library rows can be carried to a deck, or to its waveform"
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds", "trance, 138 bpm, 40 seconds"
+  grab track 1
+  move right 6 up 0 over 0.1 seconds
+  hover deck b
+  shot "carrying"
+  expect deck b == "Drag a track here"
+  release
+  wait 0.2 seconds
+  expect deck b == "techno"
+  expect selected title == "techno"
 
-# Dropping on a loaded deck replaces its track.
-grab row.2
-move 6 0 0.1
-hover a.deck
-release
-wait 0.2
-expect a.deck == trance
-grab row.0
-move 6 0 0.1
-hover a.deck
-release
-wait 0.2
-expect a.deck == house
+  grab track 0
+  move right 6 up 0 over 0.1 seconds
+  hover waveform on deck a
+  release
+  wait 0.2 seconds
+  expect deck a == "house"
 
-# Dropped anywhere else, nothing happens.
-grab row.2
-move 6 0 0.1
-hover crossfader
-release
-wait 0.2
-expect a.deck == house
-expect b.deck == techno
-expect crossfader == 0.5
+e2e.test "Dropping on a loaded deck replaces its track"
+  grab track 2
+  move right 6 up 0 over 0.1 seconds
+  hover deck a
+  release
+  wait 0.2 seconds
+  expect deck a == "trance"
+  grab track 0
+  move right 6 up 0 over 0.1 seconds
+  hover deck a
+  release
+  wait 0.2 seconds
+  expect deck a == "house"
 
-# A double click finds a deck that is free, and never takes one that is playing.
-click b.play
-double row.2
-wait 0.2
-expect a.deck == trance
-expect b.deck == techno
-expect b.play == true
-click a.play
-double row.0
-wait 0.2
-expect a.deck == trance
-expect b.deck == techno
-expect message == "Both decks are playing"
+e2e.test "Dropped anywhere else, nothing happens"
+  grab track 2
+  move right 6 up 0 over 0.1 seconds
+  hover crossfader
+  release
+  wait 0.2 seconds
+  expect deck a == "house"
+  expect deck b == "techno"
+  expect crossfader == center
+
+e2e.test "A double click finds a deck that is free, and never takes one that is playing"
+  click play on deck b
+  double click track 2
+  wait 0.2 seconds
+  expect deck a == "trance"
+  expect deck b == "techno"
+  expect play on deck b == on
+  click play on deck a
+  double click track 0
+  wait 0.2 seconds
+  expect deck a == "trance"
+  expect deck b == "techno"
+  expect message == "Both decks are playing"

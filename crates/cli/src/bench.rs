@@ -14,7 +14,7 @@ use std::{
 /// Times the things a user waits for or a machine must keep up with, on six-minute tracks.
 pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     let mut script = Script::new(output, None)?;
-    script.line("library one:124:360 two:131:360")?;
+    script.line("library \"one, 124 bpm, 360 seconds\", \"two, 131 bpm, 360 seconds\"")?;
 
     let path = script.session().output().join("music/one.wav");
     let start = Instant::now();
@@ -63,21 +63,30 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     timeline.go(&way, &steps);
     report("  then to its end", start.elapsed());
 
-    for line in ["click row.0", "click a.load", "click row.1", "click b.load"] {
+    for line in [
+        "click track 0",
+        "click load on deck a",
+        "click track 1",
+        "click load on deck b",
+    ] {
         script.line(line)?;
     }
     // A maximised window on a high-density screen.
-    script.line("resize 1728 1080 2")?;
+    script.line("resize 1728 by 1080 at scale 2")?;
     time(script.session_mut(), "draw a frame, nothing moving")?;
-    for line in ["click a.play", "click b.play", "click b.sync"] {
+    for line in [
+        "click play on deck a",
+        "click play on deck b",
+        "click sync on deck b",
+    ] {
         script.line(line)?;
     }
     time(script.session_mut(), "draw a frame, both decks playing")?;
     for line in [
-        "grab edge.mixer_left",
-        "move 200 0 0.1",
+        "grab left mixer edge",
+        "move right 200 up 0 over 0.1 seconds",
         "release",
-        "wait 0.3",
+        "wait 0.3 seconds",
     ] {
         script.line(line)?;
     }

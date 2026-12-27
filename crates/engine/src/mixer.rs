@@ -231,6 +231,11 @@ impl Engine {
             Command::Crossfader(value, pace) => {
                 self.crossfader.go(value, pace.seconds(beat));
             }
+            Command::Bpm(bpm, pace) => {
+                for deck in &mut self.decks {
+                    deck.go_at(bpm, pace, beat);
+                }
+            }
             Command::HeadphoneMix(value, pace) => {
                 self.headphones.mix.go(value, pace.seconds(beat));
             }
@@ -300,8 +305,10 @@ impl Engine {
             DeckCommand::Sync(false) => {
                 self.sync.take_if(|sync| sync.follower() == id);
             }
-            DeckCommand::Tempo(..) | DeckCommand::Bpm(..) => {
+            DeckCommand::Tempo(..) => {
                 self.sync.take_if(|sync| sync.follower() == id);
+                // It may have been on its way somewhere with this one.
+                self.decks[id.other() as usize].tempo.settle();
             }
             DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
             DeckCommand::Load(_)

@@ -7,11 +7,11 @@ const EASE: f64 = 0.2;
 #[derive(Clone, Copy, Debug)]
 pub struct Tempo {
     pub now: f64,
-    goal: Option<f64>,
+    /// Where it is going, and how many seconds that still takes. Sync may put `now` elsewhere meanwhile,
+    /// but it gets there when it should.
+    goal: Option<(f64, f64)>,
     /// Paused on its way there.
     is_held: bool,
-    /// How far it goes in a second.
-    speed: f64,
 }
 
 impl Tempo {
@@ -20,7 +20,6 @@ impl Tempo {
             now: 1.0,
             goal: None,
             is_held: false,
-            speed: 0.0,
         }
     }
 
@@ -36,11 +35,8 @@ impl Tempo {
         if pace == Pace::AT_ONCE {
             return self.set(goal);
         }
-        self.speed = match pace.seconds(beat) {
-            Some(seconds) => (goal - self.now).abs() / seconds.max(1e-3),
-            None => EASE / EASE_SECONDS,
-        };
-        self.goal = Some(goal);
+        let ease = || (goal - self.now).abs() / EASE * EASE_SECONDS;
+        self.goal = Some((goal, pace.seconds(beat).unwrap_or_else(ease)));
         self.is_held = false;
     }
 
@@ -57,12 +53,13 @@ impl Tempo {
     }
 
     pub fn advance(&mut self, seconds: f64) {
-        if let Some(goal) = self.goal
-            && !self.is_held
-        {
-            let step = self.speed * seconds;
-            self.now += (goal - self.now).clamp(-step, step);
-            self.goal.take_if(|goal| *goal == self.now);
+        let Some((goal, left)) = self.goal.filter(|_| !self.is_held) else {
+            return;
+        };
+        if left <= seconds {
+            return self.set(goal);
         }
+        self.now += (goal - self.now) * seconds / left;
+        self.goal = Some((goal, left - seconds));
     }
 }

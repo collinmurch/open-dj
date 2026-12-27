@@ -1,33 +1,35 @@
-# The library scrolls under fingers, by keys and by its bar, which always agree about where it is.
-library a1:120:4 a2:120:4 a3:120:4 a4:120:4 a5:120:4 a6:120:4 a7:120:4 a8:120:4 a9:120:4 b1:120:4 b2:120:4 b3:120:4 b4:120:4 b5:120:4 b6:120:4 b7:120:4
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-expect selected == b7
-expect row.15 == b7
-expect row.0 == none
-shot bottom tab.music scrollbar
+import e2e
 
-# Fingers move it wherever over it the pointer is.
-hover scrollbar
-swipe 0 -600 0.2
-expect row.0 == a1
-expect row.15 == none
-grab scrollbar
-move 0 -200 0.2
-expect row.15 == b7
-move 0 260 0.2
-expect row.0 == a1
-release
+e2e.test "The library scrolls under fingers, by keys and by its bar, which always agree about where it is"
+  library "a1, 120 bpm, 4 seconds", "a2, 120 bpm, 4 seconds", "a3, 120 bpm, 4 seconds", "a4, 120 bpm, 4 seconds", "a5, 120 bpm, 4 seconds", "a6, 120 bpm, 4 seconds", "a7, 120 bpm, 4 seconds", "a8, 120 bpm, 4 seconds", "a9, 120 bpm, 4 seconds", "b1, 120 bpm, 4 seconds", "b2, 120 bpm, 4 seconds", "b3, 120 bpm, 4 seconds", "b4, 120 bpm, 4 seconds", "b5, 120 bpm, 4 seconds", "b6, 120 bpm, 4 seconds", "b7, 120 bpm, 4 seconds"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  key "down"
+  expect selected title == "b7"
+  expect track 15 == "b7"
+  expect no track 0
+  shot "bottom" of music tab, scrollbar
+
+e2e.test "Fingers move it wherever over it the pointer is"
+  hover scrollbar
+  swipe right 0 up -600 over 0.2 seconds
+  expect track 0 == "a1"
+  expect no track 15
+  grab scrollbar
+  move right 0 up -200 over 0.2 seconds
+  expect track 15 == "b7"
+  move right 0 up 260 over 0.2 seconds
+  expect track 0 == "a1"
+  release
