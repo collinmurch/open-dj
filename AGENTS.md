@@ -85,8 +85,8 @@ that a new control has nothing to choose:
   which `import e2e`, in the cli's `e2e.rs`. To add one, declare it there, and do what it says where the
   others are done.
 - There is one way to say everything, and no word is reserved: names that the writer chose come after
-  `as`, and a line that starts with one has a dot after it. A new control works everywhere as soon as the app defines it, its scale
-  and what it shows. Extend the language only for a new kind of gesture, device or measurement.
+  `as`, and a line that starts with one has a dot after it. A new control works everywhere as soon as the
+  app defines it, its scale and what it shows. Extend the language only for a new kind of gesture, device or measurement.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.
 - Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
