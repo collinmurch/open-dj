@@ -82,7 +82,7 @@ that a new control has nothing to choose:
   works in it as soon as the app defines the control and what it shows. Extend the language only for
   a new kind of gesture, device or measurement.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.
-- Work side by side in worktrees: `make worktree NAME=branch`.
+- Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
 
 The `tag` skill in `.agents/skills` takes a piece of work all the way to a draft pull request.

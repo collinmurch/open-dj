@@ -6,11 +6,9 @@ APP := target/Open DJ.app
 BUILT := target/release
 BUNDLE := crates/app/assets/bundle
 
-.PHONY: help worktree clean-worktrees run release app check e2e film bless mix screenshot fuzz bench
+.PHONY: help run release app check e2e film bless mix screenshot fuzz bench
 
 help:
-	@echo "make worktree NAME=branch [FROM=main]  a checkout of its own in .worktrees, already mostly built"
-	@echo "make clean-worktrees      remove those whose pull request is merged; needs gh"
 	@echo "make run [MUSIC=folder] [MIX=file]  open the app, and load a mix"
 	@echo "make release [MUSIC=] [MIX=]  the same, fully optimised: slow to build, best for real use"
 	@echo "make app                  build Open DJ.app in target, to put in Applications"
@@ -25,35 +23,6 @@ help:
 	@echo "make bench                time loading, mixing and drawing"
 	@echo
 	@echo "To drive the app by hand, without a window: $(DJ) repl"
-
-# Beside the others, wherever this is run. The crates of others come from this checkout, in a moment, as
-# the disk shares them. Ours do not: a test remembers where it was built, and would go on testing that.
-worktree clean-worktrees: MAIN = $(patsubst %/.git,%,$(shell git rev-parse --path-format=absolute --git-common-dir))
-worktree: TO = $(MAIN)/.worktrees/$(NAME)
-worktree:
-	@test -n "$(NAME)" || { echo "make worktree NAME=branch"; exit 1; }
-	git worktree add -b "$(NAME)" "$(TO)" "$(or $(FROM),main)"
-	@mkdir -p "$(TO)/target/debug/build"
-	@for built in target/debug/build/*; do \
-		test ! -d "$$built" || test -d "crates/$$(basename $$built)" \
-			|| cp -cRp "$$built" "$(TO)/target/debug/build"; \
-	done
-	@echo "cd $(TO)"
-
-# Merged is when a merged pull request ended at the very commit that is here, as a squash leaves no other
-# trace. Git itself refuses to remove one with changes that are not committed.
-clean-worktrees:
-	@git worktree list --porcelain | sed -n 's|^worktree \($(MAIN)/.worktrees/.*\)|\1|p' | while read -r at; do \
-		test "$$at" != "$(CURDIR)" || { echo "kept $$at: you are in it"; continue; }; \
-		branch=$$(git -C "$$at" branch --show-current); \
-		test -n "$$branch" || { echo "kept $$at: not on a branch"; continue; }; \
-		merged=$$(gh pr list --state merged --head "$$branch" --json headRefOid --jq '.[].headRefOid') || exit 1; \
-		echo "$$merged" | grep -qx "$$(git -C "$$at" rev-parse HEAD)" \
-			|| { echo "kept $$at: not merged as it is here"; continue; }; \
-		git worktree remove "$$at" || { echo "kept $$at"; continue; }; \
-		git branch -q -D "$$branch"; \
-		echo "removed $$at"; \
-	done
 
 run: BUILT := target/debug
 run: APP := target/debug/Open DJ.app

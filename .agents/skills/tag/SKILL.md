@@ -14,8 +14,8 @@ at its pictures before they read any code. The work is done when that is enough 
    it is done, each as something that can be seen, heard or run. Keep one checklist, and tick it off in
    place. Ask only if two readings lead to different products, and then everything at once. Otherwise
    choose, and say so in the pull request.
-2. **Take a worktree.** `make worktree NAME=short-name`, and work only in there. Skip this if you are in
-   one of your own.
+2. **Work in a worktree of your own**, on a branch named after the work. If you did not start in one, make
+   it with the tools you were given, or with git if there are none.
 3. **Show that it is missing.** Read [verifying.md](verifying.md) and choose how much to test. Write that
    first, and see it fail for the right reason.
 4. **Make it so.** If the change is awkward, first make it easy, in a commit that changes no behaviour.
