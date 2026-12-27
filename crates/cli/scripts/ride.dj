@@ -14,7 +14,7 @@ expect main.peak > 0.35
 # It starts from where it is, and stays where it is left, though the trackpad coasts.
 press e
 swipe 0 -100 0.5
-shot riding
+shot riding a.deck b.deck
 lift e
 expect a.low ~ 0.5625 0.001
 expect b.low ~ 0.8125 0.001

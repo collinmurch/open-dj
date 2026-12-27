@@ -13,7 +13,7 @@ expect a.echo > 0.6
 drag a.fader 0
 wait 0.5
 expect main.peak > 0.1
-shot echoing
+shot echoing a.trim b.monitor
 wait 1.5
 wait 0.5
 expect main.peak < 0.1
@@ -33,7 +33,7 @@ press m
 swipe 0 60 0.2
 lift m
 expect b.key > 0.5
-shot higher
+shot higher b.deck
 t.key to +5 semitones
 expect b.key ~ 0.7083 0.0001
 wait 2
@@ -59,7 +59,7 @@ press shift-6
 expect a.loop == 0.5
 wait 2
 expect a.position < 11.6
-shot rolling
+shot rolling a.waveform a.deck
 lift shift-6
 expect a.loop == none
 expect a.position ~ 13.3 0.2

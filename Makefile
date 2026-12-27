@@ -6,7 +6,7 @@ APP := target/Open DJ.app
 BUILT := target/release
 BUNDLE := crates/app/assets/bundle
 
-.PHONY: help run release app check e2e bless mix screenshot fuzz bench
+.PHONY: help run release app check e2e film bless mix screenshot fuzz bench
 
 help:
 	@echo "make run [MUSIC=folder] [MIX=file]  open the app, and load a mix"
@@ -14,6 +14,7 @@ help:
 	@echo "make app                  build Open DJ.app in target, to put in Applications"
 	@echo "make check                everything that must pass: format, lints, tests, e2e"
 	@echo "make e2e [E2E=script]     only the end-to-end scripts; what they saw and heard is in target/dj"
+	@echo "make film [E2E=script]    the same, and a video of each with its sound; needs ffmpeg"
 	@echo "make bless [E2E=script]   approve how they look now"
 	@echo "make screenshot           retake the picture in the README"
 	@echo "make mix MIX=file MUSIC=folder [RECORDING=file START=seconds]"
@@ -47,7 +48,9 @@ define bundle
 	codesign --force --sign - "$(APP)"
 endef
 
-open = "$(APP)/Contents/MacOS/open-dj" $(if $(MUSIC),"$(MUSIC)") $(if $(MIX),"$(MIX)")
+# A worktree, whose .git is a file, keeps what the app remembers to itself.
+open = $(if $(wildcard .git/HEAD),,OPEN_DJ_DATA="$(CURDIR)/target/data") \
+	"$(APP)/Contents/MacOS/open-dj" $(if $(MUSIC),"$(MUSIC)") $(if $(MIX),"$(MIX)")
 
 # Drawn at every size that the system asks for.
 target/icon.icns: $(BUNDLE)/icon.svg
@@ -68,6 +71,9 @@ check:
 
 e2e:
 	$(DJ) check $(E2E)
+
+film:
+	$(DJ) film $(E2E)
 
 bless:
 	$(DJ) bless $(E2E)

@@ -1,7 +1,9 @@
 //! What can be dragged, within the window or from the Finder, and where it can be dropped.
 
 use crate::{
-    DjView, theme,
+    DjView,
+    pointer::Cargo,
+    theme,
     widgets::{floating, ring},
 };
 use engine::DeckId;
@@ -31,15 +33,6 @@ impl Render for Carried {
             .font_family(theme::TEXT_FONT)
             .child(div().truncate().child(name))
     }
-}
-
-/// What is being dragged, which decides where it can go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Cargo {
-    /// Goes on a deck.
-    Music,
-    /// Takes over both decks.
-    Mix,
 }
 
 impl From<&Carried> for Cargo {
@@ -77,7 +70,7 @@ impl DjView {
     }
 
     fn notice(&mut self, cargo: Cargo, cx: &mut Context<Self>) {
-        if self.cargo.replace(cargo) != Some(cargo) {
+        if self.pointer.carry(cargo) {
             cx.notify();
         }
     }
@@ -85,7 +78,7 @@ impl DjView {
     /// Over a deck while music is dragged, to load it by dropping it there.
     pub(crate) fn deck_drop_target(&self, id: DeckId, cx: &mut Context<Self>) -> Option<Div> {
         let accent = theme::accent(id);
-        (self.cargo == Some(Cargo::Music)).then(|| {
+        (self.pointer.cargo() == Some(Cargo::Music)).then(|| {
             ring(accent.opacity(0.35), px(0.0))
                 .drag_over::<Carried>(move |style, _, _, _| style.border_color(accent))
                 .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(accent))
@@ -103,7 +96,7 @@ impl DjView {
     /// Over everything but the list while a mix is dragged, to load it by dropping it there.
     pub(crate) fn mix_drop_target(&self, cx: &mut Context<Self>) -> Option<Div> {
         let light = theme::bright();
-        (self.cargo == Some(Cargo::Mix)).then(|| {
+        (self.pointer.cargo() == Some(Cargo::Mix)).then(|| {
             ring(light.opacity(0.35), px(0.0))
                 .bg(light.opacity(0.04))
                 .drag_over::<Carried>(move |style, _, _, _| {

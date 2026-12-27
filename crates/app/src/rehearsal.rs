@@ -3,7 +3,6 @@
 use crate::{
     DjView,
     language::{Act, Line},
-    performance::AHEAD,
 };
 use anyhow::Context as _;
 use engine::{DeckCommand, DeckId, Engine, Step, Timeline, Track, TrackId};
@@ -11,6 +10,8 @@ use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use library::Entry;
 use std::{collections::HashMap, sync::Arc};
 
+/// The engine holds a thousand steps, and a mix may be longer.
+pub(crate) const AHEAD: usize = 256;
 /// The least to stop before a line, so that it is still to happen. It is too little to notice.
 const JUST_BEFORE_SECONDS: f64 = 0.01;
 /// A track to be loaded sooner than this may not be read in time if the mix goes on without it.

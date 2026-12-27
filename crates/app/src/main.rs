@@ -77,7 +77,11 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     cx.set_window_appearance(Some(WindowAppearance::Dark));
     cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-    let support = home.join("Library/Application Support/Open DJ");
+    // Another checkout of the app keeps its own.
+    let support = env::var_os("OPEN_DJ_DATA").map_or_else(
+        || home.join("Library/Application Support/Open DJ"),
+        PathBuf::from,
+    );
     let state_path = support.join("state.json");
     // Its name before the user had settings of their own.
     fs::rename(support.join("settings.json"), &state_path).ok();

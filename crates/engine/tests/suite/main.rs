@@ -2,7 +2,7 @@ mod effects;
 mod key;
 mod mixing;
 mod pausing;
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "it counts what is allocated")]
 mod realtime;
 mod rig;
 mod score;

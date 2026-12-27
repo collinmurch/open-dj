@@ -7,7 +7,7 @@ swipe 0 -60 0.2
 expect selected == techno
 swipe 0 60 0.2
 expect selected == house
-shot loading
+shot loading row.0 row.1
 key q
 swipe 0 -30 0.2
 key a
@@ -81,7 +81,7 @@ key v
 
 # With space down, q and a cut to one deck, and the fingers carry on from there.
 press space
-shot cutting
+shot cutting a.deck b.deck
 key q
 expect crossfader == 0
 swipe 40 0 0.2

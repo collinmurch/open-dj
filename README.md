@@ -193,6 +193,11 @@ wait 3
 expect heard.offset_ms ~ 0 1
 ```
 
+`make film` makes a video of a script, with its sound.
+
+Work can be handed to a coding agent with the [`tag` skill](.agents/skills/tag/SKILL.md), which comes
+back with a draft pull request that has been tested and looked at. It is inspired by Claude Tag.
+
 ## License
 
 [MIT](LICENSE)

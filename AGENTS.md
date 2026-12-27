@@ -16,6 +16,9 @@ Each crate does one job:
 - **app** is the interface.
 - **cli** drives the real app without a window, for testing.
 
+A file is named after the one thing it does, and those in a folder of the same name are its parts. In the
+app, `view.rs` is the window: it holds the state of each part, and draws them.
+
 The engine owns everything about the mix. The app sends it commands and draws what it reports back. A mix
 (`mixes/*.dj`) is parsed by the app and performed by the engine, so it keeps time whatever the interface
 is doing. Beside what is heard it keeps the mix as `written`, which hands never touch: moments come when
@@ -39,37 +42,47 @@ happens while drawing or playing sound.
 It should feel like a part of macOS, and answer at once. Each of these is decided in one place, so
 that a new control has nothing to choose:
 
-- **`theme.rs`** names every colour, text size, corner and height by what it is for. Nothing else in the
-  app has a colour or text size of its own. Hues mean a deck, or a warning.
-- **`widgets.rs`** has one of each part: `button` for what is played, `plain_button` for everything
-  else, `slider`, `list_row`, `separator`, `floating` and `ring`. A white ring means that a mix is
-  moving a control, and a ring in a deck's colour that something can be dropped there. Around the whole
-  board, a white one means that a mix can. What is selected is always brighter than what is pointed at.
+- **`theme.rs`** names every colour, text size, corner and height by what it is for. Hues mean a deck,
+  or a warning.
+- **`widgets.rs`** has one of each part: `button` for what is played, `plain_button` for everything else,
+  `list_row`, `separator`, `floating` and `ring`. **`sliders.rs`** has the `slider`. A white ring means
+  that a mix is moving a control, and a ring in a deck's colour that something can be dropped there.
+  Around the whole board, a white one means that a mix can. What is selected is always brighter than what
+  is pointed at.
 - **`list.rs`** is a `List` of things with one selected, and draws its rows: the music and the mixes are
   one each, and only add what is their own to a row.
 - **`layout.rs`** says how the window is shared out. Every part that can be resized is a `Pane`, and all
   that differs between them is in its table. **`panes.rs`** draws each, with its edges, by the one `pane`.
-- **`tabs.rs`** has the tabs beside the list at the bottom, and says which one is shown. Each has a list
-  and a `Scroll` of its own; `Tab` is what to match on to add one. Those that come and go are under a
-  `separator`.
-- **`dragging.rs`** has everything that can be dragged, and where it can be dropped.
-- **`motion.rs`** says how long everything takes, and has the only ways to move. Input is never delayed or
-  animated: it shows at once, and only its aftermath fades (`Glow`), travels (`Glide`) or, on
-  a meter, drops (`Peak`). Nothing
-  bounces, and at rest nothing is drawn.
+- **`tabs.rs`** says which tab is shown beside the list at the bottom, and **`sidebar.rs`** draws them.
+  Each has a list and a `Scroll` of its own; `Tab` is what to match on to add one. Those that come and go
+  are under a `separator`.
+- **`dragging.rs`** has everything that can be dragged, and where it can be dropped. **`pointer.rs`**,
+  **`hands.rs`** and **`keyboard.rs`** have what the mouse, the trackpad and the keys do.
+- **`motion.rs`** says how long everything takes, and has the only ways to move. Input is never delayed
+  or animated: it shows at once, and only its aftermath fades (`Glow`), travels (`Glide`) or, on a meter,
+  drops (`Peak`). Nothing bounces, and at rest nothing is drawn.
 - **`scroll.rs`** is every list's scrolling, and its bar.
 - A control has the same words on it and in its tooltip, written as macOS does: `Set Cue`, not `SET CUE`.
 
 ## Working on it
 
-- Every behaviour a user would notice has an end-to-end script, written as the user would do it. To
-  fix a bug, first write the script that shows it.
-- Check what is heard and seen, not internal state.
+- Done means seen working. Every behaviour a user would notice has an end-to-end script, written as the
+  user would do it, which checks what is heard and seen, not internal state. To fix a bug, first write the
+  script that shows it. Test in proportion to what could go wrong.
+- Look at the interface yourself: `shot` in a script, or `make film` for what moves. Look at a changed
+  screenshot before approving it. A refactor changes no screenshot, and no sound.
+- Give new behaviour a module that owns its state, and other modules a few words to ask it with. `DjView`
+  only holds the parts together: do not add to it what one of them could own.
+- `crates/cli/tests/architecture.rs` and the `clippy.toml` files say what may use what, where things
+  belong and how big they get. When one stops you, do what its message says rather than widen it. When a
+  mistake could happen again, make it impossible, or else a lint. Write it here only if neither will do.
 - Scripts, mixes, random use and `dj repl`, for trying things by hand, all speak one language. Mixes
   have only its musical half; hands, devices and checks are for scripts. In a script a move needs no
   moment, as it happens when it is reached. There is one way to say everything. A new control
   works in it as soon as the app defines the control and what it shows. Extend the language only for
   a new kind of gesture, device or measurement.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.
-- Look at a changed screenshot before approving it.
+- Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
+
+The `tag` skill in `.agents/skills` takes a piece of work all the way to a draft pull request.

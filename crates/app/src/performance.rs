@@ -1,15 +1,17 @@
 //! Performs a mix: hands it to the engine a little ahead of time, and goes to any line of it.
 
+mod going;
+
 use crate::{
     Control, DjView,
     language::{Act, Line},
     mix::Mix,
-    mix_panel::Page,
-    rehearsal::{Load, Rehearsal},
+    page::Page,
+    rehearsal::{AHEAD, Load, Rehearsal},
     tabs::Tab,
 };
 use anyhow::Context as _;
-use engine::{Command, DeckCommand, Engine, Pace, Step, Track};
+use engine::{Command, DeckCommand, Pace, Step, Track};
 use gpui::{AppContext as _, Context, Task};
 use std::{
     collections::HashSet,
@@ -19,8 +21,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The engine holds a thousand steps, and a mix may be longer.
-pub(crate) const AHEAD: usize = 256;
 /// How often to see to a performance while the window is not being drawn.
 const TICK: Duration = Duration::from_millis(100);
 /// Long enough to notice what an instant change was.
@@ -129,6 +129,7 @@ impl DjView {
         cx.add_recent_document(&path);
         let read = cx.background_spawn(async move {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
+            #[expect(clippy::disallowed_methods, reason = "it is in the background")]
             let text = fs::read_to_string(&path).with_context(|| format!("{name}"))?;
             let mix = Mix::parse(&text).with_context(|| format!("{name}"))?;
             let title = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -163,7 +164,7 @@ impl DjView {
     ) {
         self.put_mix_away(cx);
         self.send(Command::DropScore, cx);
-        self.status = None;
+        self.status.clear();
         if page.is_some() {
             self.choose_tab(Tab::Performance, cx);
         }
@@ -227,7 +228,7 @@ impl DjView {
     /// Makes everything as the mix has it by now, and shows where that is.
     pub(crate) fn reset_to_mix(&mut self, cx: &mut Context<Self>) {
         // A song on its way to a deck would only stray again.
-        self.loading = [None, None];
+        self.music.stop_loading();
         self.send(Command::Restore, cx);
         self.look_back(cx);
     }
@@ -257,7 +258,7 @@ impl DjView {
 
     /// Gives the engine what it has room for, and notices what it has done.
     pub(crate) fn advance_performance(&mut self, cx: &mut Context<Self>) {
-        if self.is_scanning {
+        if self.music.is_scanning() {
             return;
         }
         // Taken out while it is worked on, as the rest of the view is needed too.
@@ -283,7 +284,7 @@ impl DjView {
     ) -> anyhow::Result<bool> {
         if performance.loads.is_none() {
             // Every track is found before starting, so that a mix does not fail half way.
-            performance.loads = Some(Load::find_all(&performance.lines, &self.music.items)?);
+            performance.loads = Some(Load::find_all(&performance.lines, &self.music.list.items)?);
             // However the decks were left, a mix begins as if it were gone back to.
             if performance.page.is_some() {
                 self.go_to(performance, 0, cx);
@@ -300,7 +301,7 @@ impl DjView {
         self.snapshot = self.remote.snapshot();
         self.show_performed(performance, cx);
         // The library reads new tracks by itself, and reading them twice would only take longer.
-        if self.unread == 0
+        if self.music.unread() == 0
             && let (Some(page), Some(loads)) = (&mut performance.page, &performance.loads)
             && page.timing.is_none()
         {
@@ -396,98 +397,6 @@ impl DjView {
             reading => performance.next = reading,
         }
         None
-    }
-
-    /// Goes to a little before a line of the text, or before the next that does anything, and goes on from
-    /// there if anything is playing, even only a deck that a hand has started. What is playing goes on until
-    /// that is ready.
-    pub(crate) fn go_to_line(&mut self, number: usize, cx: &mut Context<Self>) {
-        let Some(mut performance) = self.performance.take() else {
-            return;
-        };
-        let mut lines = performance.lines.iter();
-        if let Some(target) = lines.position(|line| line.row + 1 >= number) {
-            let mut decks = self.snapshot.decks.iter();
-            let is_heard = decks.any(|deck| deck.playing && !deck.listening);
-            performance.plays_there |=
-                self.snapshot.paused && is_heard && !performance.is_opening();
-            self.go_to(&mut performance, target, cx);
-        }
-        self.performance = Some(performance);
-    }
-
-    /// Plays the mix from the line last gone to. On the way there, nothing is heard of where it was.
-    pub(crate) fn play_from_there(&mut self, cx: &mut Context<Self>) {
-        let is_paused = self.is_performance_paused();
-        self.open_paused(false);
-        match &mut self.performance {
-            Some(performance) if performance.is_going() => performance.plays_there = is_paused,
-            Some(_) if is_paused => self.send(Command::Resume, cx),
-            _ => {}
-        }
-    }
-
-    fn go_to(&self, performance: &mut Performance, target: usize, cx: &mut Context<Self>) {
-        let Some(loads) = &performance.loads else {
-            return;
-        };
-        let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
-        let page = performance.page.as_ref();
-        let timeline = page.and_then(|page| page.timeline.clone());
-        let settings = self.settings.clone().unwrap_or_default();
-        let lead = f64::from(settings.mixes.lead_time);
-        let going = cx.spawn(async move |view, cx| {
-            let ready = rehearsal.go_to(target, lead, timeline, &view, cx).await;
-            view.update(cx, |view, cx| {
-                if let Some(performance) = &mut view.performance {
-                    performance.going = None;
-                }
-                match ready {
-                    Ok(engine) => view.go_on_from(engine, cx),
-                    Err(error) => {
-                        if let Some(performance) = &mut view.performance {
-                            performance.target = 0;
-                            performance.plays_there = false;
-                            if performance.sent == 0 {
-                                view.put_mix_away(cx);
-                            }
-                        }
-                        view.report(error, cx);
-                    }
-                }
-            })
-            .ok();
-        });
-        performance.target = target;
-        performance.going = Some(going);
-        cx.notify();
-    }
-
-    /// Goes over to an engine that has rehearsed.
-    fn go_on_from(&mut self, engine: Engine, cx: &mut Context<Self>) {
-        let Some(performance) = &mut self.performance else {
-            return;
-        };
-        let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
-        let plays_there = mem::take(&mut performance.plays_there);
-        let snapshot = engine.snapshot();
-        performance.performed = snapshot.performed as usize;
-        performance.sent = performance.performed + snapshot.to_perform;
-        performance.is_ready = false;
-        performance.next = Next::Unread;
-        performance.shown.clear();
-        performance.skipped.clear();
-        performance.replaced = [false; 2];
-        if is_opening {
-            // A pause of what was there before is not one of the mix.
-            self.send(Command::DropScore, cx);
-        }
-        self.send(Command::Become(Box::new(engine)), cx);
-        if is_opening && opens_paused {
-            self.send(Command::Pause, cx);
-        } else if plays_there {
-            self.send(Command::Resume, cx);
-        }
     }
 
     /// Until the mix is open, the engine knows nothing of it.

@@ -1,4 +1,4 @@
-use crate::{DeckId, deck::Deck};
+use crate::{DeckId, deck::Deck, snapshot::octave};
 
 /// Keeps one deck on the other's beats. The follower's position is computed from the leader's,
 /// never corrected towards it, so it cannot drift.
@@ -16,11 +16,6 @@ pub struct Sync {
 struct Lock {
     octave: f64,
     lead: f64,
-}
-
-/// Follower beats per leader beat, so 87 BPM meets 174 without playing at double speed.
-pub fn octave(leader_bpm: f64, follower_bpm: f64) -> f64 {
-    libm::exp2(libm::round(libm::log2(follower_bpm / leader_bpm)))
 }
 
 impl Sync {
@@ -72,12 +67,12 @@ impl Sync {
             DeckId::B => (b, a),
         };
         let native = follower.native_bpm()?;
-        let leader_bpm = leader.native_bpm()? * leader.tempo;
+        let leader_bpm = leader.native_bpm()? * leader.tempo.now;
         if follower.is_held() || leader.is_held() {
             return None;
         }
         if !follower.playing {
-            follower.tempo = leader_bpm * octave(leader_bpm, native) / native;
+            follower.tempo.now = leader_bpm * octave(leader_bpm, native) / native;
             return None;
         }
 
@@ -102,7 +97,7 @@ impl Sync {
         let from = leader.beat()? * lock.octave;
         let to = leader.grid()?.beat_at(leader_end) * lock.octave;
         let unbent = follower.grid()?.frame_at(to + lock.lead);
-        follower.tempo = (unbent - follower.position) / follower.source_frames(count);
+        follower.tempo.now = (unbent - follower.position) / follower.source_frames(count);
         let lead = lock.lead + (to - from) * follower.nudge;
         self.lock = Some(Lock { lead, ..lock });
         let follower_end = follower.grid()?.frame_at(to + lead);

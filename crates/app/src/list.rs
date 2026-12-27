@@ -144,7 +144,7 @@ impl DjView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let name = SharedString::from(item.name().to_owned());
-        let browse = keys::key_that(self.chord, |action| action == KeyAction::Browse)
+        let browse = keys::key_that(self.hands.chord, |action| action == KeyAction::Browse)
             .filter(|_| is_selected)
             .map(|key| key_hint(key, theme::muted()));
         self.list_row(control, ROW, is_selected, cx)

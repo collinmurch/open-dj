@@ -1,16 +1,52 @@
 use crate::{
     Control, DeckControl, DjView, keys,
     layout::Pane,
+    motion::{Glide, Motion, Peak},
     theme, waveform,
     widgets::{Face, clock, key_hint, number},
 };
-use engine::{CueAction, DeckId};
+use engine::{CueAction, DeckId, DeckSnapshot, TrackId};
 use gpui::{
     Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, div,
     prelude::*, px,
 };
 
 const ENDING_SECONDS: f64 = 30.0;
+
+/// What of a deck's looks depends on how it looked before.
+pub(crate) struct Look {
+    track: Option<TrackId>,
+    /// How far the waveform of that track has come into sight.
+    clear: Glide,
+    peak: Peak,
+    mark: f32,
+}
+
+impl Look {
+    pub(crate) fn new(motion: &Motion) -> Self {
+        Self {
+            track: None,
+            clear: Glide::at(1.0),
+            peak: Peak::new(motion),
+            mark: 0.0,
+        }
+    }
+
+    /// To be called before drawing.
+    pub(crate) fn begin(&mut self, deck: &DeckSnapshot, motion: &Motion) {
+        self.mark = self.peak.hear(deck.peak, motion);
+        if self.track != deck.track {
+            self.track = deck.track;
+            self.clear = Glide::at(0.0);
+            self.clear.go(1.0, motion);
+        }
+    }
+
+    /// The loudest it has been lately.
+    pub(crate) fn mark(&self) -> f32 {
+        self.mark
+    }
+}
 
 impl DjView {
     /// Both moving waveforms, one over the other.
@@ -27,7 +63,7 @@ impl DjView {
         let control = Control::Deck(id, DeckControl::Waveform);
         let deck = *self.snapshot.deck(id);
         self.area(control, cx)
-            .h(px(self.shown.size(Pane::Waveforms)))
+            .h(px(self.arrangement.size(Pane::Waveforms)))
             .w_full()
             .overflow_hidden()
             .bg(theme::well())
@@ -41,7 +77,7 @@ impl DjView {
             })
             .child(waveform::scrolling(id, deck, self.drawn(id)))
             .children(self.waveform_veil(id))
-            .children(keys::key_for(control, self.chord).map(|key| {
+            .children(keys::key_for(control, self.hands.chord).map(|key| {
                 key_hint(key, theme::muted())
                     .absolute()
                     .top(px(4.0))
@@ -56,7 +92,7 @@ impl DjView {
 
     /// Over the waveform of a track that has just been loaded, clearing.
     fn waveform_veil(&self, id: DeckId) -> Option<Div> {
-        let clear = self.arrivals[id as usize].1.place(&self.motion);
+        let clear = self.looks[id as usize].clear.place(&self.motion);
         let veil = || {
             div()
                 .absolute()
@@ -66,16 +102,11 @@ impl DjView {
         (clear < 1.0).then(veil)
     }
 
-    pub(crate) fn deck_panel(
-        &self,
-        id: DeckId,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let deck = *self.snapshot.deck(id);
-        let at = |control| Control::Deck(id, control);
-        let accent = theme::accent(id);
+    /// The track, and how fast it goes.
+    fn heading(&self, id: DeckId) -> Div {
+        let deck = self.snapshot.deck(id);
         let named = deck.track.is_some() && !self.is_loading_deck(id);
-        let heading = div()
+        div()
             .flex()
             .items_center()
             .gap_3()
@@ -86,14 +117,24 @@ impl DjView {
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .when(!named, |title| title.text_color(theme::muted()))
-                    .children(self.label(at(DeckControl::Panel))),
+                    .children(self.label(Control::Deck(id, DeckControl::Panel))),
             )
             .children(deck.bpm.map(|bpm| {
                 number(format!("{bpm:.2}"))
                     .text_size(theme::DISPLAY)
-                    .text_color(accent)
-            }));
+                    .text_color(theme::accent(id))
+            }))
+    }
 
+    pub(crate) fn deck_panel(
+        &self,
+        id: DeckId,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let deck = *self.snapshot.deck(id);
+        let at = |control| Control::Deck(id, control);
+        let accent = theme::accent(id);
+        let heading = self.heading(id);
         let pointed = self.pointed_time(id);
         let remaining = deck.duration - deck.position;
         let ending = deck.playing && remaining < ENDING_SECONDS;

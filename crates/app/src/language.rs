@@ -1,13 +1,19 @@
 //! The language that mixes are written in, and scripts for `dj` too.
 
+mod moves;
+mod shades;
+mod words;
+
+pub(crate) use shades::{Shade, shades};
+pub(crate) use words::section;
+pub use words::without_comment;
+
 use crate::{Control, DeckControl};
 use anyhow::{Context as _, bail, ensure};
-use engine::{DeckCommand, DeckId, Moment, Pace, Step, range};
-use std::{
-    collections::HashMap,
-    ops::{Range, RangeInclusive},
-    slice,
-};
+use engine::{DeckCommand, DeckId, Moment, Pace, Step};
+use moves::Move;
+use std::{collections::HashMap, slice};
+use words::{clock, deck_named, length, quoted, repeats};
 
 /// How far off lengths may be that should add up, such as thirds of a bar.
 pub(crate) const NEARLY: f64 = 1e-6;
@@ -124,60 +130,8 @@ fn blocks<'r, 'a>(mut rows: &'r [Row<'a>]) -> anyhow::Result<Vec<(&'r Row<'a>, &
     Ok(blocks)
 }
 
-/// A move, as it is written.
-struct Move {
-    act: Act,
-    control: Control,
-    pace: Pace,
-    /// Where it puts a slider.
-    fraction: Option<f32>,
-    /// After how many beats it goes back.
-    held: Option<f64>,
-}
-
-impl Move {
-    fn new(deck: DeckId, control: DeckControl, command: DeckCommand) -> Self {
-        Self {
-            act: Act::Step(Step::Deck(deck, command)),
-            control: Control::Deck(deck, control),
-            pace: Pace::AT_ONCE,
-            fraction: None,
-            held: None,
-        }
-    }
-}
-
 /// A line, and the move it was written as if it is one.
 type Draft = (Line, Option<Move>);
-
-/// Everything a track has, with an example of what may follow it under `prepare`, and in a move.
-const PARTS: [(&str, Option<&str>, Option<&str>); 15] = [
-    ("play", None, Some("on, or off")),
-    ("jump", None, Some("to 2:25")),
-    ("roll", None, Some("1/2 beat for 1 bar")),
-    ("cue", Some("at 2:25"), None),
-    ("sync", Some("to somebody"), Some("to somebody, or off")),
-    ("loop", Some("4 beats"), Some("4 beats, or off")),
-    ("bpm", Some("to 127.5"), Some("to 127.5 over 2 bars")),
-    (
-        "key",
-        Some("to +5 semitones"),
-        Some("to +5 semitones, or to +5 semitones for 1 bar"),
-    ),
-    ("trim", Some("to -3db"), Some("to -3db over 2 bars")),
-    ("high", Some(EQ_AT), Some(EQ_TO)),
-    ("mid", Some(EQ_AT), Some(EQ_TO)),
-    ("low", Some(EQ_AT), Some(EQ_TO)),
-    ("filter", Some("to +40%"), Some("to +40% over 2 bars")),
-    ("echo", Some("to 50%"), Some("to 50% over 2 bars")),
-    (
-        "fader",
-        Some("to 80%, or to off"),
-        Some("to 80% over 2 bars, or snap to full"),
-    ),
-];
-const EQ_AT: &str = "to -6db, or to off";
-const EQ_TO: &str = "to -6db over 2 bars, or snap to flat";
 
 impl Parser {
     pub const LANGUAGE: &str = "\
@@ -362,25 +316,6 @@ NAME.SLIDER to VALUE for LENGTH at once, then back to where it was last put";
         Ok(())
     }
 
-    fn read_move(&self, words: &[&str]) -> anyhow::Result<Move> {
-        let (control, value) = words.split_first().context("nothing to do")?;
-        if *control == "crossfader" {
-            return slide(Control::Crossfader, value, false)
-                .context("it is written such as: crossfader to center over 2 bars, or snap to a");
-        }
-        let (name, part) = control.split_once('.').context(
-            "a move starts with crossfader, or a track and what it has, such as future.low",
-        )?;
-        let deck = self.deck_called(name)?;
-        let (_, setting, example) = part_called(part)?;
-        let example = example.with_context(|| {
-            let setting = setting.unwrap_or_default();
-            format!("it is only written under `prepare`, such as: {part} {setting}")
-        })?;
-        self.set(deck, part, value, false)
-            .with_context(|| format!("it is written such as: {control} {example}"))
-    }
-
     fn prepare(&mut self, first: &Row<'_>, under: &[Row<'_>]) -> anyhow::Result<Vec<Draft>> {
         let (deck, title) = self.name(first.text).with_context(|| first.place())?;
         let load = Move {
@@ -415,16 +350,6 @@ NAME.SLIDER to VALUE for LENGTH at once, then back to where it was last put";
         Ok(drafts)
     }
 
-    fn setting(&self, deck: DeckId, words: &[&str]) -> anyhow::Result<Move> {
-        let (part, value) = words.split_first().context("nothing to do")?;
-        let (_, example, _) = part_called(part)?;
-        let example = example.with_context(|| {
-            format!("{part} is a move, which is indented under the moment it happens")
-        })?;
-        self.set(deck, part, value, true)
-            .with_context(|| format!("it is written such as: {part} {example}"))
-    }
-
     /// Reads which deck a track goes on, and its title, and remembers what it is called.
     fn name(&mut self, line: &str) -> anyhow::Result<(DeckId, String)> {
         const EXAMPLE: &str = "it is written such as: prepare future \"Future Avenue\" on deck a";
@@ -444,56 +369,6 @@ NAME.SLIDER to VALUE for LENGTH at once, then back to where it was last put";
         );
         self.names[deck as usize] = Some(name.to_owned());
         Ok((deck, title.to_owned()))
-    }
-
-    /// What it does to follow one of `PARTS` with `words`.
-    fn set(
-        &self,
-        deck: DeckId,
-        part: &str,
-        words: &[&str],
-        is_setting: bool,
-    ) -> anyhow::Result<Move> {
-        let (command, control) = match (part, words) {
-            ("play", [value]) => (DeckCommand::Play(is_on(value)?), DeckControl::Play),
-            ("sync", ["off"]) => (DeckCommand::Sync(false), DeckControl::Sync),
-            ("sync", ["to", name]) => {
-                ensure!(
-                    self.deck_called(name)? != deck,
-                    "it can only follow the track on the other deck"
-                );
-                (DeckCommand::Sync(true), DeckControl::Sync)
-            }
-            ("cue", ["at", time]) => (DeckCommand::CueBeat(clock(time)?), DeckControl::Cue),
-            ("jump", ["to", time]) => (DeckCommand::SeekBeat(clock(time)?), DeckControl::Overview),
-            ("loop", ["off"]) => (DeckCommand::Loop(None), DeckControl::Loop),
-            ("loop", length) => (DeckCommand::Loop(Some(round(length)?)), DeckControl::Loop),
-            ("roll", [value, unit, "for", time @ ..]) => {
-                let command = DeckCommand::Roll(Some(round(&[value, unit])?));
-                return Ok(Move {
-                    held: Some(beats(time)?),
-                    ..Move::new(deck, DeckControl::Loop, command)
-                });
-            }
-            ("bpm", words) => {
-                const ANY: RangeInclusive<f64> = 20.0..=300.0;
-                let (bpm, pace, held) = destination(words, is_setting)?;
-                ensure!(held.is_none(), "a tempo cannot be held `for` a while");
-                let tempo = bpm.parse().ok().filter(|bpm| ANY.contains(bpm));
-                let tempo = tempo.with_context(|| format!("not a tempo: {bpm}"))?;
-                return Ok(Move {
-                    pace,
-                    ..Move::new(deck, DeckControl::Tempo, DeckCommand::Bpm(tempo, pace))
-                });
-            }
-            _ => {
-                let mut sliders = DeckControl::ALL.into_iter();
-                let slider = sliders.find(|slider| slider.name() == part);
-                let control = Control::Deck(deck, slider.context("not understood")?);
-                return slide(control, words, is_setting);
-            }
-        };
-        Ok(Move::new(deck, control, command))
     }
 
     fn deck_called(&self, name: &str) -> anyhow::Result<DeckId> {
@@ -586,211 +461,4 @@ fn release(held: &mut Vec<(f64, Line)>, beats: f64, lines: &mut Vec<Line>) -> f6
         *left -= beats;
     }
     (beats - passed).max(0.0)
-}
-
-fn part_called(name: &str) -> anyhow::Result<(&str, Option<&str>, Option<&str>)> {
-    let known = PARTS.into_iter().find(|(part, ..)| *part == name);
-    known.with_context(|| {
-        let parts = PARTS.map(|(part, ..)| part).join(", ");
-        format!("a track has no {name}, only {parts}")
-    })
-}
-
-fn slide(control: Control, words: &[&str], is_setting: bool) -> anyhow::Result<Move> {
-    let is_key = matches!(control, Control::Deck(_, DeckControl::Key));
-    ensure!(
-        !is_key || !words.contains(&"over"),
-        "the key only changes at once"
-    );
-    // So it does not have to say that it does.
-    let has_no_pace = is_setting || (is_key && !words.contains(&"for"));
-    let (value, pace, held) = destination(words, has_no_pace)?;
-    let fraction = control.fraction_showing(&value)?;
-    let step = control.step(fraction, pace).context("it does not slide")?;
-    Ok(Move {
-        act: Act::Step(step),
-        control,
-        pace,
-        fraction: Some(fraction),
-        held,
-    })
-}
-
-/// Where a slider goes, how fast, and for how many beats if it does not stay.
-fn destination(words: &[&str], has_no_pace: bool) -> anyhow::Result<(String, Pace, Option<f64>)> {
-    let how = words.iter().position(|word| ["over", "for"].contains(word));
-    match (words, how) {
-        (["to", value @ ..], None) if has_no_pace => Ok((value.join(" "), Pace::AT_ONCE, None)),
-        _ if has_no_pace => bail!("it needs `to` and a value, and nothing else"),
-        (["snap", "to", value @ ..], None) => Ok((value.join(" "), Pace::AT_ONCE, None)),
-        (["to", ..], Some(at)) => {
-            let (value, time) = (words[1..at].join(" "), &words[at + 1..]);
-            match words[at] {
-                "over" => Ok((value, length(time)?, None)),
-                _ => Ok((value, Pace::AT_ONCE, Some(beats(time)?))),
-            }
-        }
-        (["to", ..], None) => bail!("say `over` how long, or `snap to` if it goes at once"),
-        _ => bail!("it needs `to` and a value"),
-    }
-}
-
-/// How many beats to go over again.
-fn round(words: &[&str]) -> anyhow::Result<f64> {
-    let beats = beats(words)?;
-    ensure!(
-        range::LOOP.contains(&beats),
-        "a loop is from 1/32 beat to 16 bars long"
-    );
-    Ok(beats)
-}
-
-/// A length that is not in seconds.
-fn beats(words: &[&str]) -> anyhow::Result<f64> {
-    match length(words)? {
-        Pace::Beats(beats) => Ok(beats),
-        _ => bail!("this length is in bars or beats"),
-    }
-}
-
-fn deck_named(name: &str) -> Option<DeckId> {
-    match name {
-        "a" => Some(DeckId::A),
-        "b" => Some(DeckId::B),
-        _ => None,
-    }
-}
-
-fn is_on(value: &str) -> anyhow::Result<bool> {
-    match value {
-        "on" => Ok(true),
-        "off" => Ok(false),
-        _ => bail!("it cannot be {value}"),
-    }
-}
-
-/// `16 beats`, `1/2 beat`, `4 bars` or `3 seconds`.
-fn length(words: &[&str]) -> anyhow::Result<Pace> {
-    const BEATS_IN_A_BAR: f64 = 4.0;
-    let [value, unit] = words else {
-        bail!("a length is such as 8 bars, 1/2 beat or 1.5 seconds");
-    };
-    let value = number(value)?;
-    match *unit {
-        "beat" | "beats" => Ok(Pace::Beats(value)),
-        "bar" | "bars" => Ok(Pace::Beats(value * BEATS_IN_A_BAR)),
-        "second" | "seconds" => Ok(Pace::Seconds(value)),
-        _ => bail!("a length is in bars, beats or seconds, not {unit}"),
-    }
-}
-
-/// More than nothing, and perhaps written as a fraction.
-fn number(text: &str) -> anyhow::Result<f64> {
-    let value = match text.split_once('/') {
-        Some((over, under)) => Some((over.parse::<f64>().ok(), under.parse::<f64>().ok()))
-            .and_then(|(over, under)| Some(over? / under?)),
-        None => text.parse().ok(),
-    };
-    value
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .with_context(|| format!("{text} is not a length"))
-}
-
-/// `2:25`, `2:25.5`, or only seconds.
-fn clock(text: &str) -> anyhow::Result<f64> {
-    let (minutes, seconds) = text.split_once(':').unwrap_or(("0", text));
-    let minutes = minutes.parse::<u32>().ok();
-    let seconds = seconds.parse::<f64>().ok();
-    let seconds = seconds.filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
-    let time = minutes.zip(seconds);
-    time.map(|(minutes, seconds)| f64::from(minutes) * 60.0 + seconds)
-        .with_context(|| format!("{text} is not a place in a track, such as 2:25"))
-}
-
-/// `2 bars, 8 times`, as beats and times.
-fn repeats(words: &[&str]) -> Option<(f64, usize)> {
-    let [value, unit, times, "times"] = words else {
-        return None;
-    };
-    let beats = beats(&[value, unit.strip_suffix(',')?]).ok()?;
-    let times = times
-        .parse()
-        .ok()
-        .filter(|times| (1..=1_000).contains(times));
-    Some(beats).zip(times)
-}
-
-/// The title of a section, if a line begins one.
-pub(crate) fn section(line: &str) -> Option<&str> {
-    quoted(line.strip_prefix("section ")?)
-}
-
-fn quoted(text: &str) -> Option<&str> {
-    let text = text.trim().strip_prefix('"')?.strip_suffix('"')?;
-    (!text.is_empty() && !text.contains('"')).then_some(text)
-}
-
-/// Everything before a `#` that starts a word, unless it is in quotes.
-pub fn without_comment(line: &str) -> &str {
-    let starts = |(at, _): &(usize, &str)| {
-        let before = &line[..*at];
-        let is_quoted = before.matches('"').count() % 2 == 1;
-        !is_quoted && (before.is_empty() || before.ends_with(char::is_whitespace))
-    };
-    let end = line.match_indices('#').find(starts);
-    end.map_or(line, |(at, _)| &line[..at])
-}
-
-/// What a part of the text is, for showing it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Shade {
-    /// Of the grammar, which says nothing by itself.
-    Word,
-    /// A track, or what is said of it, on this deck.
-    Track(DeckId),
-    Note,
-}
-
-/// Which parts of each line of a mix to show differently. A name belongs to the deck it was last
-/// prepared on.
-pub(crate) fn shades(text: &[String]) -> Vec<Vec<(Range<usize>, Shade)>> {
-    const WORDS: [&str; 13] = [
-        "after", "at", "beat", "deck", "every", "for", "on", "over", "prepare", "snap", "start",
-        "then", "to",
-    ];
-    let mut names = [None::<&str>; 2];
-    let shade = |line| {
-        let code: &str = without_comment(line);
-        let mut shades = Vec::new();
-        let mut rest = code;
-        if let Some((song, deck)) = code.rsplit_once(" on deck ")
-            && let Some(deck) = deck_named(deck.trim())
-            && let Some(song) = song.strip_prefix("prepare ")
-        {
-            names[deck as usize] = song.split_whitespace().next();
-            shades.push((0.."prepare".len(), Shade::Word));
-            shades.push(("prepare ".len()..code.len(), Shade::Track(deck)));
-            rest = "";
-        }
-        let mut words = rest.split_whitespace().peekable();
-        while let Some(word) = words.next() {
-            let start = word.as_ptr() as usize - line.as_ptr() as usize;
-            let name = word.split('.').next().unwrap_or(word);
-            let on = |deck: &DeckId| names[*deck as usize] == Some(name);
-            // `play on` says something, and `on beat 3` does not.
-            let is_value = word == "on" && words.peek() != Some(&"beat");
-            // So does `beat` after a number.
-            let is_unit = word == "beat" && words.peek().is_none_or(|next| WORDS.contains(next));
-            if let Some(deck) = DeckId::ALL.into_iter().find(on) {
-                shades.push((start..start + name.len(), Shade::Track(deck)));
-            } else if WORDS.contains(&word) && !is_value && !is_unit {
-                shades.push((start..start + word.len(), Shade::Word));
-            }
-        }
-        if code.len() < line.len() {
-            shades.push((code.len()..line.len(), Shade::Note));
-        }
-        shades
-    };
-    text.iter().map(String::as_str).map(shade).collect()
 }

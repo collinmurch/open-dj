@@ -5,7 +5,7 @@ wait 0.5
 expect line == 28
 expect line.28 == "-0:01"
 expect line.2 == none
-shot opening
+shot opening tab.music scrollbar
 wait 4
 expect line == 33
 expect line.33 != none
@@ -17,7 +17,7 @@ swipe 0 600 0.2
 wait 0.5
 expect line.33 == none
 expect follow == "Scroll to Now"
-shot elsewhere
+shot elsewhere tab.music scrollbar
 click follow
 wait 0.5
 expect line.33 != none
@@ -28,7 +28,7 @@ release
 wait 0.3
 expect line.33 == none
 expect follow == "Scroll to Now"
-shot scrollbar
+shot scrollbar tab.music scrollbar
 click follow
 wait 0.5
 expect line.33 != none

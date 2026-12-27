@@ -1,25 +1,26 @@
+mod hands;
+
 use crate::{
     desk::Desk,
     facts::{self, Facts, Heard},
+    film::Film,
     fixture::Fixture,
     raster::SoftwareRenderer,
     stage::Stage,
 };
 use anyhow::{Context as _, bail, ensure};
-use app::{Assets, Control, DjView, KEYMAP, Line, Parts};
-use desktop::MediaKey;
+use app::{Assets, Control, DjView, Line, Parts};
 use engine::{Frame, Output};
 use gpui::{
-    App, AppContext as _, Bounds, Empty, ExternalPaths, FileDropEvent, HeadlessAppContext,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, OwnedMenuItem, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
-    ScrollSource, Size, TouchPhase, WindowHandle, point, px, size,
+    App, AppContext as _, Bounds, Empty, HeadlessAppContext, OwnedMenuItem, Pixels, Point, Size,
+    WindowHandle, px, size,
 };
 use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
+use image::RgbaImage;
 use library::Library;
 use std::{
-    fs, mem,
+    fs,
     path::{self, Path, PathBuf},
     sync::Arc,
     thread,
@@ -52,6 +53,7 @@ pub struct Session {
     is_bringing: bool,
     is_redrawing: bool,
     output: PathBuf,
+    film: Option<Film>,
 }
 
 impl Session {
@@ -86,6 +88,7 @@ impl Session {
             is_bringing: false,
             is_redrawing: false,
             output,
+            film: None,
         };
         session.settle()?;
         Ok(session)
@@ -236,131 +239,6 @@ impl Session {
         self.settle()
     }
 
-    pub fn key_down(&mut self, key: &str) -> anyhow::Result<()> {
-        self.input(PlatformInput::KeyDown(KeyDownEvent {
-            keystroke: keystroke(key)?,
-            is_held: false,
-            prefer_character_input: false,
-        }))
-    }
-
-    pub fn key_up(&mut self, key: &str) -> anyhow::Result<()> {
-        self.input(PlatformInput::KeyUp(KeyUpEvent {
-            keystroke: keystroke(key)?,
-        }))
-    }
-
-    /// Moves the pointer over a control.
-    pub fn hover(&mut self, control: Control) -> anyhow::Result<()> {
-        let target = self.bounds(control)?.center();
-        self.move_to(target)
-    }
-
-    pub fn click(&mut self, control: Control, count: usize) -> anyhow::Result<()> {
-        self.hover(control)?;
-        for count in 1..=count {
-            self.press(count)?;
-            self.lift(count)?;
-        }
-        Ok(())
-    }
-
-    /// Presses the mouse button on a control and keeps it down.
-    pub fn grab(&mut self, control: Control) -> anyhow::Result<()> {
-        self.hover(control)?;
-        self.press(1)
-    }
-
-    pub fn release(&mut self) -> anyhow::Result<()> {
-        if mem::take(&mut self.is_bringing) {
-            let position = self.pointer;
-            return self.input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
-        }
-        ensure!(self.pressed, "nothing is held");
-        self.lift(1)
-    }
-
-    /// Drags a file in from another app, as far as a control, and keeps hold of it.
-    pub fn bring_file(&mut self, path: PathBuf, control: Control) -> anyhow::Result<()> {
-        let position = self.bounds(control)?.center();
-        self.pointer = position;
-        let paths = ExternalPaths([path].into_iter().collect());
-        for event in [
-            FileDropEvent::Entered { position, paths },
-            FileDropEvent::Pending { position },
-        ] {
-            self.input(PlatformInput::FileDrop(event))?;
-        }
-        self.is_bringing = true;
-        Ok(())
-    }
-
-    pub fn press_media_key(&mut self, key: MediaKey) -> anyhow::Result<()> {
-        self.desk.press(key);
-        self.settle()
-    }
-
-    /// Moves the pointer, steadily, while time passes.
-    pub fn move_by(&mut self, (right, up): (f32, f32), seconds: f64) -> anyhow::Result<()> {
-        self.recent = self.main.len();
-        let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
-        for _ in 0..steps {
-            let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
-            self.move_to(self.pointer + step)?;
-        }
-        Ok(())
-    }
-
-    /// Slides two fingers on the trackpad and lifts them. Like a real one, it then coasts.
-    pub fn swipe(
-        &mut self,
-        (right, up): (f32, f32),
-        seconds: f64,
-        shift: bool,
-    ) -> anyhow::Result<()> {
-        const COASTING: u16 = 5;
-        self.recent = self.main.len();
-        let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
-        let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
-        let mut scroll = |delta, touch_phase| {
-            self.input(PlatformInput::Scroll(ScrollEvent {
-                position: self.pointer,
-                delta: ScrollDelta::Pixels(delta),
-                modifiers: Modifiers {
-                    shift,
-                    ..Modifiers::default()
-                },
-                touch_phase,
-                source: ScrollSource::Pointer,
-            }))
-        };
-        scroll(Point::default(), TouchPhase::Started)?;
-        (0..steps).try_for_each(|_| scroll(step, TouchPhase::Moved))?;
-        scroll(Point::default(), TouchPhase::Ended)?;
-        (0..COASTING).try_for_each(|_| scroll(step, TouchPhase::Moved))
-    }
-
-    /// Takes a slider's handle and moves it to `fraction` in a few steps, like a hand.
-    pub fn slide(&mut self, control: Control, fraction: f32) -> anyhow::Result<()> {
-        self.bounds(control)?;
-        let start = self
-            .read(|view| control.fraction(view.snapshot()))?
-            .with_context(|| format!("{control} does not slide"))?;
-        let at = |session: &Self, fraction: f32| {
-            session
-                .read(|view| view.point_on(control, fraction))?
-                .with_context(|| format!("{control} is not on screen"))
-        };
-        let handle = at(self, start)?;
-        self.move_to(handle)?;
-        self.press(1)?;
-        for step in 1..=4u8 {
-            let target = at(self, start + (fraction - start) * f32::from(step) / 4.0)?;
-            self.move_to(target)?;
-        }
-        self.release()
-    }
-
     /// Lets time pass: sound is rendered and the interface redraws as it would live.
     pub fn wait(&mut self, seconds: f64) -> anyhow::Result<()> {
         self.recent = self.main.len();
@@ -370,8 +248,32 @@ impl Session {
         Ok(())
     }
 
-    pub fn screenshot(&mut self) -> anyhow::Result<image::RgbaImage> {
-        self.cx.capture_screenshot(self.window.into())
+    /// Of the whole window, or only as much of it as has all of `controls`.
+    pub fn screenshot(&mut self, controls: &[Control]) -> anyhow::Result<RgbaImage> {
+        const AROUND: Pixels = px(8.0);
+
+        let shot = self.cx.capture_screenshot(self.window.into())?;
+        let bounds = controls.iter().map(|control| self.bounds(*control));
+        let bounds = bounds.collect::<anyhow::Result<Vec<_>>>()?.into_iter();
+        let Some(area) = bounds.reduce(|all, one| all.union(&one)) else {
+            return Ok(shot);
+        };
+        let window = Bounds::new(Point::default(), self.size);
+        let area = area.dilate(AROUND).intersect(&window);
+        let scale = shot.width() as f32 / f32::from(self.size.width);
+        let pixels = |length: Pixels| (f32::from(length) * scale).round() as u32;
+        let (at, size) = (area.origin.map(pixels), area.size.map(pixels));
+        Ok(image::imageops::crop_imm(&shot, at.x, at.y, size.width, size.height).to_image())
+    }
+
+    /// Keeps what is on screen from now on, for `save_recordings`.
+    pub fn begin_film(&mut self) -> anyhow::Result<()> {
+        self.film = Some(Film::begin(&self.output, FRAMES_PER_SECOND)?);
+        // It is as long as its sound.
+        self.main.clear();
+        self.headphones.clear();
+        self.recent = 0;
+        Ok(())
     }
 
     pub fn facts(&self) -> anyhow::Result<Facts> {
@@ -409,7 +311,7 @@ impl Session {
         &self.output
     }
 
-    pub fn save_recordings(&self) -> anyhow::Result<()> {
+    pub fn save_recordings(&mut self) -> anyhow::Result<()> {
         let spec = hound::WavSpec {
             channels: 2,
             sample_rate: SAMPLE_RATE,
@@ -426,6 +328,10 @@ impl Session {
             }
             writer.finalize()?;
         }
+        if let Some(film) = self.film.take() {
+            let film = film.end(&self.output.join("main.wav"))?;
+            println!("{}", film.display());
+        }
         Ok(())
     }
 
@@ -440,43 +346,6 @@ impl Session {
             "{control} runs off the screen: {bounds:?}"
         );
         Ok(bounds)
-    }
-
-    fn move_to(&mut self, position: Point<Pixels>) -> anyhow::Result<()> {
-        self.pointer = position;
-        self.input(PlatformInput::MouseMove(MouseMoveEvent {
-            position,
-            pressed_button: self.pressed.then_some(MouseButton::Left),
-            modifiers: Modifiers::default(),
-        }))
-    }
-
-    fn press(&mut self, click_count: usize) -> anyhow::Result<()> {
-        self.pressed = true;
-        self.input(PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
-            position: self.pointer,
-            modifiers: Modifiers::default(),
-            click_count,
-            first_mouse: false,
-        }))
-    }
-
-    fn lift(&mut self, click_count: usize) -> anyhow::Result<()> {
-        self.pressed = false;
-        self.input(PlatformInput::MouseUp(MouseUpEvent {
-            button: MouseButton::Left,
-            position: self.pointer,
-            modifiers: Modifiers::default(),
-            click_count,
-        }))
-    }
-
-    fn input(&mut self, event: PlatformInput) -> anyhow::Result<()> {
-        self.cx.update_window(self.window.into(), |_, window, cx| {
-            window.dispatch_event(event, cx);
-        })?;
-        self.settle()
     }
 
     /// Finishes background work and shows its effect.
@@ -501,7 +370,11 @@ impl Session {
             .update_window(window, |_, window, cx| window.simulate_next_frame(cx))?;
         self.is_redrawing = callbacks > 0;
         self.cx.run_until_parked();
-        Ok(started.elapsed())
+        let took = started.elapsed();
+        if let Some(film) = &mut self.film {
+            film.show(|| self.cx.capture_screenshot(window))?;
+        }
+        Ok(took)
     }
 
     /// As long as a screen lasts, in which sound is played.
@@ -567,31 +440,4 @@ fn menu_items(cx: &App, names: &[&str]) -> anyhow::Result<Vec<OwnedMenuItem>> {
         items = menu.with_context(|| format!("no menu {name}"))?.items;
     }
     Ok(items)
-}
-
-/// What macOS reports for a key, which may be written after `shift-` or `alt-`.
-fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
-    let (shift, alt, name) = match key.split_once('-') {
-        Some(("shift", name)) => (true, false, name),
-        Some(("alt", name)) => (false, true, name),
-        _ => (false, false, key),
-    };
-    let (name, _) = KEYMAP
-        .iter()
-        .find(|(bound, _)| *bound == name)
-        .with_context(|| format!("{key:?} is not bound to anything; `dj map` lists the keys"))?;
-    let symbol = match *name {
-        "1" => Some("!"),
-        "2" => Some("@"),
-        "3" => Some("#"),
-        "4" => Some("$"),
-        "5" => Some("%"),
-        "6" => Some("^"),
-        "7" => Some("&"),
-        _ => None,
-    };
-    let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
-    stroke.modifiers.shift = shift && symbol.is_none();
-    stroke.modifiers.alt = alt;
-    Ok(stroke)
 }

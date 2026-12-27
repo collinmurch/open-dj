@@ -8,7 +8,7 @@ expect a.cue == Cue
 # Stopped anywhere else, it marks that place.
 drag a.overview 0.5
 expect a.cue == "Set Cue"
-shot moved
+shot moved a.deck
 key 1
 expect a.cue == Cue
 expect a.cue_point ~ 6 0.1
@@ -19,7 +19,7 @@ wait 1
 expect main.peak > 0.1
 expect a.play == false
 expect a.position ~ 7 0.1
-shot listening
+shot listening a.deck
 release
 expect a.position ~ 6 0.1
 wait 0.2

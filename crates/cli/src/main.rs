@@ -1,5 +1,5 @@
 use app::{CHORDS, Control, KEYMAP, Parser};
-use cli::{Script, Session, bench, compare, fuzz, run_all};
+use cli::{Aim, Script, Session, bench, compare, fuzz, run_all};
 use std::{
     env, io,
     path::{Path, PathBuf},
@@ -12,6 +12,7 @@ const USAGE: &str = "\
 dj run SCRIPT...     run scripts, saving what they saw and heard in target/dj
 dj check SCRIPT...   the same, comparing screenshots with the approved ones
 dj bless SCRIPT...   the same, approving the screenshots
+dj film SCRIPT...    run them, saving a film of each with its sound; needs ffmpeg
 dj repl              run lines from standard input as they arrive
 dj fuzz SEED STEPS   use the interface at random
 dj mix MIX FOLDER [RECORDING START]
@@ -34,9 +35,10 @@ fn main() -> ExitCode {
 
 fn command(words: &[&str]) -> anyhow::Result<()> {
     match words {
-        ["run", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), None),
-        ["check", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Some(false)),
-        ["bless", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Some(true)),
+        ["run", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Aim::Run),
+        ["check", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Aim::Check),
+        ["bless", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Aim::Bless),
+        ["film", scripts @ ..] => run_all(scripts, OUTPUT.as_ref(), Aim::Film),
         ["repl"] => repl(),
         ["fuzz", seed, steps] => {
             let output = output(&format!("fuzz-{seed}"));
@@ -95,5 +97,5 @@ fn repl() -> anyhow::Result<()> {
             Err(error) => println!("error: {error:#}"),
         }
     }
-    script.session().save_recordings()
+    script.session_mut().save_recordings()
 }

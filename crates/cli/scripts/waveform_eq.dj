@@ -4,17 +4,17 @@ resize 1280 800 2
 double row.0
 drag a.overview 0.2
 wait 0.5
-shot flat
+shot flat a.waveform
 drag a.low 0
 wait 0.5
-shot no_low
+shot no_low a.waveform
 drag a.low 0.8125
 drag a.high 0
 wait 0.5
-shot no_high
+shot no_high a.waveform
 drag a.high 1
 wait 0.5
-shot more_high
+shot more_high a.waveform
 
 # Easing back to rest, the waveform follows to the end.
 key q
@@ -22,4 +22,4 @@ key q
 wait 1
 expect a.high ~ 0.8125 0.001
 expect redrawing == false
-shot flat_again
+shot flat_again a.waveform

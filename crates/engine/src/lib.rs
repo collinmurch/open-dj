@@ -8,6 +8,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod channel;
 mod command;
 mod deck;
 mod dsp;
@@ -16,6 +17,7 @@ mod mixer;
 mod score;
 mod snapshot;
 mod sync;
+mod tempo;
 mod timeline;
 mod track;
 

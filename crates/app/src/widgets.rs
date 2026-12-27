@@ -3,16 +3,13 @@
 use crate::{
     Control, DjView, keys,
     motion::{Glow, PATIENCE},
+    pointer::Grip,
     theme,
-    view::Grip,
 };
 use gpui::{
-    AnyView, App, Context, Div, FontWeight, Hsla, MouseButton, MouseDownEvent, Pixels, Role,
-    SharedString, Stateful, Svg, Toggled, Window, canvas, div, prelude::*, px, relative, svg,
+    AnyView, App, Context, Div, FontWeight, Hsla, MouseButton, Pixels, Role, SharedString,
+    Stateful, Svg, Toggled, Window, canvas, div, prelude::*, px, svg,
 };
-
-/// How long a slider's handle is, along its slider.
-pub const HANDLE: f32 = 14.0;
 
 pub enum Face {
     Text(SharedString),
@@ -61,18 +58,7 @@ impl DjView {
     pub(crate) fn area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         self.place(control)
             .on_hover(cx.listener(move |view, inside, _, cx| {
-                if control.has_buttons() {
-                    if *inside {
-                        view.pointed_row = Some(control);
-                    } else if view.pointed_row == Some(control) {
-                        view.pointed_row = None;
-                    }
-                }
-                if *inside {
-                    view.hovered = Some(control);
-                } else if view.hovered == Some(control) {
-                    view.hovered = None;
-                }
+                view.pointer.cross(control, *inside);
                 cx.notify();
             }))
     }
@@ -96,19 +82,10 @@ impl DjView {
             .tooltip_show_delay(PATIENCE)
     }
 
-    pub(crate) fn is_held(&self, control: Control) -> bool {
-        matches!(self.grip, Some(Grip::Button(held) | Grip::Slider { control: held, .. }) if held == control)
-    }
-
-    /// Whether the pointer is on it, and not busy with something else.
-    pub(crate) fn is_pointed(&self, control: Control) -> bool {
-        self.hovered == Some(control) && (self.grip.is_none() || self.is_held(control))
-    }
-
     /// `plain`, or `pointed` while the pointer is on it.
     pub(crate) fn shade(&self, control: Control, plain: Hsla, pointed: Hsla) -> Hsla {
         let glow = Glow::Pointed;
-        let glow = self.motion.glow(control, glow, self.is_pointed(control));
+        let glow = self.motion.glow(control, glow, self.pointer.is_on(control));
         plain.blend(pointed.opacity(glow))
     }
 
@@ -138,11 +115,11 @@ impl DjView {
         };
         let pressed = self
             .motion
-            .glow(control, Glow::Pressed, self.is_held(control));
+            .glow(control, Glow::Pressed, self.pointer.holds(control));
         let background = self
             .shade(control, plain, pointed)
             .blend(theme::bright().opacity(0.3 * pressed));
-        let hint = keys::key_for(control, self.chord).map(|key| {
+        let hint = keys::key_for(control, self.hands.chord).map(|key| {
             key_hint(key, ink.opacity(0.7))
                 .absolute()
                 // Clear of the word, however narrow the button.
@@ -181,7 +158,7 @@ impl DjView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| {
-                    view.grip = Some(Grip::Button(control));
+                    view.pointer.take(Grip::Button(control));
                     view.press(control, cx);
                 }),
             )
@@ -219,7 +196,7 @@ impl DjView {
 
     /// Whether a row is the one with buttons on it: the one pointed at, or else the one selected.
     pub(crate) fn is_row_in_hand(&self, row: Control, is_selected: bool) -> bool {
-        match self.pointed_row {
+        match self.pointer.row() {
             // A tab is not in the list.
             Some(Control::Tab(_)) | None => is_selected,
             Some(pointed) => pointed == row,
@@ -286,153 +263,13 @@ impl DjView {
             .items_center()
             .bg(background)
     }
-
-    /// Something that slides, however it is drawn.
-    pub(crate) fn slider_area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
-        let fraction = control.fraction(&self.snapshot).unwrap_or_default();
-        let value = control.value(&self.snapshot);
-        self.worked(control, Role::Slider, cx)
-            .aria_numeric_value(f64::from(fraction))
-            .aria_min_numeric_value(0.0)
-            .aria_max_numeric_value(1.0)
-            .when_some(value, |area, value| area.aria_value(value))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |view, event: &MouseDownEvent, _, cx| {
-                    if control.resting_fraction().is_some() && event.click_count == 2 {
-                        view.rest(control, cx);
-                    } else {
-                        view.grip_slider(control, event.position, cx);
-                    }
-                }),
-            )
-    }
-
-    /// Filled from where it rests to where it is. Its caption is its value while in use.
-    pub(crate) fn slider(
-        &self,
-        control: Control,
-        label: &'static str,
-        accent: Hsla,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        const GROOVE: f32 = 4.0;
-        const BREADTH: f32 = 24.0;
-        const CAPTION: Pixels = px(14.0);
-
-        let ridden = self.rides.iter().any(|ride| ride.control == control);
-        let is_worked = ridden || self.is_held(control) || self.is_pointed(control);
-        let in_use = is_worked || self.is_shown_by_mix(control);
-        let glow = self.motion.glow(control, Glow::Pointed, in_use);
-        let fraction = control.fraction(&self.snapshot).unwrap_or_default();
-        let rest = match control.resting_fraction() {
-            Some(rest) if rest < 1.0 => rest,
-            _ => 0.0,
-        };
-        let (low, high) = (fraction.min(rest), fraction.max(rest));
-        let fill_color = accent.opacity(0.65 + 0.35 * glow);
-        let handle_color = theme::handle().blend(theme::bright().opacity(glow));
-
-        let groove = div().absolute().rounded_full().bg(theme::well());
-        let fill = div().absolute().bg(fill_color);
-        let ink = if glow > 0.5 {
-            theme::ink()
-        } else {
-            theme::text()
-        };
-        // The key is on the part it moves.
-        let key = keys::key_for(control, self.chord).map(|key| key_hint(key, ink));
-        let handle = div()
-            .absolute()
-            .rounded(theme::SLIGHTLY_ROUND)
-            .bg(handle_color)
-            .flex()
-            .items_center()
-            .justify_center()
-            .children(key);
-        let inset = px((BREADTH - GROOVE) / 2.0);
-        let half = px(HANDLE / 2.0);
-        let area = self.slider_area(control, cx);
-        let track = if control.is_horizontal() {
-            let travel = div().absolute().left(half).right(half).h_full();
-            area.w_full().h(px(BREADTH)).child(
-                travel
-                    .child(groove.top(inset).h(px(GROOVE)).w_full())
-                    .child(
-                        fill.top(inset)
-                            .h(px(GROOVE))
-                            .left(relative(low))
-                            .w(relative(high - low)),
-                    )
-                    .child(
-                        handle
-                            .left(relative(fraction))
-                            .ml(-half)
-                            .w(px(HANDLE))
-                            .h_full(),
-                    ),
-            )
-        } else {
-            let travel = div().absolute().top(half).bottom(half).w_full();
-            area.w(px(BREADTH)).flex_1().child(
-                travel
-                    .child(groove.left(inset).w(px(GROOVE)).h_full())
-                    .child(
-                        fill.left(inset)
-                            .w(px(GROOVE))
-                            .bottom(relative(low))
-                            .h(relative(high - low)),
-                    )
-                    .child(
-                        handle
-                            .top(relative(1.0 - fraction))
-                            .mt(-half)
-                            .h(px(HANDLE))
-                            .w_full(),
-                    ),
-            )
-        };
-        let value = control.value(&self.snapshot).filter(|_| in_use);
-        let caption = div()
-            .text_size(theme::CAPTION)
-            .line_height(CAPTION)
-            .whitespace_nowrap()
-            .map(|caption| match value {
-                Some(value) => caption
-                    .font(theme::digits())
-                    .text_color(theme::text())
-                    .child(value),
-                None => caption.text_color(theme::muted()).child(label),
-            });
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_1()
-            .map(|column| match control.is_horizontal() {
-                true => column.w_full(),
-                // As wide as any value, so nothing moves when the caption changes.
-                false => column.h_full().w(px(36.0)),
-            })
-            // Clear of the caption, which is as wide as there is room for.
-            .children(
-                self.mix_ring(control, theme::ROUND)
-                    .map(|ring| ring.bottom(CAPTION)),
-            )
-            .child(track)
-            .child(caption.h(CAPTION))
-    }
 }
-
-/// The height of a `separator`.
-pub const SEPARATOR: f32 = 9.0;
 
 /// Between two groups in one list. It stops short of both sides, unlike the line between two panes.
 pub fn separator() -> Div {
     div()
         .flex_none()
-        .h(px(SEPARATOR))
+        .h(px(theme::SEPARATOR))
         .px_2()
         .flex()
         .items_center()

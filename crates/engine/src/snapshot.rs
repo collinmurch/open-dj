@@ -1,4 +1,4 @@
-use crate::{CueAction, DeckId, TrackId, sync::octave};
+use crate::{CueAction, DeckId, TrackId};
 
 /// Everything a user interface may know about the engine. Times are in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,4 +100,9 @@ impl Snapshot {
         }
         self
     }
+}
+
+/// Follower beats per leader beat, so 87 BPM meets 174 without playing at double speed.
+pub fn octave(leader_bpm: f64, follower_bpm: f64) -> f64 {
+    libm::exp2(libm::round(libm::log2(follower_bpm / leader_bpm)))
 }

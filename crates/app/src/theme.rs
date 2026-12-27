@@ -4,6 +4,8 @@
 //! What shows sound is square, and what is pressed has round corners. The decks' accents are the only
 //! hues, besides `warning`, so that colour always says which deck.
 
+#![expect(clippy::disallowed_methods, reason = "colours are named here")]
+
 use engine::DeckId;
 use gpui::{Font, FontFeatures, HighlightStyle, Hsla, Pixels, StrikethroughStyle, px, rgb, white};
 use std::sync::{Arc, LazyLock};
@@ -38,6 +40,8 @@ pub const PAD: Pixels = px(34.0);
 pub const INSET: f32 = 12.0;
 /// Between two panes.
 pub const HAIRLINE: f32 = 1.0;
+/// The height of a line between two groups in one list, with what is clear around it.
+pub const SEPARATOR: f32 = 9.0;
 
 /// Digits as wide as each other, so that nothing moves as they change.
 pub fn digits() -> Font {

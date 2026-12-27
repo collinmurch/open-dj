@@ -1,5 +1,5 @@
 //! macOS, through the few functions of `mac.swift`.
-#![allow(unsafe_code)]
+#![expect(unsafe_code, reason = "Swift is called through C")]
 
 use crate::{Desktop, Heard, MediaKey, NowPlaying};
 use anyhow::{Context as _, ensure};

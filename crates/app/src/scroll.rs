@@ -4,9 +4,9 @@ use crate::{
     Control, DjView,
     layout::Pane,
     motion::{Glide, Glow, Motion},
+    pointer::Grip,
     tabs::Tab,
     theme,
-    view::Grip,
 };
 use gpui::{
     Context, MouseButton, MouseDownEvent, Pixels, Point, UniformListScrollHandle, div, point,
@@ -150,8 +150,8 @@ impl DjView {
     fn scroll(&self) -> &Scroll {
         match (self.tab(), self.page()) {
             (Tab::Performance, Some(page)) => &page.scroll,
-            (Tab::Mixes, _) => &self.mixes.scroll,
-            _ => &self.music.scroll,
+            (Tab::Mixes, _) => &self.mixes.list.scroll,
+            _ => &self.music.list.scroll,
         }
     }
 
@@ -163,13 +163,13 @@ impl DjView {
             performance.and_then(|performance| performance.page.as_mut()),
         ) {
             (Tab::Performance, Some(page)) => &mut page.scroll,
-            (Tab::Mixes, _) => &mut self.mixes.scroll,
-            _ => &mut self.music.scroll,
+            (Tab::Mixes, _) => &mut self.mixes.list.scroll,
+            _ => &mut self.music.list.scroll,
         }
     }
 
     pub fn has_scrollbar(&self) -> bool {
-        self.layout.is_open(Pane::Library) && self.scroll().thumb().is_some()
+        self.arrangement.is_open(Pane::Library) && self.scroll().thumb().is_some()
     }
 
     pub(crate) fn drag_scrollbar(
@@ -211,8 +211,8 @@ impl DjView {
         let scroll = self.scroll();
         let (begins, long) = scroll.thumb()?;
         let control = Control::Scrollbar;
-        let is_held = matches!(self.grip, Some(Grip::Scrollbar { .. }));
-        let is_reached = is_held || (self.grip.is_none() && self.hovered == Some(control));
+        let is_held = matches!(self.pointer.grip(), Some(Grip::Scrollbar { .. }));
+        let is_reached = is_held || self.pointer.is_on(control);
         if has_moved {
             self.motion.keep_moving();
         }
@@ -268,7 +268,7 @@ impl DjView {
                     // Beside the thumb, it comes to the pointer.
                     let is_on = (begins..begins + long).contains(&at);
                     let offset = if is_on { at - begins } else { long / 2.0 };
-                    view.grip = Some(Grip::Scrollbar { offset });
+                    view.pointer.take(Grip::Scrollbar { offset });
                     view.drag_scrollbar(offset, event.position, cx);
                 }),
             );

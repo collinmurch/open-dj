@@ -1,0 +1,203 @@
+//! What a user does with the keyboard, the mouse and the trackpad.
+
+use super::{FRAMES_PER_SECOND, Session};
+use anyhow::{Context as _, ensure};
+use app::{Control, KEYMAP};
+use desktop::MediaKey;
+use gpui::{
+    ExternalPaths, FileDropEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta,
+    ScrollEvent, ScrollSource, TouchPhase, point, px,
+};
+use std::{mem, path::PathBuf};
+
+impl Session {
+    pub fn key_down(&mut self, key: &str) -> anyhow::Result<()> {
+        self.input(PlatformInput::KeyDown(KeyDownEvent {
+            keystroke: keystroke(key)?,
+            is_held: false,
+            prefer_character_input: false,
+        }))
+    }
+
+    pub fn key_up(&mut self, key: &str) -> anyhow::Result<()> {
+        self.input(PlatformInput::KeyUp(KeyUpEvent {
+            keystroke: keystroke(key)?,
+        }))
+    }
+
+    /// Moves the pointer over a control.
+    pub fn hover(&mut self, control: Control) -> anyhow::Result<()> {
+        let target = self.bounds(control)?.center();
+        self.move_to(target)
+    }
+
+    pub fn click(&mut self, control: Control, count: usize) -> anyhow::Result<()> {
+        self.hover(control)?;
+        for count in 1..=count {
+            self.press(count)?;
+            self.lift(count)?;
+        }
+        Ok(())
+    }
+
+    /// Presses the mouse button on a control and keeps it down.
+    pub fn grab(&mut self, control: Control) -> anyhow::Result<()> {
+        self.hover(control)?;
+        self.press(1)
+    }
+
+    pub fn release(&mut self) -> anyhow::Result<()> {
+        if mem::take(&mut self.is_bringing) {
+            let position = self.pointer;
+            return self.input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
+        }
+        ensure!(self.pressed, "nothing is held");
+        self.lift(1)
+    }
+
+    /// Drags a file in from another app, as far as a control, and keeps hold of it.
+    pub fn bring_file(&mut self, path: PathBuf, control: Control) -> anyhow::Result<()> {
+        let position = self.bounds(control)?.center();
+        self.pointer = position;
+        let paths = ExternalPaths([path].into_iter().collect());
+        for event in [
+            FileDropEvent::Entered { position, paths },
+            FileDropEvent::Pending { position },
+        ] {
+            self.input(PlatformInput::FileDrop(event))?;
+        }
+        self.is_bringing = true;
+        Ok(())
+    }
+
+    pub fn press_media_key(&mut self, key: MediaKey) -> anyhow::Result<()> {
+        self.desk.press(key);
+        self.settle()
+    }
+
+    /// Moves the pointer, steadily, while time passes.
+    pub fn move_by(&mut self, (right, up): (f32, f32), seconds: f64) -> anyhow::Result<()> {
+        self.recent = self.main.len();
+        let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
+        for _ in 0..steps {
+            let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
+            self.move_to(self.pointer + step)?;
+        }
+        Ok(())
+    }
+
+    /// Slides two fingers on the trackpad and lifts them. Like a real one, it then coasts.
+    pub fn swipe(
+        &mut self,
+        (right, up): (f32, f32),
+        seconds: f64,
+        shift: bool,
+    ) -> anyhow::Result<()> {
+        const COASTING: u16 = 5;
+        self.recent = self.main.len();
+        let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
+        let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
+        let mut scroll = |delta, touch_phase| {
+            self.input(PlatformInput::Scroll(ScrollEvent {
+                position: self.pointer,
+                delta: ScrollDelta::Pixels(delta),
+                modifiers: Modifiers {
+                    shift,
+                    ..Modifiers::default()
+                },
+                touch_phase,
+                source: ScrollSource::Pointer,
+            }))
+        };
+        scroll(Point::default(), TouchPhase::Started)?;
+        (0..steps).try_for_each(|_| scroll(step, TouchPhase::Moved))?;
+        scroll(Point::default(), TouchPhase::Ended)?;
+        (0..COASTING).try_for_each(|_| scroll(step, TouchPhase::Moved))
+    }
+
+    /// Takes a slider's handle and moves it to `fraction` in a few steps, like a hand.
+    pub fn slide(&mut self, control: Control, fraction: f32) -> anyhow::Result<()> {
+        self.bounds(control)?;
+        let start = self
+            .read(|view| control.fraction(view.snapshot()))?
+            .with_context(|| format!("{control} does not slide"))?;
+        let at = |session: &Self, fraction: f32| {
+            session
+                .read(|view| view.point_on(control, fraction))?
+                .with_context(|| format!("{control} is not on screen"))
+        };
+        let handle = at(self, start)?;
+        self.move_to(handle)?;
+        self.press(1)?;
+        for step in 1..=4u8 {
+            let target = at(self, start + (fraction - start) * f32::from(step) / 4.0)?;
+            self.move_to(target)?;
+        }
+        self.release()
+    }
+
+    fn move_to(&mut self, position: Point<Pixels>) -> anyhow::Result<()> {
+        self.pointer = position;
+        self.input(PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: self.pressed.then_some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        }))
+    }
+
+    fn press(&mut self, click_count: usize) -> anyhow::Result<()> {
+        self.pressed = true;
+        self.input(PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: self.pointer,
+            modifiers: Modifiers::default(),
+            click_count,
+            first_mouse: false,
+        }))
+    }
+
+    fn lift(&mut self, click_count: usize) -> anyhow::Result<()> {
+        self.pressed = false;
+        self.input(PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position: self.pointer,
+            modifiers: Modifiers::default(),
+            click_count,
+        }))
+    }
+
+    fn input(&mut self, event: PlatformInput) -> anyhow::Result<()> {
+        self.cx.update_window(self.window.into(), |_, window, cx| {
+            window.dispatch_event(event, cx);
+        })?;
+        self.settle()
+    }
+}
+
+/// What macOS reports for a key, which may be written after `shift-` or `alt-`.
+fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
+    let (shift, alt, name) = match key.split_once('-') {
+        Some(("shift", name)) => (true, false, name),
+        Some(("alt", name)) => (false, true, name),
+        _ => (false, false, key),
+    };
+    let (name, _) = KEYMAP
+        .iter()
+        .find(|(bound, _)| *bound == name)
+        .with_context(|| format!("{key:?} is not bound to anything; `dj map` lists the keys"))?;
+    let symbol = match *name {
+        "1" => Some("!"),
+        "2" => Some("@"),
+        "3" => Some("#"),
+        "4" => Some("$"),
+        "5" => Some("%"),
+        "6" => Some("^"),
+        "7" => Some("&"),
+        _ => None,
+    };
+    let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
+    stroke.modifiers.shift = shift && symbol.is_none();
+    stroke.modifiers.alt = alt;
+    Ok(stroke)
+}

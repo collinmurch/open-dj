@@ -69,7 +69,7 @@ swipe 0 200 0.2
 expect crossfader ~ 0 0.001
 swipe 100 0 0.3
 expect crossfader ~ 0.25 0.001
-shot riding
+shot riding a.deck b.deck
 lift space
 key space
 key space

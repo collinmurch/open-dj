@@ -11,7 +11,7 @@ click a.play
 wait 1
 click a.loop
 expect a.loop == 8
-shot longer
+shot longer a.deck
 click a.loop_halve
 click a.loop_halve
 click a.loop_halve
@@ -19,7 +19,7 @@ expect a.loop == 1
 wait 2
 expect a.position < 2
 expect main.gap_ms < 60
-shot shorter
+shot shorter a.deck
 
 # Let go and taken up again, it is as long as it was left, and the other deck has its own.
 click a.loop
@@ -139,7 +139,7 @@ click a.loop_halve
 click a.loop_halve
 expect a.loop_length == 0.03125
 hover b.loop_halve
-shot shortest
+shot shortest a.deck b.deck
 click b.loop_double
 click b.loop_double
 click b.loop_double

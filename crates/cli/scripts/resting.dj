@@ -9,7 +9,7 @@ wait 1
 expect redrawing == true
 drag a.overview 0.5
 wait 1
-shot ending
+shot ending a.waveform a.deck
 click a.play
 wait 3
 expect redrawing == false

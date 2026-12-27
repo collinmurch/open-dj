@@ -24,7 +24,7 @@ gpui = { version = "=0.3.0", default-features = false }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
 gpui_platform_apple = { version = "=0.3.0", default-features = false }
 hound = "3.5"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "pnm"] }
 libm = "0.2"
 rtrb = "0.3.6"
 serde = { version = "1", features = ["derive"] }
@@ -41,6 +41,15 @@ warnings = "deny"
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 undocumented_unsafe_blocks = "deny"
+# Limits are in `clippy.toml`.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+cognitive_complexity = "deny"
+dbg_macro = "deny"
+excessive_nesting = "deny"
+todo = "deny"
+too_many_lines = "deny"
+wildcard_imports = "deny"
 
 # Fast enough to mix with, so that running, testing and timing the app all share one build.
 [profile.dev]

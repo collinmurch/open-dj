@@ -67,7 +67,7 @@ expect b.position ~ 3.774 0.02
 
 # The overview shows where a click will go, and goes there on the beat.
 hover b.overview
-shot pointing
+shot pointing a.waveform b.waveform
 click b.overview
 wait 0.5
 expect b.position ~ 20.5 0.5
