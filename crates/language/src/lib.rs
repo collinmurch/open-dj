@@ -25,7 +25,7 @@ pub use error::Error;
 pub use grammar::Grammar;
 pub use mix::Mix;
 pub use names::Song;
-pub use package::{Form, Holds, Package, Place, Scale, Thing};
+pub use package::{Form, Holds, Moves, Package, Place, Scale, Thing};
 pub use plan::{Does, Line};
 pub use read::{Say, Shade};
 pub use value::{Level, Value};

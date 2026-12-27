@@ -2,7 +2,7 @@
 //! `import e2e`.
 
 use app::Control;
-use language::{Form, Grammar, Holds, Package, Place, Thing};
+use language::{Form, Grammar, Holds, Moves, Package, Place, Thing};
 
 use crate::facts;
 
@@ -54,6 +54,7 @@ const fn form(pattern: &'static str, example: &'static str, about: &'static str)
         pattern,
         about,
         example,
+        moves: Moves::Nothing,
     }
 }
 
@@ -192,7 +193,8 @@ const FORMS: [Form; 41] = [
     check(
         EXPECT_IS,
         "expect low on deck a == flat",
-        "it shows this, to as many digits as it shows",
+        "it shows this, to as many digits as it shows. In a mix, that is once all else of the moment \
+         has begun",
     ),
     check(
         EXPECT_NEAR,

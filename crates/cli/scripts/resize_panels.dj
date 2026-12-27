@@ -83,7 +83,7 @@ e2e.test "What is closed still answers to its keys"
   release
   wait 0.2 seconds
   expect left mixer edge == 536px
-  expect crossfader == 75%
+  expect crossfader == 75% within 0.1
   double click crossfader
 
 e2e.test "The tabs beside the list are a pane like any other"

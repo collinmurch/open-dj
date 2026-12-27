@@ -1,8 +1,12 @@
 //! Whether what a script expects is so.
 
-use crate::{e2e, facts::Facts};
+use crate::{
+    e2e,
+    facts::{self, Facts},
+};
 use anyhow::{Context as _, bail, ensure};
-use language::{Level, Say, Value};
+use app::Control;
+use language::{Holds, Level, Say, Value};
 
 /// Checks one of the lines that start with `expect`.
 pub fn check(facts: &Facts, say: &Say) -> anyhow::Result<()> {
@@ -11,10 +15,10 @@ pub fn check(facts: &Facts, say: &Say) -> anyhow::Result<()> {
     };
     let actual = facts.get(name);
     match say.pattern {
-        e2e::EXPECT => ensure!(actual.is_some(), "there is no {name}"),
-        e2e::EXPECT_NO => match actual {
-            None | Some(None) => {}
-            Some(Some(level)) => bail!("{name} is {}", shown_as(level)),
+        e2e::EXPECT => ensure!(is_there(name, actual), "there is no {name}"),
+        e2e::EXPECT_NO => match actual.and_then(Option::as_ref) {
+            Some(level) => bail!("{name} is {}", shown_as(level)),
+            None => ensure!(!is_there(name, actual), "{name} is there"),
         },
         _ => {
             let [Value::Level(expected), within @ ..] = rest else {
@@ -27,6 +31,15 @@ pub fn check(facts: &Facts, say: &Say) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// What could show something has to.
+fn is_there(name: &str, actual: Option<&Option<Level>>) -> bool {
+    let shows_nothing = |control| matches!(facts::holds(control), Holds::Nothing);
+    match actual {
+        Some(None) => name.parse::<Control>().is_ok_and(shows_nothing),
+        actual => actual.is_some(),
+    }
 }
 
 fn compare(

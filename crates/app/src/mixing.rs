@@ -3,7 +3,7 @@
 
 use crate::{Control, DeckControl};
 use engine::{DeckCommand, DeckId, Pace, Step, range};
-use language::{Form, Holds, Level, Package, Place, Say, Scale, Thing, Value};
+use language::{Form, Holds, Level, Moves, Package, Place, Say, Scale, Thing, Value};
 
 pub(crate) const NAME: &str = "mixing";
 
@@ -22,7 +22,7 @@ const HOLD: &str = "CONTROL to VALUE for LENGTH";
 const TEMPO: &str = "tempo";
 static BPM: Scale = Scale {
     unit: "",
-    range: 20.0..=300.0,
+    range: 60.0..=200.0,
     is_signed: false,
     decimals: 2,
     names: &[],
@@ -38,12 +38,14 @@ const fn form(
     pattern: &'static str,
     example: &'static str,
     about: &'static str,
+    moves: Moves,
 ) -> Form {
     Form {
         places,
         pattern,
         about,
         example,
+        moves,
     }
 }
 
@@ -53,68 +55,91 @@ const FORMS: [Form; 13] = [
         CUE,
         "cue at 2:25",
         "start from the beat nearest that time",
+        Moves::Nothing,
     ),
     form(
         &[Place::Song],
         PLAY,
         "play",
         "start it from where it is, on the beat of what plays",
+        Moves::Nothing,
     ),
-    form(&[Place::Song], STOP, "stop", "stop it where it is"),
+    form(
+        &[Place::Song],
+        STOP,
+        "stop",
+        "stop it where it is",
+        Moves::Nothing,
+    ),
     form(
         &[Place::Song],
         JUMP,
         "jump to verse",
         "go on from the beat of one of its marks",
+        Moves::Nothing,
     ),
     form(
         &[Place::Setting, Place::Song],
         LOOP,
         "loop 1 bar",
         "go round that much again and again, from here or from its cue",
+        Moves::Nothing,
     ),
-    form(&[Place::Song], LOOP_OFF, "loop off", "go on from the loop"),
+    form(
+        &[Place::Song],
+        LOOP_OFF,
+        "loop off",
+        "go on from the loop",
+        Moves::Nothing,
+    ),
     form(
         &[Place::Song],
         ROLL,
         "roll 1/2 beat for 1 bar",
         "go round that much for a while, then go on from where it would have been without",
+        Moves::ThereAndBack,
     ),
     form(
         &[Place::Setting, Place::Song],
         PUT,
         "low to -6db",
         "put a slider there",
+        Moves::There,
     ),
     form(
         &[Place::Song],
         MOVE,
         "low to off over 2 bars",
         "take that long to move it there",
+        Moves::There,
     ),
     form(
         &[Place::Song],
         HOLD,
         "low to off for 1 beat",
         "put it there, and after that long back to where it was last put",
+        Moves::ThereAndBack,
     ),
     form(
         &[Place::Moment],
         PUT,
         "tempo to 127.5",
-        "the same of the whole mix",
+        "the same of the whole mix. A song goes at half or double the tempo if that is nearer its own",
+        Moves::There,
     ),
     form(
         &[Place::Moment],
         MOVE,
         "crossfader to b over 2 bars",
         "take that long to move it there",
+        Moves::There,
     ),
     form(
         &[Place::Moment],
         HOLD,
         "crossfader to b for 1 beat",
         "put it there, and after that long back to where it was last put",
+        Moves::ThereAndBack,
     ),
 ];
 
@@ -245,6 +270,9 @@ fn slide(
     let control = control.ok_or("it does not slide")?;
     if over.is_some() && matches!(control, Control::Deck(_, DeckControl::Key)) {
         return Err("the key only changes at once, so say it without `over`");
+    }
+    if matches!(control, Control::Deck(_, DeckControl::Key)) && amount.fract() != 0.0 {
+        return Err("a key is whole semitones away");
     }
     let step = control.step(scale.fraction(*amount) as f32, pace);
     Ok(Move {

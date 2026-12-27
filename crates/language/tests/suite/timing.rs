@@ -122,3 +122,20 @@ fn lengths_that_add_up_end_together() {
     });
     assert!((waits.sum::<f64>() - 4.0).abs() < 1e-9);
 }
+
+/// Only a move puts something somewhere, not whatever else a package says of it.
+#[test]
+fn a_check_does_not_change_where_things_go_back_to() {
+    let told = told(&format!(
+        "import lab\n{SONGS}  tempo to 110\n  lab.expect tempo == 120\n  tempo to 130 for 1 beat\n",
+    ));
+    assert!(told.last().unwrap().contains("back to 110"), "{told:?}");
+}
+
+/// A few lines cannot ask for more than there is memory for.
+#[test]
+fn a_mix_does_only_so_much() {
+    let rounds = "  every 1/8 beat for 30 bars\n    a.play\n".repeat(100);
+    let error = read(&format!("{SONGS}{rounds}")).unwrap_err();
+    assert!(error.problem.contains("more than 50000"), "{error}");
+}

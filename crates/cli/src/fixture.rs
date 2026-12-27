@@ -31,6 +31,8 @@ impl<'a> Fixture<'a> {
             _ => bail!(EXAMPLE),
         };
         ensure!(!name.is_empty(), EXAMPLE);
+        let is_real = bpm.is_none_or(|bpm| (20.0..=300.0).contains(&bpm));
+        ensure!(is_real && (0.0..=3_600.0).contains(&seconds), EXAMPLE);
         Ok(Self { name, bpm, seconds })
     }
 

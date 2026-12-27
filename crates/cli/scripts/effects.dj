@@ -62,11 +62,11 @@ e2e.test "With shift, the loop key rolls while it is held"
   press "shift-6"
   expect loop on deck a == 1/2 beat
   wait 2 seconds
-  expect position on deck a < 0:12
+  expect position on deck a < 0:11.8
   shot "rolling" of waveform on deck a, deck a
   lift "shift-6"
   expect loop on deck a == off
-  expect position on deck a == 0:13.4 within 0.3
+  expect position on deck a == 0:13.5 within 0.1
   expect phase error == 0 within 0.0001
 
 e2e.test "The echo key does the same on the other deck"

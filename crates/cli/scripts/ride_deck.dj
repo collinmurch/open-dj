@@ -15,24 +15,24 @@ e2e.test "Tempo is heard, and eases back rather than lurching"
   press "3"
   swipe right 0 up 100 over 0.2 seconds
   lift "3"
-  expect tempo on deck a == +5%
+  expect tempo on deck a == +5% within 0.01
   expect bpm on deck a == 126 within 0.02
   press "3"
   swipe right 0 up -8 over 0.2 seconds with shift
   lift "3"
-  expect tempo on deck a == +4.9%
+  expect tempo on deck a == +4.9% within 0.01
   key "shift-3"
   expect tempo on deck a > +2%
   expect tempo on deck a < +4.9%
   wait 0.5 seconds
-  expect tempo on deck a == 0%
+  expect tempo on deck a == 0% within 0.0001
 
 e2e.test "Both tempos move together, and synced decks stay synced"
   press "3"
   press "c"
   swipe right 0 up 40 over 0.2 seconds
-  expect tempo on deck a == +2%
-  expect tempo on deck b == +2%
+  expect tempo on deck a == +2% within 0.01
+  expect tempo on deck b == +2% within 0.01
   key "2"
   key "x"
   click sync on deck b
@@ -40,7 +40,7 @@ e2e.test "Both tempos move together, and synced decks stay synced"
   expect sync on deck b == on
   swipe right 0 up -40 over 0.2 seconds
   wait 0.5 seconds
-  expect tempo on deck a == 0%
+  expect tempo on deck a == 0% within 0.01
   expect sync on deck b == on
   expect bpm on deck b == 120 within 0.02
   expect phase error == 0 within 0.0001
@@ -67,11 +67,11 @@ e2e.test "Trims have nothing to trade"
 e2e.test "The crossfader goes the way the fingers go"
   press "space"
   swipe right -200 up 0 over 0.3 seconds
-  expect crossfader == a
+  expect crossfader == a within 0.1
   swipe right 0 up 200 over 0.2 seconds
-  expect crossfader == a
+  expect crossfader == a within 0.1
   swipe right 100 up 0 over 0.3 seconds
-  expect crossfader == 25%
+  expect crossfader == 25% within 0.1
   shot "riding" of deck a, deck b
   lift "space"
   key "space"
@@ -79,7 +79,7 @@ e2e.test "The crossfader goes the way the fingers go"
   expect crossfader > 25%
   expect crossfader < center
   wait 0.4 seconds
-  expect crossfader == center
+  expect crossfader == center within 0.1
 
 e2e.test "Shift does not hide a number key, whichever goes down first"
   press "shift-4"

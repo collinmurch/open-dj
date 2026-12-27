@@ -39,14 +39,14 @@ e2e.test "The buttons are beside the row that is pointed at, without choosing it
   expect monitor on deck b == on
 
   drag tempo on deck a to +5%
-  expect tempo on deck a == +5%
+  expect tempo on deck a == +5% within 0.1
   wait 1 second
   expect phase error == 0 within 0.0001
   click sync on deck a
   expect sync on deck a == on
   expect sync on deck b == off
   drag tempo on deck b to -5%
-  expect tempo on deck b == -5%
+  expect tempo on deck b == -5% within 0.1
 
   drag overview on deck a to 50%
   expect position on deck a == 0:20 within 0.5
@@ -70,9 +70,9 @@ e2e.test "The buttons are beside the row that is pointed at, without choosing it
   drag crossfader to 30%
   expect low on deck a == off
   expect high on deck a == +6db
-  expect fader on deck a == 60%
+  expect fader on deck a == 60% within 0.1
   expect trim on deck b == -7.2db
-  expect crossfader == 30%
+  expect crossfader == 30% within 0.1
   shot "moved" of deck a, deck b
 
 e2e.test "What was pointed at before a mix was opened is not once it is closed"

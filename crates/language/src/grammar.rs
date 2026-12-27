@@ -5,7 +5,7 @@ mod check;
 mod reading;
 
 use crate::{
-    package::{Package, Place, Thing},
+    package::{Moves, Package, Place, Thing},
     structure,
     value::Value,
 };
@@ -66,6 +66,7 @@ const KINDS: [(&str, Kind, &str); 11] = [
 #[derive(Debug)]
 pub(crate) struct Sentence {
     pub(crate) pattern: &'static str,
+    pub(crate) moves: Moves,
     pub(crate) values: Vec<Value>,
     /// Which of its words are of the pattern.
     pub(crate) fixed: Vec<usize>,

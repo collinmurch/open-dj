@@ -44,6 +44,7 @@ pub fn holds(control: Control) -> Holds {
         | Control::Follow
         | Control::ResetMix
         | Control::Tab(_)
+        | Control::Line(_)
         | Control::Output(_) => Holds::Text,
         _ => amount(control.scale()),
     }

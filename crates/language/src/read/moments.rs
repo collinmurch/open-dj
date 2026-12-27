@@ -116,7 +116,10 @@ impl Reader<'_> {
 
     fn check_beat(beats: f64, over: Under, before: Option<&Later>) -> Result<(), String> {
         let (length, longer) = match over {
-            Under::At | Under::After => (BEATS_IN_A_BAR, "a bar, and later is `after` some"),
+            Under::At | Under::After => (
+                BEATS_IN_A_BAR,
+                "a bar, and what is later goes under `after`",
+            ),
             Under::Every(length) => (length, "a round"),
             Under::Beat => return Err("`on beat` does not go under another".into()),
         };

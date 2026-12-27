@@ -201,7 +201,7 @@ pub(crate) fn text(word: &str, what: &str) -> Result<String, String> {
     let inside = word
         .strip_prefix('"')
         .and_then(|word| word.strip_suffix('"'));
-    let inside = inside.ok_or_else(|| format!("{what} is in quotes"))?;
+    let inside = inside.ok_or_else(|| format!("{what} is in double quotes"))?;
     Ok(inside.to_owned())
 }
 

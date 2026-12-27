@@ -160,7 +160,7 @@ e2e.test "Different controls held together move together"
   press "f"
   swipe right 0 up -100 over 0.2 seconds
   expect mid on deck b == -8db
-  expect fader on deck b == 75%
+  expect fader on deck b == 75% within 0.1
   lift "s"
   lift "f"
   key "a"

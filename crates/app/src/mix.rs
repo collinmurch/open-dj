@@ -200,7 +200,11 @@ struct Progress {
     /// `None` while nobody can tell.
     playing: [Option<bool>; 2],
     looping: [bool; 2],
+    /// How far into each song it surely is, in seconds, while that can be told.
+    reached: [Option<f64>; 2],
     beats: f64,
+    /// The controls that have been put somewhere since time last went by, and which row says so.
+    put: Vec<(Control, usize)>,
     /// The controls on their way somewhere, or held there, until when, and which row says so.
     moving: Vec<(Control, f64, usize)>,
 }
@@ -214,23 +218,35 @@ impl Progress {
                 }
                 self.playing[*deck as usize] = Some(false);
                 self.looping[*deck as usize] = false;
+                self.reached[*deck as usize] = Some(0.0);
                 let on_deck = |control| matches!(control, Control::Deck(id, _) if id == *deck);
                 self.moving.retain(|(control, ..)| !on_deck(*control));
+                self.put.retain(|(control, _)| !on_deck(*control));
             }
             Act::Step(Step::Deck(deck, command)) => self.check_deck(*deck, command)?,
-            Act::Step(Step::Wait(Moment::Reaches(deck, _))) => {
+            Act::Step(Step::Wait(Moment::Reaches(deck, time))) => {
+                let reached = &mut self.reached[*deck as usize];
+                let is_past = reached.is_some_and(|reached| *time <= reached);
                 let problem = match (self.playing[*deck as usize], self.looping[*deck as usize]) {
                     (Some(false), _) => "it is not playing",
                     (_, true) => "it is going round a loop",
+                    _ if is_past => "it is past there already",
                     // How many beats go by until then depends on the song.
                     _ => {
+                        *reached = reached.map(|_| *time);
                         self.moving.clear();
+                        self.put.clear();
                         return Ok(());
                     }
                 };
                 return Err(format!("it never gets there, as {problem}"));
             }
-            Act::Step(Step::Wait(Moment::Beats(beats))) => self.beats += beats,
+            Act::Step(Step::Wait(Moment::Beats(beats))) => {
+                self.beats += beats;
+                if *beats > NEARLY {
+                    self.put.clear();
+                }
+            }
             Act::Step(_) | Act::Say(_) | Act::Block(..) => {}
         }
         self.moving.retain(|(_, end, _)| *end > self.beats + NEARLY);
@@ -238,6 +254,13 @@ impl Progress {
             let mut moving = self.moving.iter();
             if let Some((_, _, row)) = moving.find(|(moving, ..)| moving == control) {
                 return Err(format!("line {} is not done with it yet", row + 1));
+            }
+            if line.pace == Pace::AT_ONCE {
+                let mut put = self.put.iter();
+                if let Some((_, row)) = put.find(|(put, row)| put == control && *row != line.row) {
+                    return Err(format!("line {} has just put it somewhere else", row + 1));
+                }
+                self.put.push((*control, line.row));
             }
             if let Pace::Beats(beats) = line.pace {
                 self.moving.push((*control, self.beats + beats, line.row));
@@ -254,6 +277,10 @@ impl Progress {
         match command {
             DeckCommand::Play(on) => *playing = Some(*on),
             DeckCommand::Loop(length) => *looping = length.is_some(),
+            DeckCommand::CueBeat(_) if *looping => {
+                return Err("`cue at` goes before `loop`, which starts there".into());
+            }
+            DeckCommand::CueBeat(time) => self.reached[deck as usize] = Some(*time),
             DeckCommand::Roll(Some(_)) if *looping => {
                 return Err("it is going round a loop already".into());
             }
@@ -262,7 +289,11 @@ impl Progress {
                                such as: cue at 2:25";
                 return Err(problem.into());
             }
-            DeckCommand::SeekBeat(_) => *looping = false,
+            DeckCommand::SeekBeat(time) => {
+                *looping = false;
+                let reached = &mut self.reached[deck as usize];
+                *reached = reached.map(|_| *time);
+            }
             _ => {}
         }
         Ok(())

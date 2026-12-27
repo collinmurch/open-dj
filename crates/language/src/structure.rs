@@ -1,7 +1,7 @@
 //! The language's own words: what there is, and when things happen. They are declared like those of any
 //! package, but only `read` knows what goes under them.
 
-use crate::package::{Form, Package, Place};
+use crate::package::{Form, Moves, Package, Place};
 
 pub(crate) const IMPORT: &str = "import NAME";
 pub(crate) const IMPORT_AS: &str = "import NAME as NAME";
@@ -16,6 +16,7 @@ pub(crate) const AFTER: &str = "after LENGTH";
 
 pub(crate) fn package() -> Package {
     let form = |place: &'static [Place], pattern, example, about| Form {
+        moves: Moves::Nothing,
         places: place,
         pattern,
         about,

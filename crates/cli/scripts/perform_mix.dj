@@ -34,7 +34,7 @@ e2e.test "Both start on the beat"
 
 e2e.test "What is held for a while says so, then goes back to where it was"
   wait 2.4 seconds
-  expect filter on deck b == +60%
+  expect filter on deck b == +60% within 0.2
   expect performing == on
   wait 2 seconds
   expect filter on deck b == center

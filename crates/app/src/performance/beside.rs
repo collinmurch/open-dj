@@ -1,7 +1,6 @@
 //! What is said beside the rows of a mix: when they happen, and which round it is.
 
 use super::Performance;
-use crate::mix::Line;
 use engine::Snapshot;
 use gpui::SharedString;
 
@@ -41,8 +40,8 @@ impl Performance {
                 (Some(next), Some(since)) if since.contains(&next) => {
                     return Some(left(self.lines[next].beats - self.beats(now)));
                 }
-                (Some(_), _) if is_now => {
-                    return Some(left(self.remaining(now.waited)? / now.beat));
+                (Some(_), since) if is_now => {
+                    return Some(left(self.remaining(since.map(|since| since.start), now)?));
                 }
                 (None, Some(since)) if part.moments == [since.start] => {
                     return Some(bars(self.beats(now) as u64).into());
@@ -62,17 +61,20 @@ impl Performance {
         let last = self.lines[..self.performed]
             .iter()
             .rfind(|line| line.waits());
-        last.map_or(0.0, |line| line.beats) + now.waited / now.beat
+        last.map_or(0.0, |line| line.beats) + now.waited
     }
 
-    /// How long until the line to look out for, when the last moment was so many seconds ago.
-    fn remaining(&self, waited: f64) -> Option<f64> {
-        let timeline = self.page.as_ref()?.timeline.as_ref()?;
-        let next = timeline.time(self.marked())?;
-        let done = &self.lines[..self.performed];
-        let last = done.iter().rposition(Line::waits);
-        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
-        Some(next - last - waited)
+    /// How many beats until the line to look out for, which is after the next place in a song or is that,
+    /// from the last place, which was where `since` starts.
+    fn remaining(&self, since: Option<usize>, now: &Snapshot) -> Option<f64> {
+        let page = self.page.as_ref()?;
+        let timeline = page.timeline.as_ref()?;
+        // The mix itself starts with none before it.
+        let last = since.and_then(|line| timeline.beats_until(line));
+        let marked = self.marked();
+        let next = page.outline.since_place(marked + 1)?.start;
+        let next = timeline.beats_until(next)? + self.lines[marked].beats;
+        Some(next - last.unwrap_or(0.0) - self.beats(now))
     }
 
     /// Whether nothing comes of a row, or for one that says when, of anything that happens then.

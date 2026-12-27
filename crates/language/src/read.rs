@@ -4,7 +4,7 @@ mod moments;
 mod say;
 
 use crate::{
-    Error, Grammar, Place, Song,
+    Error, Grammar, Moves, Place, Song,
     grammar::STRUCTURE,
     names::Names,
     structure,
@@ -42,6 +42,7 @@ pub struct Say {
     pub pattern: &'static str,
     /// What stands where the pattern has something in capitals. A `MARK` is the `Time` it is at.
     pub values: Vec<Value>,
+    pub(crate) moves: Moves,
 }
 
 /// Something at the left, with what is under it.

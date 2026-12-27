@@ -92,8 +92,10 @@ impl Reading<'_> {
         };
         // There is one way to write everything, which is how what it means is written.
         let is_so = self.written == joined(self.words);
+        let form = &self.grammar.packages[self.package].forms[*form];
         let sentence = Sentence {
-            pattern: self.grammar.packages[self.package].forms[*form].pattern,
+            pattern: form.pattern,
+            moves: form.moves,
             values: self.values,
             fixed: self.fixed,
         };

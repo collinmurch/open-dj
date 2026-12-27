@@ -3,7 +3,7 @@
 use crate::{
     Grammar, Say, Song,
     grammar::MIXING,
-    package::Place,
+    package::{Moves, Place},
     read::{Block, Body},
     value::{Level, Value},
 };
@@ -11,6 +11,9 @@ use std::collections::HashMap;
 
 /// How far off lengths may be that should add up, such as thirds of a beat.
 const NEARLY: f64 = 1e-6;
+
+/// More things than this are a mistake, of which there would be no end.
+const MOST: usize = 50_000;
 
 /// Something that happens, or is waited for.
 #[derive(Clone, Debug)]
@@ -68,7 +71,7 @@ pub(crate) fn plan(
             Block::At(row, place, body) => {
                 plan.add(*row, Does::At(*place));
                 let mut moments = Vec::new();
-                find(body, 0.0, &mut moments);
+                find(body, 0.0, &mut moments)?;
                 moments.sort_by(|one, other| {
                     let beats = one.beats.total_cmp(&other.beats);
                     beats.then(one.row.cmp(&other.row))
@@ -102,7 +105,7 @@ struct Moment<'a> {
 }
 
 /// Everything under a moment that is so many beats after the `at`.
-fn find<'a>(body: &'a Body, from: f64, moments: &mut Vec<Moment<'a>>) {
+fn find<'a>(body: &'a Body, from: f64, moments: &mut Vec<Moment<'a>>) -> Result<(), Problem> {
     for later in body.beats.iter().chain(&body.after) {
         let beats = from + later.beats;
         moments.push(Moment {
@@ -110,7 +113,7 @@ fn find<'a>(body: &'a Body, from: f64, moments: &mut Vec<Moment<'a>>) {
             beats,
             says: Some(&later.body.says),
         });
-        find(&later.body, beats, moments);
+        find(&later.body, beats, moments)?;
     }
     for rounds in &body.rounds {
         for round in 0..=rounds.count {
@@ -122,11 +125,22 @@ fn find<'a>(body: &'a Body, from: f64, moments: &mut Vec<Moment<'a>>) {
                 says: is_round.then_some(&rounds.body.says),
             });
             if is_round {
-                find(&rounds.body, beats, moments);
+                find(&rounds.body, beats, moments)?;
             }
         }
+        if moments.len() > MOST {
+            return Err((rounds.row, too_much()));
+        }
     }
+    Ok(())
 }
+
+fn too_much() -> String {
+    format!("more than {MOST} things happen by then, which is more than a mix can hold")
+}
+
+/// A control: the package that has it, the song that it is of, and its name.
+type Held = (&'static str, Option<usize>, String);
 
 struct Plan<'a> {
     grammar: &'a Grammar,
@@ -134,7 +148,7 @@ struct Plan<'a> {
     /// In beats since the `at`.
     now: f64,
     /// Where each control was last put, for those that are held elsewhere to go back to.
-    put: HashMap<(Option<usize>, String), Level>,
+    put: HashMap<Held, Level>,
     /// What goes back, and when. The soonest is first.
     held: Vec<(f64, Say, Option<Level>)>,
 }
@@ -163,20 +177,23 @@ impl Plan<'_> {
     }
 
     fn say(&mut self, say: &Say) -> Result<(), Problem> {
+        if self.lines.len() > MOST {
+            return Err((say.row, too_much()));
+        }
         self.add(say.row, Does::Say(say.clone()));
         let control = match &say.values[..] {
             [Value::Control(control), Value::Level(level), ..] => {
-                Some(((say.song, control.clone()), level.clone()))
+                Some(((say.package, say.song, control.clone()), level.clone()))
             }
             _ => None,
         };
-        let held = match say.values.last() {
-            Some(Value::Length(beats)) if say.pattern.ends_with("for LENGTH") => Some(*beats),
-            _ => None,
-        };
-        let Some(beats) = held else {
-            self.put.extend(control);
-            return Ok(());
+        let beats = match (say.moves, say.values.last()) {
+            (Moves::ThereAndBack, Some(Value::Length(beats))) => *beats,
+            (Moves::There, _) => {
+                self.put.extend(control);
+                return Ok(());
+            }
+            _ => return Ok(()),
         };
         let level = control.map(|(control, _)| self.level_before(say, control));
         let end = self.now + beats;
@@ -186,7 +203,7 @@ impl Plan<'_> {
     }
 
     /// Where a control goes back to.
-    fn level_before(&self, say: &Say, control: (Option<usize>, String)) -> Result<Level, Problem> {
+    fn level_before(&self, say: &Say, control: Held) -> Result<Level, Problem> {
         if let Some(level) = self.put.get(&control) {
             return Ok(level.clone());
         }
@@ -201,13 +218,13 @@ impl Plan<'_> {
             .position(|package| package.name == say.package);
         let thing = self
             .grammar
-            .thing(package.unwrap_or(MIXING), place, &control.1);
+            .thing(package.unwrap_or(MIXING), place, &control.2);
         let rest = thing.and_then(|thing| match thing.holds {
             crate::Holds::Amount(scale) => Some(Level::Amount(thing.rest?, scale)),
             _ => None,
         });
         rest.ok_or_else(|| {
-            let problem = format!("say first where {} is, for it to go back to", control.1);
+            let problem = format!("say first where {} is, for it to go back to", control.2);
             (say.row, problem)
         })
     }

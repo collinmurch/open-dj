@@ -36,6 +36,9 @@ impl Reader<'_> {
         let Some((name, rest)) = dotted(node) else {
             return self.say_of(node, MIXING, place, song, None);
         };
+        if name.is_empty() {
+            return Err(self.wrong(node, "a name goes before the dot"));
+        }
         let named = self.names.find(name);
         match named.map_err(|problem| self.wrong(node, problem))? {
             _ if rest.is_empty() => Err(self.wrong(node, "something goes after the dot")),
@@ -80,10 +83,12 @@ impl Reader<'_> {
             };
             // An example is of something with this name.
             let name = name.map_or_else(String::new, |name| format!("{name}."));
-            self.wrong(
-                node,
-                problem.replacen("such as: ", &format!("such as: {name}"), 1),
-            )
+            let problem = ["such as: ", "it is written: "]
+                .iter()
+                .fold(problem, |problem, before| {
+                    problem.replacen(before, &format!("{before}{name}"), 1)
+                });
+            self.wrong(node, problem)
         })?;
         if let Some(name) = name {
             let start = node.words[0].range.start;
@@ -105,6 +110,7 @@ impl Reader<'_> {
             song,
             pattern: sentence.pattern,
             values: sentence.values,
+            moves: sentence.moves,
         };
         self.find_marks(&mut say)
             .map_err(|problem| self.wrong(node, problem))?;

@@ -38,7 +38,7 @@ e2e.test "Or played, with its text in a tab for as long as it lasts"
   expect performing == on
   expect shown tab == "Performance"
   expect performance tab == "bass_swap"
-  expect line 11
+  expect line 12
   shot "performance"
   click music tab
   expect track 0 == "Glass Harbour"
@@ -46,7 +46,7 @@ e2e.test "Or played, with its text in a tab for as long as it lasts"
   expect selected title == "Night Bus"
   wait 1 second
   click performance tab
-  expect line 11
+  expect line 12
   expect performing == on
   click eject mix
   expect shown tab == "Music"

@@ -79,7 +79,7 @@ const MISTAKES: &[(&str, usize, &str)] = &[
     ),
     ("at start\n  one.jump verse", 4, "after `jump` goes `to`"),
     ("at start\n  one.", 4, "after the dot"),
-    ("at start\n  .play", 4, "nothing is called"),
+    ("at start\n  .play", 4, "a name goes before the dot"),
     (
         "at start\n  One.play",
         4,
@@ -93,7 +93,13 @@ const MISTAKES: &[(&str, usize, &str)] = &[
         3,
         "cannot be a name",
     ),
-    ("prepare two on deck b", 3, "in quotes"),
+    ("prepare two on deck b", 3, "in double quotes"),
+    // What it says to write can be written there.
+    (
+        "at start\n  one.low to off over 0.5 bars",
+        4,
+        "it is written: one.low to off over 2 beats",
+    ),
     ("prepare \"Two\" on deck b", 3, "goes `as`"),
     (
         "prepare \"Two\" as two on deck c",
@@ -149,7 +155,11 @@ const MISTAKES: &[(&str, usize, &str)] = &[
         4,
         "on or off",
     ),
-    ("lab.test \"A\"\n  expect message == hello", 4, "in quotes"),
+    (
+        "lab.test \"A\"\n  expect message == hello",
+        4,
+        "in double quotes",
+    ),
     (
         "lab.test \"A\"\n  look at row 1 row 2",
         4,
@@ -210,7 +220,7 @@ const MISTAKES: &[(&str, usize, &str)] = &[
     (
         "at start\n  on beat 5\n    one.play",
         4,
-        "later is `after` some",
+        "what is later goes under `after`",
     ),
     (
         "at start\n  on beat 3\n    one.play\n  on beat 2\n    one.stop",

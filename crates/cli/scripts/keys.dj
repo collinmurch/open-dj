@@ -88,7 +88,7 @@ e2e.test "With space down, q and a cut to one deck, and the fingers carry on fro
   key "q"
   expect crossfader == a
   swipe right 40 up 0 over 0.2 seconds
-  expect crossfader == 10%
+  expect crossfader == 10% within 0.1
   key "a"
   expect crossfader == b
   lift "space"

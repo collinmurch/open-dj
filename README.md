@@ -138,7 +138,8 @@ that time. Every song follows the tempo of the mix, which moves as the crossfade
 Lines at the left say when, and what happens then is indented under them. `at start` begins the mix, and
 `at` waits for a song to get to a mark. `after` counts whole bars from there, never from the line above,
 and `on beat 3` is the third beat of whatever it is under. What is under an `at` all happens before the
-next one, and what moves `over` a few bars holds nothing up. `section` is a heading, to find your way by.
+next one, which waits if its mark comes sooner, and what moves `over` a few bars holds nothing up.
+`section` is a heading, to find your way by.
 
 A slider goes `to` a value at once, or `over` a length. With `for` it is only there for so long, and then
 back where it was, which is all it takes to cut a voice in on the same beats of every round. The rounds
@@ -163,7 +164,8 @@ itself until you scroll away from it.
 
 There is one way to write everything. A mix that is written otherwise, or could not go as written, such
 as one that waits for a song that is not playing, says which line is wrong, and what to write there, before
-it starts. A dot always follows a name that you chose, so no name is taken: a song can be called `tempo`.
+it starts. A line that starts with a name you chose has a dot after it, so no name is taken: a song can be
+called `tempo`.
 
 Take hold of anything at any time: move a slider, stop or start a deck, or load another song on it. The
 mix leaves that to you and goes on with the rest, in time with the music, until it next says something of
@@ -207,7 +209,7 @@ e2e.test "A song that comes in late is on the beat"
 ```
 
 They are mixes too. `import` adds the words of a package, here one that has hands, devices and checks, and
-its words go after its name. In a mix, `e2e.expect` checks a moment as it comes.
+its words go after its name. In a mix, `e2e.expect` checks a moment once all else in it has begun.
 
 `make film` makes a video of a script, with its sound.
 

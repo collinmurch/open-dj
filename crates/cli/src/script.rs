@@ -169,6 +169,10 @@ impl Script {
                 Ok(())
             }
             (e2e::PLUG_WITH, [Value::Text(name), Value::Number(outputs)]) => {
+                ensure!(
+                    (1.0..=64.0).contains(outputs) && outputs.fract() == 0.0,
+                    "a device has from 1 to 64 outputs"
+                );
                 session.stage().plug(name, *outputs as u16);
                 Ok(())
             }
@@ -182,6 +186,11 @@ impl Script {
                     [Value::Number(scale)] => *scale as f32,
                     _ => 1.0,
                 };
+                let is_size = |size: &f64| (1.0..=10_000.0).contains(size);
+                ensure!(
+                    is_size(width) && is_size(height) && scale > 0.0,
+                    "a window has a size"
+                );
                 session.resize(*width as f32, *height as f32, scale)
             }
             (e2e::PERFORM, [Value::Text(path)]) => session.play_mix(&self.folder.join(path)),

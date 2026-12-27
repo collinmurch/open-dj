@@ -259,7 +259,8 @@ at show.chorus
     show.echo to 50%
   after 41 bars
     show.fader to off
-  after 45 bars
+  # Off it comes while the echo is still dying away, as the next song goes there soon.
+  after 42 bars
     show.stop
 
 section "Build the last song up"

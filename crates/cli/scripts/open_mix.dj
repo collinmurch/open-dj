@@ -18,6 +18,7 @@ e2e.test "A mix begins the same however the decks were left"
   expect deck a == "Glass Harbour"
   expect bpm on deck a == 120 within 0.01
   expect play on deck b == off
+  expect sync on deck b == on
   expect crossfader == center
   # Which decks are in the headphones is not up to the mix.
   expect monitor on deck b == on

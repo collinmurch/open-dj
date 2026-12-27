@@ -21,7 +21,7 @@ pub struct Snapshot {
     pub commands: u64,
     /// Steps of the score finished.
     pub performed: u64,
-    /// How many seconds ago the last moment was that the score waited for.
+    /// How many beats ago the last moment was that the score waited for.
     pub waited: f64,
     /// Steps of the score still to come.
     pub to_perform: usize,

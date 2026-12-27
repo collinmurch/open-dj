@@ -1,6 +1,6 @@
 //! A small language to test with: some mixing, and a package that has a block and something for a moment.
 
-use language::{Does, Form, Grammar, Holds, Line, Mix, Package, Place, Scale, Thing};
+use language::{Does, Form, Grammar, Holds, Line, Mix, Moves, Package, Place, Scale, Thing};
 
 static DB: Scale = Scale {
     unit: "db",
@@ -30,6 +30,11 @@ pub fn form(places: &'static [Place], pattern: &'static str, example: &'static s
         pattern,
         about: "",
         example,
+        moves: match pattern {
+            _ if pattern.ends_with("for LENGTH") => Moves::ThereAndBack,
+            _ if pattern.starts_with("CONTROL to") => Moves::There,
+            _ => Moves::Nothing,
+        },
     }
 }
 

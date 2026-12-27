@@ -138,8 +138,8 @@ at start
 const IMPOSSIBLE: &[(&str, usize, &str)] = &[
     ("prepare \"Three\" as three on deck a", 1, "still playing"),
     (
-        "  one.stop\nat one.middle\n  two.play",
-        2,
+        "  after 1 bar\n    one.stop\nat one.middle\n  two.play",
+        3,
         "it is not playing",
     ),
     (
@@ -153,10 +153,31 @@ const IMPOSSIBLE: &[(&str, usize, &str)] = &[
         "going round a loop already",
     ),
     (
-        "  one.stop\n  after 1 bar\n    one.jump to middle",
-        3,
+        "  after 1 bar\n    one.stop\n  after 2 bars\n    one.jump to middle",
+        4,
         "cue at 2:25",
     ),
+    (
+        "  one.low to off\n  one.low to flat",
+        2,
+        "line 6 has just put it somewhere else",
+    ),
+    (
+        "at one.middle\n  two.play\nat one.middle\n  two.stop",
+        3,
+        "past there already",
+    ),
+    (
+        "  after 1 bar\n    one.stop\nprepare \"Three\" as three on deck a\n  loop 1 bar\n  cue at 0:10",
+        5,
+        "`cue at` goes before `loop`",
+    ),
+    (
+        "  after 1 bar\n    one.stop\nprepare \"Three\" as three on deck a\n  low to off\n  low to flat",
+        5,
+        "line 9 has just put it somewhere else",
+    ),
+    ("  one.key to +1.5 semitones", 1, "whole semitones"),
     (
         "  one.low to off\n  one.low to flat over 1 bar\n  one.low to off",
         3,

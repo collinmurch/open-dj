@@ -9,7 +9,8 @@ Each crate does one job:
 - **engine** mixes and syncs. It is pure computation: no files, threads or UI.
 - **analysis** decodes tracks, and finds their beats and waveforms.
 - **library** finds tracks and mixes, and remembers the tracks.
-- **language** reads mixes: what each line says, and when it happens. It does not know what any of it does.
+- **language** reads mixes: what each line says, and when it happens. It knows of songs, decks and
+  beats, and not what any move does.
 - **settings** reads what the user has chosen, from a file that they edit.
 - **host** talks to sound devices.
 - **desktop** talks to the rest of macOS: the user's text editor, and the media keys. Its
@@ -84,7 +85,7 @@ that a new control has nothing to choose:
   which `import e2e`, in the cli's `e2e.rs`. To add one, declare it there, and do what it says where the
   others are done.
 - There is one way to say everything, and no word is reserved: names that the writer chose come after
-  `as`, and have a dot after them. A new control works everywhere as soon as the app defines it, its scale
+  `as`, and a line that starts with one has a dot after it. A new control works everywhere as soon as the app defines it, its scale
   and what it shows. Extend the language only for a new kind of gesture, device or measurement.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.
 - Give each piece of work a worktree of its own.

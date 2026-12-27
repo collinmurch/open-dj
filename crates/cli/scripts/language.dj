@@ -12,7 +12,7 @@ prepare "house" as h on deck a
 prepare "techno" as t on deck b
   cue at 0:05
   mark 0:08 as verse
-  mark 0:12 as chorus
+  mark 0:16 as chorus
 
   high to -6db
 
@@ -21,6 +21,8 @@ check.test "Under `prepare` is how a song starts"
   expect cue on deck a == "Cue"
   expect high on deck b == -6db
   expect play on deck a == off
+  expect sync on deck a == off
+  expect sync on deck b == on
 
 section "Moves"
 at start
@@ -52,6 +54,9 @@ at h.entry
       check.expect fader on deck a == full
       check.expect crossfader == a
     on beat 3.5
+      crossfader to b
+      check.expect crossfader == b
+    on beat 4
       crossfader to center
       check.expect crossfader == center
       check.expect filter on deck b == -40%
@@ -62,7 +67,8 @@ at h.entry
 
 section "Rounds"
 at t.chorus
-  # What is held goes back by itself, to where it was last put.
+  # What is held goes back by itself, to where it was last put. Looking at it does not put it anywhere.
+  check.expect key on deck a < +2 semitones
   h.high to -6db for 1 beat
   every 2 beats for 6 beats
     h.fader to off
@@ -79,6 +85,7 @@ at t.chorus
       check.expect fader on deck a == 50%
   # The rest does not wait for them.
   after 1 bar
+    check.expect position on deck b == 0:17.9 within 0.1
     t.roll 1/4 beat for 7/8 beat
     on beat 1.25
       check.expect fader on deck a == off

@@ -1,0 +1,11 @@
+prepare "Glass Harbour" as glass on deck a
+  mark 0:30 as late
+at start
+  tempo to 100
+  glass.play
+  after 1 bar
+    tempo to 160 over 8 bars
+  after 12 bars
+    glass.low to off
+at glass.late
+  glass.stop

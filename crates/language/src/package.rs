@@ -29,14 +29,26 @@ pub struct Form {
     /// - `CONTROL`: the name of one of the package's `things`
     /// - `VALUE`: what the `CONTROL` before it holds
     ///
-    /// With `, ...` after it, there may be several. Under a moment, what ends in `for LENGTH` goes back
-    /// after that long.
+    /// With `, ...` after it, there may be several.
     ///
     /// Whoever declared it knows it again by this.
     pub pattern: &'static str,
     pub about: &'static str,
     /// Something it could say.
     pub example: &'static str,
+    pub moves: Moves,
+}
+
+/// What a line leaves behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moves {
+    /// Nothing that anything goes back to.
+    Nothing,
+    /// The `CONTROL` that it starts with is at its `VALUE` from then on.
+    There,
+    /// It is over after the `LENGTH` that it ends with, and whoever declared it is told. If it starts with
+    /// a `CONTROL`, that goes back to where it was last put.
+    ThereAndBack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

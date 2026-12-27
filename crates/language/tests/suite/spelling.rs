@@ -116,7 +116,7 @@ fn everything_is_written_one_way() {
         }
         for other in *others {
             let error = read(&placed(place, other)).expect_err(other);
-            let told = format!("it is written: {}", right.trim_start_matches("s."));
+            let told = format!("it is written: {right}");
             assert!(error.problem == told, "{other}: {error}");
         }
     }
