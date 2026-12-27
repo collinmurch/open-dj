@@ -113,50 +113,58 @@ music and puts the mix away; to go on without it, press play.
 ```
 section "Trade the bass"
 
+prepare "Somebody That I Used To Know" as somebody on deck a
+  mark 3:28.4 as second_drop
+
 # It will come in without its bass.
-prepare future "Future Avenue" on deck b
-  sync to somebody
+prepare "Future Avenue" as future on deck b
   low to off
   cue at 4:05.8
 
-# On the last chorus, bring it in.
-at somebody 3:28.4
-  future.play on
+# On the second drop, bring it in.
+at somebody.second_drop
+  future.play
   future.fader to full over 4 bars
-then after 8 bars
-  somebody.low to off over 1 bar
-  future.low to flat over 1 bar
+  after 8 bars
+    somebody.low to off over 1 bar
+    future.low to flat over 1 bar
 ```
 
-Lines at the left say when, and what happens then is indented under them. `at start` begins the mix,
-`at` waits for a place in a song, as the deck's clock shows it, and `then after` counts on from the
-moment before. What moves `over` a few bars does not hold up the moments below it.
+`prepare` puts a song on a deck, by part of its title, with every slider at rest, and gives it a name.
+Indented under it is what should be otherwise, and names for its landmarks: a `mark` is the beat nearest
+that time. Every song follows the tempo of the mix, which moves as the crossfader does:
+`tempo to 128 over 4 bars`. A song's tempo never changes its key.
 
-`prepare` puts a song on a deck and gives it a name. Nothing is left from the last song there: it
-follows no other, has no loop, key or echo, plays at its own tempo, and has every slider at rest.
-Indented under it is what should be otherwise. `section` is a heading, to find your way by.
+Lines at the left say when, and what happens then is indented under them. `at start` begins the mix, and
+`at` waits for a song to get to a mark. `after` counts whole bars from there, never from the line above,
+and `on beat 3` is the third beat of whatever it is under. What is under an `at` all happens before the
+next one, which waits if its mark comes sooner, and what moves `over` a few bars holds nothing up.
+`section` is a heading, to find your way by.
 
-A slider goes to a value `over` a length, or it can `snap to` it at once. With `for` it goes there at
-once and then back, which is all it takes to cut a voice in on the same beats of every round:
+A slider goes `to` a value at once, or `over` a length. With `for` it is only there for so long, and then
+back where it was, which is all it takes to cut a voice in on the same beats of every round. The rounds
+go on beside whatever comes `after`:
 
 ```
-every 2 bars, 7 times
-  on beat 3
-    crossfader to center for 1/2 beat
-  on beat 7
-    crossfader to b for 1/2 beat
-then
-  show.loop off
+at steppa.groove
+  show.play
+  every 2 bars for 22 bars
+    on beat 3
+      crossfader to center for 1/2 beat
+    on beat 7
+      crossfader to b for 1/2 beat
+  after 14 bars
+    steppa.high to +5db over 1 bar
 ```
 
-Beats are counted from 1, and `then` is as the last round ends. Beside each moment the app shows when
-in the mix it comes, and counts down to the next. Songs are written in the colour of their deck, what
-is over is dimmed, and the text keeps up by itself until you scroll away from it.
+Beside each moment is when in the mix it comes, and beside the next one, while the mix plays, how long is
+left until then. Songs are written in the colour of their deck, what is over is dimmed, and the text keeps up
+by itself until you scroll away from it.
 
-A place in a song means the beat nearest it, and only part of its title is needed. Changing a song's
-tempo does not change its key. There is one way to write everything, and a mix that is written
-otherwise, or could not go as written, such as one that waits for a song that is not playing, says
-which line is wrong before it starts.
+There is one way to write everything. A mix that is written otherwise, or could not go as written, such
+as one that waits for a song that is not playing, says which line is wrong, and what to write there, before
+it starts. A line that starts with a name you chose has a dot after it, so no name is taken: a song can be
+called `tempo`.
 
 Take hold of anything at any time: move a slider, stop or start a deck, or load another song on it. The
 mix leaves that to you and goes on with the rest, in time with the music, until it next says something of
@@ -174,7 +182,8 @@ as it would have if the mix had been played that far, because the last of it has
 nearest place that the engine remembers. That takes a tenth or two of a second, however long the mix is.
 Your headphones are never up to the mix, and stay as you set them.
 
-`cargo run -p cli -- help` has the whole language, which the tests are written in too.
+`cargo run -p cli -- help` has the whole language, and [its README](crates/language/README.md) the ideas
+behind it.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work
 on a mix by ear and by numbers, `make mix` performs one in seconds, and can compare it with a
 recording.
@@ -185,13 +194,22 @@ recording.
 drive the real interface and engine without a window, and check what comes out of the speakers:
 
 ```
-click a.play
-wait 3.3
-click b.play
-click b.sync
-wait 3
-expect heard.offset_ms ~ 0 1
+import e2e
+
+e2e.test "A song that comes in late is on the beat"
+  library "house, 120 bpm, 40 seconds", "techno, 126 bpm, 40 seconds"
+  double click track 0
+  double click track 1
+  click play on deck a
+  wait 3.3 seconds
+  click play on deck b
+  click sync on deck b
+  wait 3 seconds
+  expect phase error == 0 within 0.0001
 ```
+
+They are mixes too. `import` adds the words of a package, here one that has hands, devices and checks, and
+its words go after its name. In a mix, `e2e.expect` checks a moment once all else in it has begun.
 
 `make film` makes a video of a script, with its sound.
 

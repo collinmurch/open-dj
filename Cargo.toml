@@ -13,6 +13,7 @@ engine = { path = "crates/engine" }
 analysis = { path = "crates/analysis" }
 library = { path = "crates/library" }
 host = { path = "crates/host" }
+language = { path = "crates/language" }
 settings = { path = "crates/settings" }
 app = { path = "crates/app" }
 desktop = { path = "crates/desktop" }

@@ -21,7 +21,7 @@ fn mixing() -> Rig {
         Step::Deck(A, Play(true)),
         Step::Deck(B, Play(true)),
         Step::Deck(A, EqDb(Band::Low, -26.0, Pace::Beats(4.0))),
-        Step::Deck(A, Bpm(126.0, Pace::Beats(6.0))),
+        Step::Bpm(126.0, Pace::Beats(6.0)),
         Step::Crossfader(1.0, Pace::Seconds(3.0)),
         Step::Wait(Beats(5.0)),
         Step::Deck(A, Play(false)),

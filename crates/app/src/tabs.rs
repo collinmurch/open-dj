@@ -21,9 +21,9 @@ impl Tab {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Music => "tab.music",
-            Self::Mixes => "tab.mixes",
-            Self::Performance => "tab.performance",
+            Self::Music => "music tab",
+            Self::Mixes => "mixes tab",
+            Self::Performance => "performance tab",
         }
     }
 

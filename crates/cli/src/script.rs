@@ -1,68 +1,35 @@
-use crate::{Session, facts, fixture::Fixture};
+use crate::{Session, e2e, expect, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
-use app::{Control, Parser, without_comment};
+use app::{Act, Control, Line, Mix};
 use desktop::MediaKey;
 use image::RgbaImage;
+use language::{Grammar, Say, Value};
 use std::{
     env, fs,
     path::{Path, PathBuf},
     thread,
 };
 
-/// Runs scripts one line at a time. `dj help` describes the language.
+/// Runs scripts: mixes that `import e2e`. `dj help` describes the language.
 pub struct Script {
     session: Session,
     /// Approved screenshots to compare against, and whether to replace them.
     golden: Option<(PathBuf, bool)>,
     /// Where the mixes it performs are looked for.
     folder: PathBuf,
-    /// Reads the lines that a mix may have too.
-    parser: Parser,
+    grammar: Grammar,
 }
 
 impl Script {
-    /// What scripts have besides the language of mixes: hands, devices and checks.
-    pub const LANGUAGE: &str = "\
-library NAME[:BPM[:SECONDS]]... fill the library with synthetic tracks; no BPM, a damaged file
-                                _ in a name is a space, and / puts it in a folder
-folder PATH                     fill the library from real music
-perform PATH                    open a mix, as from the menu, and go on while it plays; PATH is from
-                                where the script is
-wait SECONDS                    let time pass
-key KEY                         tap a key; `dj map` lists them; shift-KEY and alt-KEY hold that too
-hold KEY SECONDS                hold a key down
-press KEY                       press a key, and keep it down
-lift KEY                        let that key up
-swipe RIGHT UP SECONDS [shift]  slide two fingers on the trackpad by so many pixels, then lift them
-hover CONTROL                   point at a control; `dj map` lists them
-click CONTROL                   click a control
-double CONTROL                  double click a control
-drag CONTROL FRACTION           move a slider, 0 (left or bottom) to 1
-grab CONTROL                    press the mouse on a control, and keep it down
-move RIGHT UP SECONDS           move the pointer by so many pixels, taking that long
-release                         let the mouse button up
-drop FILE CONTROL               drop a file or a folder from the Finder on a control; FILE is from where
-                                the script is, or a synthetic track as for `library`, with its BPM
-bring FILE CONTROL              the same, but keep hold of it over the control, until `release`
-media KEY                       press a media key: play, pause or play_pause
-choose MENU > ITEM              choose from the menu bar, through any menus between
-settings LINE[; LINE]...        save the settings as these lines, in another app, and come back; {here}
-                                is where the script is, and {output} what is made as it runs
-plug NAME[:CHANNELS]            connect a sound device
-unplug NAME                     disconnect a sound device
-resize WIDTH HEIGHT [SCALE]     resize the window; SCALE is 2 on a Retina display
-restart                         quit and open again
-expect FACT OP VALUE            OP is == != < > or ~ with a tolerance: expect a.bpm ~ 128 0.1
-state                           print every fact
-shot NAME [CONTROL]...          save a screenshot, of only the part of the window with those controls
-                                if there are any";
+    /// What a script starts with that is only one test. Each of its lines is under this, indented.
+    pub const HEAD: &str = "import e2e\n\ne2e.test \"By hand\"\n";
 
     pub fn new(output: PathBuf, golden: Option<(PathBuf, bool)>) -> anyhow::Result<Self> {
         Ok(Self {
             session: Session::new(output)?,
             golden,
             folder: PathBuf::new(),
-            parser: Parser::for_scripts(),
+            grammar: e2e::grammar()?,
         })
     }
 
@@ -74,147 +41,173 @@ shot NAME [CONTROL]...          save a screenshot, of only the part of the windo
         &mut self.session
     }
 
-    /// Runs every line, then saves the recordings. A failure also saves the final screen and state.
+    /// Runs all of a script, then saves the recordings. A failure also saves the final screen and state.
     pub fn run(&mut self, name: &str, source: &str) -> anyhow::Result<()> {
-        let lines = source.lines().enumerate().collect::<Vec<_>>();
-        // Lines of a mix are performed together, as in the app, to keep time.
-        let mut parts = lines.chunk_by(|(_, one), (_, next)| !is_own(one) && !is_own(next));
-        let result = parts.try_for_each(|part| {
-            let says = |(_, line): &&(usize, &str)| !without_comment(line).trim().is_empty();
-            let (number, line) = part.iter().find(says).unwrap_or(&part[0]);
-            self.part(part)
-                .with_context(|| format!("{name}:{}: {line}", number + 1))
-        });
+        let result = self.run_all_of(source);
         self.session.save_recordings()?;
         if let Err(error) = result {
             let output = self.session.output().to_owned();
             self.session
                 .screenshot(&[])?
                 .save(output.join("failure.png"))?;
+            let error = error.context(name.to_owned());
             return Err(error.context(format!("evidence is in {}", output.display())));
         }
         Ok(())
     }
 
-    /// Runs one line, to its end.
+    /// Runs one line, as if it were in a test.
     pub fn line(&mut self, line: &str) -> anyhow::Result<()> {
-        self.part(&[(0, line)])
+        self.run_all_of(&format!("{}  {line}\n", Self::HEAD))
     }
 
-    /// Runs a line that only scripts have, or numbered lines that mixes have too.
-    fn part(&mut self, lines: &[(usize, &str)]) -> anyhow::Result<()> {
-        if let [(_, line)] = lines
-            && is_own(line)
+    fn run_all_of(&mut self, source: &str) -> anyhow::Result<()> {
+        let mix = Mix::parse_with(source, &self.grammar)?;
+        let wrong = |row: usize| {
+            let line = mix.text.get(row).map_or("", |line| line.trim());
+            format!("line {}: {line}", row + 1)
+        };
+        let is_block = |line: &Line| matches!(line.act, Act::Block(..));
+        // What is between tests is performed together, as in the app, to keep time.
+        for part in mix
+            .lines
+            .chunk_by(|one, next| !is_block(one) && !is_block(next))
         {
-            return self.act(without_comment(line).trim());
+            if let [
+                Line {
+                    act: Act::Block(_, says),
+                    ..
+                },
+            ] = part
+            {
+                for say in says {
+                    self.act(say).with_context(|| wrong(say.row))?;
+                }
+                continue;
+            }
+            let check = |session: &Session, line: &Line| match &line.act {
+                Act::Say(say) => {
+                    expect::check(&session.facts()?, say).with_context(|| wrong(say.row))
+                }
+                _ => Ok(()),
+            };
+            let row = part.first().map_or(0, |line| line.row);
+            let performed = self.session.perform(part, check);
+            performed.with_context(|| format!("performing from line {}", row + 1))?;
         }
-        let lines = self.parser.parse(lines.iter().copied())?;
-        if lines.is_empty() {
-            return Ok(());
-        }
-        self.session.perform(lines)
+        Ok(())
     }
 
-    /// Does what one line says, of those that only scripts have.
-    fn act(&mut self, line: &str) -> anyhow::Result<()> {
-        let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
-        let words = rest.split_whitespace().collect::<Vec<_>>();
-        match (verb, words.as_slice()) {
-            ("key", [key]) => {
-                self.session.key_down(key)?;
-                self.session.key_up(key)
+    fn act(&mut self, say: &Say) -> anyhow::Result<()> {
+        let session = &mut self.session;
+        match (say.pattern, say.values.as_slice()) {
+            (e2e::KEY, [Value::Text(key)]) => {
+                session.key_down(key)?;
+                session.key_up(key)
             }
-            ("hold", [key, seconds]) => {
-                self.session.key_down(key)?;
-                self.session.wait(seconds.parse()?)?;
-                self.session.key_up(key)
+            (e2e::HOLD, [Value::Text(key), long]) => {
+                session.key_down(key)?;
+                session.wait(session.seconds(long)?)?;
+                session.key_up(key)
             }
-            ("press", [key]) => self.session.key_down(key),
-            ("lift", [key]) => self.session.key_up(key),
-            ("swipe", [right, up, seconds, shift @ ..]) if matches!(shift, [] | ["shift"]) => {
-                let distance = (right.parse()?, up.parse()?);
-                self.session
-                    .swipe(distance, seconds.parse()?, !shift.is_empty())
+            (e2e::PRESS, [Value::Text(key)]) => session.key_down(key),
+            (e2e::LIFT, [Value::Text(key)]) => session.key_up(key),
+            (e2e::SWIPE | e2e::SWIPE_SHIFT, [Value::Number(right), Value::Number(up), long]) => {
+                let distance = (*right as f32, *up as f32);
+                let has_shift = say.pattern == e2e::SWIPE_SHIFT;
+                session.swipe(distance, session.seconds(long)?, has_shift)
             }
-            ("hover", [control]) => self.session.hover(control.parse()?),
-            ("click", [control]) => self.session.click(control.parse()?, 1),
-            ("double", [control]) => self.session.click(control.parse()?, 2),
-            ("grab", [control]) => self.session.grab(control.parse()?),
-            ("move", [right, up, seconds]) => {
-                let distance = (right.parse()?, up.parse()?);
-                self.session.move_by(distance, seconds.parse()?)
+            (e2e::MOVE, [Value::Number(right), Value::Number(up), long]) => {
+                session.move_by((*right as f32, *up as f32), session.seconds(long)?)
             }
-            ("release", []) => self.session.release(),
-            ("bring" | "drop", [file, control]) => {
-                let path = match file.contains(':') {
-                    true => self.session.make_track(&Fixture::parse(file)?)?,
+            (e2e::HOVER, [Value::Control(name)]) => session.hover(name.parse()?),
+            (e2e::CLICK, [Value::Control(name)]) => session.click(name.parse()?, 1),
+            (e2e::DOUBLE_CLICK, [Value::Control(name)]) => session.click(name.parse()?, 2),
+            (e2e::GRAB, [Value::Control(name)]) => session.grab(name.parse()?),
+            (e2e::RELEASE, []) => session.release(),
+            (e2e::DRAG, [Value::Control(name), Value::Level(level)]) => {
+                session.slide(name.parse()?, level)
+            }
+            (e2e::BRING | e2e::DROP, [Value::Text(file), Value::Control(name)]) => {
+                let path = match file.contains(',') {
+                    true => session.make_track(&Fixture::parse(file)?)?,
                     false => self.folder.join(file),
                 };
-                self.session.bring_file(path, control.parse()?)?;
-                match verb {
-                    "drop" => self.session.release(),
+                session.bring_file(path, name.parse()?)?;
+                match say.pattern {
+                    e2e::DROP => session.release(),
                     _ => Ok(()),
                 }
             }
-            ("media", [key]) => self.session.press_media_key(match *key {
-                "play" => MediaKey::Play,
-                "pause" => MediaKey::Pause,
-                "play_pause" => MediaKey::PlayPause,
-                _ => bail!("no media key {key}"),
-            }),
-            ("choose", [_, ..]) => {
-                let names = rest.split('>').map(str::trim).collect::<Vec<_>>();
-                self.session.choose(&names)
-            }
-            ("drag", [control, fraction]) => {
-                self.session.slide(control.parse()?, fraction.parse()?)
-            }
-            (_, words) => self.act_around(verb, words, rest),
+            (e2e::MEDIA_PLAY, []) => session.press_media_key(MediaKey::Play),
+            (e2e::MEDIA_PAUSE, []) => session.press_media_key(MediaKey::Pause),
+            (e2e::MEDIA_TOGGLE, []) => session.press_media_key(MediaKey::PlayPause),
+            (e2e::CHOOSE, names) => session.choose(&texts(names)),
+            _ => self.act_around(say),
         }
     }
 
     /// What is not done to the interface, but around it.
-    fn act_around(&mut self, verb: &str, words: &[&str], rest: &str) -> anyhow::Result<()> {
-        match (verb, words) {
-            ("library", fixtures @ [_, ..]) => {
-                let fixtures = fixtures.iter().map(|text| Fixture::parse(text));
-                self.session
-                    .make_library(&fixtures.collect::<anyhow::Result<Vec<_>>>()?)
+    fn act_around(&mut self, say: &Say) -> anyhow::Result<()> {
+        let session = &mut self.session;
+        match (say.pattern, say.values.as_slice()) {
+            (e2e::LIBRARY, songs) => {
+                let songs = texts(songs).into_iter().map(Fixture::parse);
+                session.make_library(&songs.collect::<anyhow::Result<Vec<_>>>()?)
             }
-            ("folder", [_, ..]) => self.session.open_folder(rest.as_ref()),
-            ("settings", _) => {
+            (e2e::FOLDER, [Value::Text(folder)]) => session.open_folder(folder.as_ref()),
+            (e2e::SETTINGS, lines) => {
                 let here = env::current_dir()?.join(&self.folder);
-                let text = rest
+                let text = texts(lines).join("\n");
+                let text = text
                     .replace("{here}", &here.to_string_lossy())
-                    .replace("{output}", &self.session.output().to_string_lossy())
-                    .replace("; ", "\n");
-                self.session.change_settings(&text)
+                    .replace("{output}", &session.output().to_string_lossy());
+                session.change_settings(&text)
             }
-            ("plug", [device]) => {
-                let (name, channels) = device.split_once(':').unwrap_or((device, "2"));
-                self.session.stage().plug(name, channels.parse()?);
+            (e2e::PLUG, [Value::Text(name)]) => {
+                session.stage().plug(name, 2);
                 Ok(())
             }
-            ("unplug", [name]) => self.session.stage().unplug(name),
-            ("restart", []) => self.session.restart(),
-            ("resize", [width, height, scale @ ..]) if scale.len() < 2 => {
-                let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
-                self.session.resize(width.parse()?, height.parse()?, scale)
+            (e2e::PLUG_WITH, [Value::Text(name), Value::Number(outputs)]) => {
+                ensure!(
+                    (1.0..=64.0).contains(outputs) && outputs.fract() == 0.0,
+                    "a device has from 1 to 64 outputs"
+                );
+                session.stage().plug(name, *outputs as u16);
+                Ok(())
             }
-            ("perform", [_, ..]) => self.session.play_mix(&self.folder.join(rest)),
-            ("wait", [seconds]) => self.session.wait(seconds.parse()?),
-            ("expect", [_, ..]) => facts::check(&self.session.facts()?, rest),
-            ("state", []) => {
-                for (name, fact) in self.session.facts()? {
-                    println!("{name} = {fact}");
+            (e2e::UNPLUG, [Value::Text(name)]) => session.stage().unplug(name),
+            (e2e::RESTART, []) => session.restart(),
+            (
+                e2e::RESIZE | e2e::RESIZE_AT,
+                [Value::Number(width), Value::Number(height), scale @ ..],
+            ) => {
+                let scale = match scale {
+                    [Value::Number(scale)] => *scale as f32,
+                    _ => 1.0,
+                };
+                let is_size = |size: &f64| (1.0..=10_000.0).contains(size);
+                ensure!(
+                    is_size(width) && is_size(height) && scale > 0.0,
+                    "a window has a size"
+                );
+                session.resize(*width as f32, *height as f32, scale)
+            }
+            (e2e::PERFORM, [Value::Text(path)]) => session.play_mix(&self.folder.join(path)),
+            (e2e::WAIT, [long]) => session.wait(session.seconds(long)?),
+            (e2e::STATE, []) => {
+                for (name, shown) in session.facts()? {
+                    let shown = shown.map_or_else(String::new, |level| format!(" == {level}"));
+                    println!("{name}{shown}");
                 }
                 Ok(())
             }
-            ("shot", [name, controls @ ..]) => {
-                let controls = controls.iter().map(|control| control.parse());
+            (e2e::SHOT, [Value::Text(name)]) => self.shot(name, &[]),
+            (e2e::SHOT_OF, [Value::Text(name), controls @ ..]) => {
+                let controls = controls.iter().map(|control| control.to_string().parse());
                 self.shot(name, &controls.collect::<anyhow::Result<Vec<_>>>()?)
             }
-            _ => bail!("not understood; the language is:\n{}", Self::LANGUAGE),
+            _ => expect::check(&session.facts()?, say),
         }
     }
 
@@ -248,11 +241,12 @@ shot NAME [CONTROL]...          save a screenshot, of only the part of the windo
     }
 }
 
-/// Whether only scripts have such a line.
-fn is_own(line: &str) -> bool {
-    let verb = without_comment(line).split_whitespace().next();
-    let mut own = Script::LANGUAGE.lines();
-    verb.is_some() && own.any(|line| line.split(' ').next() == verb)
+fn texts(values: &[Value]) -> Vec<&str> {
+    let texts = values.iter().filter_map(|value| match value {
+        Value::Text(text) => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
 }
 
 /// What scripts are run for, besides what they expect.

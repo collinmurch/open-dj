@@ -1,67 +1,70 @@
-# Loading a mix gets it ready, and nothing more. What was playing makes way for it.
-library Low_Tide:120:60 Glass_Harbour:124:60 Night_Bus:128:60
-settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
-double row.1
-click a.play
-wait 1
-expect main.peak > 0.1
-drop mixes/bass_swap.dj a.deck
-wait 0.5
-wait 1
-expect main.peak == 0
-expect a.deck == "Glass Harbour"
-expect b.deck == "Night Bus"
-expect b.low == 0
-expect title == bass_swap
-expect play_all == Play
-expect redrawing == false
+import e2e
 
-# It plays from its start, as if it had been played at once.
-media play
-wait 4.5
-expect a.play == true
-expect b.play == true
-expect b.fader ~ 0.167 0.02
-click eject_mix
+e2e.test "Loading a mix gets it ready, and nothing more"
+  # What was playing makes way for it.
+  library "Low Tide, 120 bpm, 60 seconds", "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds"
+  settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
+  double click track 1
+  click play on deck a
+  wait 1 second
+  expect peak on main > 10%
+  drop "mixes/bass_swap.dj" on deck a
+  wait 0.5 seconds
+  wait 1 second
+  expect peak on main == 0%
+  expect deck a == "Glass Harbour"
+  expect deck b == "Night Bus"
+  expect low on deck b == off
+  expect window title == "bass_swap"
+  expect play everything == "Play"
+  expect redrawing == off
 
-# Any line can be gone to first, and it still waits.
-drop mixes/bass_swap.dj a.deck
-wait 0.5
-expect a.play == false
-click line.16
-wait 0.5
-expect line == 17
-expect a.play == false
-expect a.position ~ 5 0.5
-expect play_all == Play
-wait 1.2
-expect redrawing == false
-click play_all
-wait 0.5
-expect a.play == true
-expect play_all == Pause
+e2e.test "It plays from its start, as if it had been played at once"
+  media play
+  wait 4.5 seconds
+  expect play on deck a == on
+  expect play on deck b == on
+  expect fader on deck b == 17% within 2
+  click eject mix
 
-# Ejected before it was played, it leaves the decks ready.
-drop mixes/bass_swap.dj a.deck
-wait 0.5
-click eject_mix
-wait 0.5
-expect performing == false
-expect a.play == false
-click play_all
-wait 0.5
-expect a.play == true
+e2e.test "Any line can be gone to first, and it still waits"
+  drop "mixes/bass_swap.dj" on deck a
+  wait 0.5 seconds
+  expect play on deck a == off
+  click line 17
+  wait 0.5 seconds
+  expect current line == 18
+  expect play on deck a == off
+  expect position on deck a == 0:05 within 0.5
+  expect play everything == "Play"
+  wait 1.2 seconds
+  expect redrawing == off
+  click play everything
+  wait 0.5 seconds
+  expect play on deck a == on
+  expect play everything == "Pause"
 
-# One that cannot be loaded leaves the music alone.
-drop mixes/cuts.dj a.deck
-wait 0.5
-click eject_mix
-library Low_Tide:120:60
-double row.0
-click a.play
-drop mixes/bass_swap.dj a.deck
-wait 1
-expect message == "No track in the library is called Glass Harbour"
-expect performing == false
-expect a.play == true
-expect main.peak > 0.1
+e2e.test "Ejected before it was played, it leaves the decks ready"
+  drop "mixes/bass_swap.dj" on deck a
+  wait 0.5 seconds
+  click eject mix
+  wait 0.5 seconds
+  expect performing == off
+  expect play on deck a == off
+  click play everything
+  wait 0.5 seconds
+  expect play on deck a == on
+
+e2e.test "One that cannot be loaded leaves the music alone"
+  drop "mixes/cuts.dj" on deck a
+  wait 0.5 seconds
+  click eject mix
+  library "Low Tide, 120 bpm, 60 seconds"
+  double click track 0
+  click play on deck a
+  drop "mixes/bass_swap.dj" on deck a
+  wait 1 second
+  expect message == "No track in the library is called Glass Harbour"
+  expect performing == off
+  expect play on deck a == on
+  expect peak on main > 10%

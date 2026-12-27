@@ -1,50 +1,52 @@
-# Load two tracks, match them in the headphones, and blend from one to the other.
-library house:124 techno:131
-expect tracks == 2
-press tab
-key q
-lift tab
-key down
-press tab
-key a
-lift tab
-expect a.deck == house
-expect b.deck == techno
-expect a.bpm ~ 124 0.02
-expect b.bpm ~ 131 0.02
+import e2e
 
-press space
-key q
-lift space
-key 2
-wait 3
-expect a.position ~ 3 0.1
-expect main.peak > 0.1
-expect headphones.peak == 0
+e2e.test "Load two tracks, match them in the headphones, and blend from one to the other"
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  expect track count == 2
+  press "tab"
+  key "q"
+  lift "tab"
+  key "down"
+  press "tab"
+  key "a"
+  lift "tab"
+  expect deck a == "house"
+  expect deck b == "techno"
+  expect bpm on deck a == 124 within 0.02
+  expect bpm on deck b == 131 within 0.02
 
-# The incoming track is heard in the headphones only.
-click output.headphones
-click choice.2
-key v
-key c
-key x
-wait 4
-expect b.sync == true
-expect phase_error ~ 0 0.0001
-expect b.bpm ~ 124 0.02
-expect heard.offset_ms ~ 0 1
-shot synced a.waveform b.waveform
+  press "space"
+  key "q"
+  lift "space"
+  key "2"
+  wait 3 seconds
+  expect position on deck a == 0:03 within 0.1
+  expect peak on main > 10%
+  expect peak on headphones == 0%
 
-key space
-key space
-wait 1
-press space
-key a
-lift space
-wait 2
-key 2
-wait 1
-expect a.play == false
-expect b.play == true
-expect main.peak > 0.1
-shot blended a.deck b.deck
+e2e.test "The incoming track is heard in the headphones only"
+  click headphone output
+  click output choice 2
+  key "v"
+  key "c"
+  key "x"
+  wait 4 seconds
+  expect sync on deck b == on
+  expect phase error == 0 within 0.0001
+  expect bpm on deck b == 124 within 0.02
+  expect delay on headphones == 0ms within 1
+  shot "synced" of waveform on deck a, waveform on deck b
+
+  key "space"
+  key "space"
+  wait 1 second
+  press "space"
+  key "a"
+  lift "space"
+  wait 2 seconds
+  key "2"
+  wait 1 second
+  expect play on deck a == off
+  expect play on deck b == on
+  expect peak on main > 10%
+  shot "blended" of deck a, deck b

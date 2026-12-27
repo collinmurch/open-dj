@@ -1,0 +1,20 @@
+section "Tease the next song"
+prepare "Glass Harbour" as glass on deck a
+  mark 0:02 as tease
+prepare "Night Bus" as night on deck b
+  loop 1 bar
+at start
+  glass.play
+# The rounds go on while the rest is counted from the same place.
+at glass.tease
+  night.play
+  every 1 bar for 6 bars
+    on beat 3
+      crossfader to b for 1/2 beat
+  after 4 bars
+    glass.low to off over 1 bar
+  after 6 bars
+    night.loop off
+    glass.stop
+  after 8 bars
+    night.stop

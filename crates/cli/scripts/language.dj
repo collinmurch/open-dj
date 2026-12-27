@@ -1,91 +1,142 @@
-# The lines a mix is made of work in a script too, among hands and checks.
-library house:120:60 techno:126:60
-prepare h "house" on deck a
-prepare t "techno" on deck b
-  sync to h
-  cue at 0:05
-expect a.deck == house
-expect b.deck == techno
-h.bpm snap to 124
-expect a.bpm ~ 124 0.01
+# All that a mix can say, with checks at the moments that they are about. Each sees what is there once
+# everything else of its moment has begun.
+import e2e as check
 
-# A place is the beat nearest it. This song has them every half second, from 0:00.25.
-prepare h "house" on deck a
-  bpm to 124
+check.test "Songs are found by their titles"
+  library "house, 120 bpm, 60 seconds", "techno, 126 bpm, 60 seconds"
+
+# This song has a beat every half second, from 0:00.25, and a place is the beat nearest it.
+prepare "house" as h on deck a
   cue at 0:10.1
-expect a.bpm ~ 124 0.01
-expect a.position ~ 10.25 0.03
-expect a.cue == Cue
-h.play on
-at h 0:12
-  t.play on
-then after 4 beats
-expect phase_error ~ 0 0.0001
-expect a.position ~ 14.25 0.1
+  mark 0:12 as entry
+prepare "techno" as t on deck b
+  cue at 0:05
+  mark 0:08 as verse
+  mark 0:16 as chorus
 
-# Only waiting takes time, so these move together.
-h.fader to off over 8 beats
-t.low to -10db over 4 beats
-crossfader to 80% over 2 bars
-then after 1 bar
-expect a.fader ~ 0.5 0.02
-expect b.low ~ 0.5 0.001
-expect crossfader ~ 0.65 0.02
-then after 1 bar
-expect a.fader == 0
-expect crossfader ~ 0.8 0.001
-h.fader snap to full
-expect a.fader == 1
-crossfader snap to a
-expect crossfader == 0
-crossfader snap to b
-expect crossfader == 1
-crossfader snap to center
-expect crossfader == 0.5
+  high to -6db
 
-# What is repeated starts that long apart, on beats counted from 1. What is held goes back by itself.
-every 2 beats, 3 times
-  on beat 1
-    h.fader snap to off
-    h.low to off for 1/4 beat
-  on beat 1.5
-    h.key to +5 semitones for 1/2 beat
-    h.fader to 50% over 1/2 beat
-then
+check.test "Under `prepare` is how a song starts"
+  expect position on deck a == 0:10.25 within 0.03
+  expect cue on deck a == "Cue"
+  expect high on deck b == -6db
+  expect play on deck a == off
+  expect sync on deck a == off
+  expect sync on deck b == on
+
+section "Moves"
+at start
+  tempo to 124
+  h.play
+at h.entry
+  t.play
+  # All that takes time is waiting, so these move together.
+  after 1 bar
+    check.expect phase error == 0 within 0.0001
+    check.expect position on deck a == 0:14.2 within 0.1
+    check.expect bpm on deck a == 124
+    check.expect bpm on deck b == 124 within 0.02
+    h.fader to off over 2 bars
+    t.low to -10db over 1 bar
+    crossfader to 80% over 2 bars
+  after 2 bars
+    check.expect fader on deck a == 50% within 2
+    check.expect low on deck b == -10db
+    check.expect crossfader == 65% within 2
+  after 3 bars
+    check.expect fader on deck a == off
+    check.expect crossfader == 80%
+    t.filter to -40%
+    t.echo to 80% over 1 bar
+    on beat 2
+      h.fader to full
+      crossfader to a
+      check.expect fader on deck a == full
+      check.expect crossfader == a
+    on beat 3.5
+      crossfader to b
+      check.expect crossfader == b
+    on beat 4
+      crossfader to center
+      check.expect crossfader == center
+      check.expect filter on deck b == -40%
+  after 4 bars
+    check.expect echo on deck b == 80%
+    on beat 2
+      t.echo to off
+
+section "Rounds"
+at t.chorus
+  # What is held goes back by itself, to where it was last put. Looking at it does not put it anywhere.
+  check.expect key on deck a < +2 semitones
   h.high to -6db for 1 beat
-expect a.position ~ 22 0.1
-expect a.fader == 0.5
-expect a.low ~ 0.8125 0.001
-expect a.high ~ 0.8125 0.001
-expect a.key == 0.5
-t.filter snap to -40%
-expect b.filter ~ 0.3 0.001
+  every 2 beats for 6 beats
+    h.fader to off
+    h.low to off for 1/4 beat
+    check.expect low on deck a == off
+    on beat 1.5
+      h.key to +5 semitones for 1/2 beat
+      h.fader to 50% over 1/2 beat
+      check.expect key on deck a == +5 semitones
+      check.expect low on deck a == flat
+    on beat 2.25
+      check.expect high on deck a == flat
+      check.expect key on deck a == 0 semitones
+      check.expect fader on deck a == 50%
+  # The rest does not wait for them.
+  after 1 bar
+    check.expect position on deck b == 0:17.9 within 0.1
+    t.roll 1/4 beat for 7/8 beat
+    on beat 1.25
+      check.expect fader on deck a == off
+      check.expect loop on deck b == 1/4 beat
+    on beat 3
+      check.expect loop on deck b == off
+      check.expect phase error == 0 within 0.0001
 
-# A loop can shrink to part of a beat, and comes out of it in time.
-t.loop 1 beat
-then after 5 beats
-expect b.loop == 1
-t.loop 1/4 beat
-then after 1 beat
-expect b.loop == 0.25
-expect main.gap_ms < 5
-t.loop off
-then after 1 beat
-expect b.loop == none
-expect phase_error ~ 0 0.0001
+  # A loop can shrink to part of a beat, and comes out of it in time.
+  after 2 bars
+    t.loop 1 beat
+  after 3 bars
+    check.expect loop on deck b == 1/4 beat
+    t.loop 1/4 beat
+  after 4 bars
+    t.loop off
+    on beat 2
+      check.expect loop on deck b == off
+      check.expect phase error == 0 within 0.0001
+      check.expect gap on main < 20ms
+  # A place to jump to is a beat too, so it goes on in step.
+  after 5 bars
+    t.jump to verse
+    on beat 2
+      check.expect position on deck b == 0:08.4 within 0.4
+      check.expect phase error == 0 within 0.0001
 
-# A place to jump to is a beat too, so it goes on in step.
-t.jump to 0:08
-then after 1 beat
-expect b.position ~ 8.4 0.4
-expect phase_error ~ 0 0.0001
+  # The tempo is of the whole mix, so the other song is on its way there too, whichever stops.
+  after 6 bars
+    tempo to 128 over 2 bars
+  after 7 bars
+    h.stop
+    check.expect bpm on deck b == 126 within 0.1
+  after 8 bars
+    check.expect bpm on deck b == 128 within 0.1
+    t.stop
 
-# Whatever the last song left behind, the next follows no one and has every slider at rest.
-prepare next "techno" on deck b
+check.test "Time can go by in bars too"
+  wait 1 bar
+  expect play on deck b == off
+  expect position on deck b < 0:30
+
+# Whatever the last song left behind, the next has every slider at rest, and goes at the same tempo.
+prepare "house" as next on deck b
   low to -6db
-expect b.deck == techno
-expect b.play == false
-expect b.sync == false
-expect b.high ~ 0.8125 0.001
-expect b.filter == 0.5
-expect b.low < 0.8
+  loop 2 beats
+check.test "The next song finds nothing of the last"
+  expect deck b == "house"
+  expect play on deck b == off
+  expect high on deck b == flat
+  expect filter on deck b == center
+  expect low on deck b == -6db
+  expect loop on deck b == 2 beats
+  expect bpm on deck b == 128 within 0.02

@@ -1,68 +1,70 @@
-# Another song can be put on a deck of a mix. What the mix says of the one that is gone is cancelled,
-# until it puts the next one there.
-library Glass_Harbour:124:60 Night_Bus:128:60 Low_Tide:120:60
-perform mixes/three_songs.dj
-wait 3
-click tab.music
-click row.1
-expect selected == "Low Tide"
-click a.load
-click tab.performance
-wait 0.3
-expect a.deck == "Low Tide"
-expect a.play == false
-expect performing == true
-expect play_all == Pause
-expect reset_mix == "Reset to Mix"
-key 2
-wait 0.1
-expect a.play == true
-shot replaced
+import e2e
 
-# The next song comes in when it would have, and what is not about the one that is gone is done.
-wait 2.6
-expect b.play == true
-expect a.deck == "Low Tide"
-expect crossfader > 0.5
-expect a.low > 0.7
-wait 4
-expect line == 23
-expect a.low > 0.7
-expect a.filter == 0.5
-expect a.play == true
-expect crossfader == 1
-shot skipped
+e2e.test "Another song can be put on a deck of a mix"
+  # What the mix says of the one that is gone is cancelled, until it puts the next one there.
+  library "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds", "Low Tide, 120 bpm, 60 seconds"
+  perform "mixes/three_songs.dj"
+  wait 3 seconds
+  click music tab
+  click track 1
+  expect selected title == "Low Tide"
+  click load on deck a
+  click performance tab
+  wait 0.3 seconds
+  expect deck a == "Low Tide"
+  expect play on deck a == off
+  expect performing == on
+  expect play everything == "Pause"
+  expect reset to mix == "Reset to Mix"
+  key "2"
+  wait 0.1 seconds
+  expect play on deck a == on
+  shot "replaced"
 
-# Then the mix loads its next song over it.
-wait 1.5
-expect a.deck == "Glass Harbour"
-expect a.play == false
-wait 2.5
-expect a.play == true
-expect a.low == 0
-expect line == 32
-shot taken_back
-click reset_mix
-wait 0.2
-expect reset_mix == none
+e2e.test "The next song comes in when it would have, and what is not about the one that is gone is done"
+  wait 2.6 seconds
+  expect play on deck b == on
+  expect deck a == "Low Tide"
+  expect crossfader > center
+  expect low on deck a > -3.6db
+  wait 4 seconds
+  expect current line == 26
+  expect low on deck a > -3.6db
+  expect filter on deck a == center
+  expect play on deck a == on
+  expect crossfader == b
+  shot "skipped"
 
-# Reset, the song that was replaced is back where it would have been.
-hover line.32
-swipe 0 -300 0.2
-wait 0.3
-click line.13
-wait 0.7
-expect a.deck == "Glass Harbour"
-expect reset_mix == none
-click tab.music
-click row.1
-click a.load
-click tab.performance
-wait 0.5
-expect a.deck == "Low Tide"
-click reset_mix
-wait 0.3
-expect a.deck == "Glass Harbour"
-expect a.play == true
-expect reset_mix == none
-expect main.peak > 0
+e2e.test "Then the mix loads its next song over it"
+  wait 1.5 seconds
+  expect deck a == "Glass Harbour"
+  expect play on deck a == off
+  wait 2.5 seconds
+  expect play on deck a == on
+  expect low on deck a == off
+  expect current line == 35
+  shot "taken_back"
+  click reset to mix
+  wait 0.2 seconds
+  expect no reset to mix
+
+e2e.test "Reset, the song that was replaced is back where it would have been"
+  hover line 35
+  swipe right 0 up -300 over 0.2 seconds
+  wait 0.3 seconds
+  click line 15
+  wait 0.7 seconds
+  expect deck a == "Glass Harbour"
+  expect no reset to mix
+  click music tab
+  click track 1
+  click load on deck a
+  click performance tab
+  wait 0.5 seconds
+  expect deck a == "Low Tide"
+  click reset to mix
+  wait 0.3 seconds
+  expect deck a == "Glass Harbour"
+  expect play on deck a == on
+  expect no reset to mix
+  expect peak on main > 0%

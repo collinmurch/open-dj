@@ -1,17 +1,19 @@
-# A track whose intro has no kick still syncs kick to kick, not to whatever the intro plays.
-library plain:124 with_intro:130:240
-double row.0
-double row.1
-expect a.deck == plain
-expect b.deck == "with intro"
-click output.headphones
-click choice.2
-click b.monitor
-drag crossfader 0
-click a.play
-drag b.overview 0.25
-click b.play
-click b.sync
-wait 4
-expect b.bpm ~ 124 0.02
-expect heard.offset_ms ~ 0 1
+import e2e
+
+e2e.test "A track whose intro has no kick still syncs kick to kick, not to whatever the intro plays"
+  library "plain, 124 bpm, 40 seconds", "with intro, 130 bpm, 240 seconds"
+  double click track 0
+  double click track 1
+  expect deck a == "plain"
+  expect deck b == "with intro"
+  click headphone output
+  click output choice 2
+  click monitor on deck b
+  drag crossfader to a
+  click play on deck a
+  drag overview on deck b to 25%
+  click play on deck b
+  click sync on deck b
+  wait 4 seconds
+  expect bpm on deck b == 124 within 0.02
+  expect delay on headphones == 0ms within 1

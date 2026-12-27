@@ -1,44 +1,46 @@
-# Two tracks at different speeds, started a few seconds apart, line up when SYNC is clicked.
-library house:124 techno:131
-double row.0
-double row.1
-expect a.deck == house
-expect b.deck == techno
+import e2e
 
-# Listen to A in the room and B in the headphones, to compare what is really heard.
-click output.headphones
-click choice.2
-click b.monitor
-drag crossfader 0
+e2e.test "Two tracks at different speeds, started a few seconds apart, line up when SYNC is clicked"
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  double click track 0
+  double click track 1
+  expect deck a == "house"
+  expect deck b == "techno"
 
-click a.play
-wait 3.3
-click b.play
-wait 3
-expect b.bpm ~ 131 0.02
-expect phase_error != 0
+e2e.test "Listen to A in the room and B in the headphones, to compare what is really heard"
+  click headphone output
+  click output choice 2
+  click monitor on deck b
+  drag crossfader to a
 
-click b.sync
-wait 3
-expect b.sync == true
-expect a.bpm ~ 124 0.02
-expect b.bpm ~ 124 0.02
-expect phase_error ~ 0 0.0001
-expect heard.offset_ms ~ 0 1
-expect main.gap_ms < 5
-shot synced a.waveform b.waveform
+  click play on deck a
+  wait 3.3 seconds
+  click play on deck b
+  wait 3 seconds
+  expect bpm on deck b == 131 within 0.02
+  expect phase error != 0
 
-# It stays lined up, follows A's speed, and lets go when clicked again.
-wait 15
-expect heard.offset_ms ~ 0 1
-drag a.tempo 0.75
-wait 2
-expect a.bpm ~ 130.2 0.05
-expect b.bpm ~ 130.2 0.05
-expect heard.offset_ms ~ 0 1
-click b.sync
-drag a.tempo 0.5
-wait 3
-expect b.sync == false
-expect a.bpm ~ 124 0.02
-expect b.bpm ~ 130.2 0.05
+  click sync on deck b
+  wait 3 seconds
+  expect sync on deck b == on
+  expect bpm on deck a == 124 within 0.02
+  expect bpm on deck b == 124 within 0.02
+  expect phase error == 0 within 0.0001
+  expect delay on headphones == 0ms within 1
+  expect gap on main < 5ms
+  shot "synced" of waveform on deck a, waveform on deck b
+
+e2e.test "It stays lined up, follows A's speed, and lets go when clicked again"
+  wait 15 seconds
+  expect delay on headphones == 0ms within 1
+  drag tempo on deck a to +5%
+  wait 2 seconds
+  expect bpm on deck a == 130.2 within 0.05
+  expect bpm on deck b == 130.2 within 0.05
+  expect delay on headphones == 0ms within 1
+  click sync on deck b
+  drag tempo on deck a to 0%
+  wait 3 seconds
+  expect sync on deck b == off
+  expect bpm on deck a == 124 within 0.02
+  expect bpm on deck b == 130.2 within 0.05

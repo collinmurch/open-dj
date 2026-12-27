@@ -1,0 +1,23 @@
+# A song that is prepared while the tempo is on its way goes there too, though the one that led it stops.
+import e2e
+
+e2e.test "Prepare the next song while the tempo rises"
+  library "One, 120 bpm, 60 seconds", "Two, 126 bpm, 60 seconds"
+prepare "One" as one on deck a
+  mark 0:04 as over
+at start
+  tempo to 120
+  one.play
+  after 1 bar
+    tempo to 130 over 8 bars
+
+prepare "Two" as two on deck b
+at one.over
+  two.play
+  after 2 bars
+    one.stop
+  after 10 bars
+    two.stop
+
+e2e.test "It is at the tempo of the mix"
+  expect bpm on deck b == 130

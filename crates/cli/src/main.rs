@@ -1,5 +1,5 @@
-use app::{CHORDS, Control, KEYMAP, Parser};
-use cli::{Aim, Script, Session, bench, compare, fuzz, run_all};
+use app::{CHORDS, Control, KEYMAP};
+use cli::{Aim, Script, Session, bench, compare, e2e, fuzz, run_all};
 use std::{
     env, io,
     path::{Path, PathBuf},
@@ -13,7 +13,7 @@ dj run SCRIPT...     run scripts, saving what they saw and heard in target/dj
 dj check SCRIPT...   the same, comparing screenshots with the approved ones
 dj bless SCRIPT...   the same, approving the screenshots
 dj film SCRIPT...    run them, saving a film of each with its sound; needs ffmpeg
-dj repl              run lines from standard input as they arrive
+dj repl              run lines of a test from standard input as they arrive
 dj fuzz SEED STEPS   use the interface at random
 dj mix MIX FOLDER [RECORDING START]
                      perform a mix with real music, saving what was heard in target/dj/mix, and
@@ -65,7 +65,9 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             for control in Control::all() {
                 println!("control {control}");
             }
-            println!("control row.N\ncontrol mix.N\ncontrol line.N\ncontrol choice.N");
+            for control in Control::NUMBERED {
+                println!("control {control}");
+            }
             for (key, action) in KEYMAP {
                 println!("key {key:6} {action:?}");
             }
@@ -75,11 +77,7 @@ fn command(words: &[&str]) -> anyhow::Result<()> {
             Ok(())
         }
         _ => {
-            println!(
-                "{USAGE}\n\nMixes, and scripts:\n{}\n\nOnly scripts:\n{}",
-                Parser::LANGUAGE,
-                Script::LANGUAGE
-            );
+            println!("{USAGE}\n\n{}", e2e::grammar()?.help());
             Ok(())
         }
     }

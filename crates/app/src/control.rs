@@ -1,9 +1,11 @@
 //! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
 
+mod names;
+mod scales;
+
 use crate::{Edge, Tab};
-use anyhow::Context as _;
 use engine::{Band, Command, DeckCommand, DeckId, Pace, Snapshot, Step, range};
-use std::{fmt, ops::RangeInclusive, str::FromStr};
+use std::ops::RangeInclusive;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Control {
@@ -102,31 +104,6 @@ impl DeckControl {
         Self::LoopDouble,
         Self::Key,
     ];
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Panel => "deck",
-            Self::Waveform => "waveform",
-            Self::Load => "load",
-            Self::Play => "play",
-            Self::Cue => "cue",
-            Self::Sync => "sync",
-            Self::Monitor => "monitor",
-            Self::Overview => "overview",
-            Self::Tempo => "tempo",
-            Self::Trim => "trim",
-            Self::Eq(Band::Low) => "low",
-            Self::Eq(Band::Mid) => "mid",
-            Self::Eq(Band::High) => "high",
-            Self::Filter => "filter",
-            Self::Echo => "echo",
-            Self::Fader => "fader",
-            Self::Loop => "loop",
-            Self::LoopHalve => "loop_halve",
-            Self::LoopDouble => "loop_double",
-            Self::Key => "key",
-        }
-    }
 }
 
 const TEMPO_SLIDER: RangeInclusive<f64> = 0.9..=1.1;
@@ -317,52 +294,6 @@ impl Control {
         Some(Step::Deck(id, command))
     }
 
-    /// Places on a slider that have a name.
-    fn named_fractions(self) -> &'static [(&'static str, f32)] {
-        use DeckControl::{Echo, Eq, Fader, Filter};
-        const FLAT: f32 = -*range::EQ_DB.start() / (*range::EQ_DB.end() - *range::EQ_DB.start());
-        match self {
-            Self::Crossfader => &[("a", 0.0), ("center", 0.5), ("b", 1.0)],
-            Self::Deck(_, Eq(_)) => &[("off", 0.0), ("flat", FLAT)],
-            Self::Deck(_, Filter) => &[("center", 0.5)],
-            Self::Deck(_, Echo) => &[("off", 0.0)],
-            Self::Deck(_, Fader) => &[("off", 0.0), ("full", 1.0)],
-            _ => &[],
-        }
-    }
-
-    /// The fraction at which a slider shows `text`, in its own unit, or its name if it has one.
-    pub fn fraction_showing(self, text: &str) -> anyhow::Result<f32> {
-        use DeckControl::{Echo, Eq, Fader, Filter, Key, Trim};
-        let names = self.named_fractions();
-        if let Some((_, fraction)) = names.iter().find(|(name, _)| *name == text) {
-            return Ok(*fraction);
-        }
-        let is_unit = |character: char| !character.is_ascii_digit() && !"+-.".contains(character);
-        let (amount, unit) = text.split_at(text.find(is_unit).unwrap_or(text.len()));
-        let value = amount.parse::<f64>().ok().and_then(|amount| {
-            Some(match (self, unit) {
-                (Self::Deck(_, Key), " semitone") if amount.abs() == 1.0 => amount,
-                (Self::Deck(_, Key), " semitones") if amount.fract() == 0.0 => amount,
-                (Self::Deck(_, Trim | Eq(_)), "db") => amount,
-                (Self::Crossfader | Self::Deck(_, Filter | Echo | Fader), "%") => amount / 100.0,
-                _ => return None,
-            })
-        });
-        let range = self.range().context("it does not slide")?;
-        let value = value.filter(|value| range.contains(value));
-        let value = value.with_context(|| format!("it cannot go to {text}"))?;
-        let fraction = to_fraction(value, &range);
-        // There is one way to say everything.
-        let named = names
-            .iter()
-            .find(|(_, named)| (named - fraction).abs() < 1e-6);
-        if let Some((name, _)) = named {
-            anyhow::bail!("{text} is called {name}");
-        }
-        Ok(fraction)
-    }
-
     /// Whether one deck can give this to the other: the same part of the sound, on both.
     pub fn trades_with(self, other: Self) -> bool {
         use DeckControl::{Eq, Fader};
@@ -370,21 +301,6 @@ impl Control {
             (self, other),
             (Self::Deck(a, one @ (Eq(_) | Fader)), Self::Deck(b, two)) if a != b && one == two
         )
-    }
-
-    /// Where a double click or double tap returns a slider to.
-    pub fn resting_fraction(self) -> Option<f32> {
-        match self {
-            Self::Crossfader
-            | Self::Deck(
-                _,
-                DeckControl::Tempo | DeckControl::Trim | DeckControl::Filter | DeckControl::Key,
-            ) => Some(0.5),
-            Self::HeadphoneMix | Self::Deck(_, DeckControl::Echo) => Some(0.0),
-            Self::Deck(_, DeckControl::Eq(_)) => Some(to_fraction(0.0, &widen(range::EQ_DB))),
-            Self::HeadphoneVolume | Self::Deck(_, DeckControl::Fader) => Some(1.0),
-            _ => None,
-        }
     }
 
     /// What a slider is set to, short enough to sit under it.
@@ -417,50 +333,5 @@ impl Control {
             self,
             Self::Crossfader | Self::HeadphoneVolume | Self::Deck(_, DeckControl::Overview)
         )
-    }
-}
-
-impl fmt::Display for Control {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Deck(DeckId::A, control) => write!(formatter, "a.{}", control.name()),
-            Self::Deck(DeckId::B, control) => write!(formatter, "b.{}", control.name()),
-            Self::Crossfader => formatter.write_str("crossfader"),
-            Self::HeadphoneMix => formatter.write_str("headphones.mix"),
-            Self::HeadphoneVolume => formatter.write_str("headphones.volume"),
-            Self::PlayAll => formatter.write_str("play_all"),
-            Self::EjectMix => formatter.write_str("eject_mix"),
-            Self::EjectTab => formatter.write_str("tab.eject"),
-            Self::PlayMix => formatter.write_str("play_mix"),
-            Self::EditMix => formatter.write_str("edit_mix"),
-            Self::Follow => formatter.write_str("follow"),
-            Self::ResetMix => formatter.write_str("reset_mix"),
-            Self::Scrollbar => formatter.write_str("scrollbar"),
-            Self::Edge(edge) => formatter.write_str(edge.name()),
-            Self::Tab(tab) => formatter.write_str(tab.name()),
-            Self::Output(Bus::Main) => formatter.write_str("output.main"),
-            Self::Output(Bus::Headphones) => formatter.write_str("output.headphones"),
-            Self::Choice(index) => write!(formatter, "choice.{index}"),
-            Self::Row(index) => write!(formatter, "row.{index}"),
-            Self::Mix(index) => write!(formatter, "mix.{index}"),
-            Self::Line(number) => write!(formatter, "line.{number}"),
-        }
-    }
-}
-
-impl FromStr for Control {
-    type Err = anyhow::Error;
-
-    fn from_str(name: &str) -> anyhow::Result<Self> {
-        match name.split_once('.') {
-            Some(("row", index)) => return Ok(Self::Row(index.parse()?)),
-            Some(("mix", index)) => return Ok(Self::Mix(index.parse()?)),
-            Some(("line", number)) => return Ok(Self::Line(number.parse()?)),
-            Some(("choice", index)) => return Ok(Self::Choice(index.parse()?)),
-            _ => {}
-        }
-        Self::all()
-            .find(|control| control.to_string() == name)
-            .ok_or_else(|| anyhow::anyhow!("no control named {name:?}; `dj map` lists them"))
     }
 }

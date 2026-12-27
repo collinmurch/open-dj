@@ -131,11 +131,11 @@ impl Edge {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Waveforms => "edge.waveforms",
-            Self::Decks => "edge.decks",
-            Self::MixerLeft => "edge.mixer_left",
-            Self::MixerRight => "edge.mixer_right",
-            Self::Sidebar => "edge.sidebar",
+            Self::Waveforms => "waveforms edge",
+            Self::Decks => "decks edge",
+            Self::MixerLeft => "left mixer edge",
+            Self::MixerRight => "right mixer edge",
+            Self::Sidebar => "sidebar edge",
         }
     }
 

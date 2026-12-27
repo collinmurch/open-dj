@@ -1,0 +1,20 @@
+# All songs of a mix go at one tempo, even if none is there at the time that it is said.
+import e2e
+
+e2e.test "Songs that were recorded at other speeds"
+  library "Slow, 100 bpm, 40 seconds", "Fast, 126 bpm, 40 seconds"
+prepare "Slow" as slow on deck a
+  mark 0:03 as over
+at start
+  tempo to 110
+  slow.play
+at slow.over
+  slow.stop
+
+prepare "Fast" as fast on deck a
+e2e.test "Alone, the next goes at the tempo of the mix"
+  expect bpm on deck a == 110
+
+prepare "Slow" as again on deck b
+e2e.test "And so does one beside it"
+  expect bpm on deck b == 110

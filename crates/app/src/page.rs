@@ -1,14 +1,15 @@
 //! A mix as it was written: its rows, and which lines each of them is.
 
-use crate::{
-    language::{Act, Line, Shade, section, shades, without_comment},
-    motion::Motion,
-    scroll::Scroll,
-    theme,
-};
-use engine::Timeline;
+mod guides;
+mod outline;
+
+use crate::{Mix, motion::Motion, scroll::Scroll, theme};
+use engine::{DeckId, Timeline};
 use gpui::{HighlightStyle, Pixels, SharedString, Task, px};
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use guides::guides;
+use language::Shade;
+use outline::Outline;
+use std::{ops::Range, sync::Arc};
 
 pub(crate) const ROW: Pixels = px(22.0);
 
@@ -23,57 +24,58 @@ pub(crate) struct Row {
     pub(crate) highlights: Vec<(Range<usize>, HighlightStyle)>,
     /// All but its indent, and what is noted after it.
     pub(crate) code: Range<usize>,
+    /// How many characters in it starts, or `None` if it is empty.
+    pub(crate) column: Option<usize>,
+    /// The columns of the blocks that it is in.
+    pub(crate) guides: Vec<usize>,
     pub(crate) kind: Kind,
 }
 
 impl Row {
-    fn new(line: &str, shades: Vec<(Range<usize>, Shade)>) -> Self {
-        let (text, kind) = if let Some(title) = section(without_comment(line)) {
-            (title, Kind::Title)
-        } else if let Some(note) = line.trim_start().strip_prefix('#') {
+    fn new(line: &str, shades: &[(Range<usize>, Shade)]) -> Self {
+        let find = |wanted| shades.iter().find(|(_, shade)| *shade == wanted);
+        let note = find(Shade::Note).map(|(range, _)| range.start);
+        let code = line[..note.unwrap_or(line.len())].trim_end();
+        let code = code.len() - code.trim_start().len()..code.len();
+        let (text, kind) = if let Some((title, _)) = find(Shade::Title) {
+            (line[title.clone()].trim_matches('"'), Kind::Title)
+        } else if let Some(note) = note.filter(|_| code.is_empty()) {
+            let note = line[note..].trim_start_matches('#');
             (note.trim_start(), Kind::Note)
         } else {
             (line, Kind::Code)
         };
         let color = |shade| match shade {
-            Shade::Word | Shade::Note => theme::muted(),
-            Shade::Track(deck) => theme::accent(deck),
+            Shade::Song(deck) => theme::accent(DeckId::ALL[deck]),
+            Shade::Word | Shade::Title | Shade::Note => theme::muted(),
         };
-        let shades = shades
-            .into_iter()
-            .filter(|_| matches!(kind, Kind::Code))
-            .map(|(range, shade)| (range, color(shade).into()));
-        let code = without_comment(line).trim_end();
+        let shades = shades.iter().filter(|_| matches!(kind, Kind::Code));
+        let shades = shades.map(|(range, shade)| (range.clone(), color(*shade).into()));
+        let mut highlights = shades.collect::<Vec<(Range<usize>, HighlightStyle)>>();
+        // They are drawn from the left.
+        highlights.sort_by_key(|(range, _)| range.start);
         Self {
             text: text.to_owned().into(),
-            highlights: shades.collect(),
-            code: code.len() - code.trim_start().len()..code.len(),
+            highlights,
+            code,
+            column: line.find(|letter| letter != ' '),
+            guides: Vec::new(),
             kind,
         }
     }
-}
 
-/// What an `every` goes round.
-pub(crate) struct Rounds {
-    /// Its first line.
-    pub(crate) start: usize,
-    /// The last line of each round.
-    pub(crate) ends: Vec<usize>,
+    /// `None` if it is only to be read.
+    fn indent(&self) -> Option<usize> {
+        let is_code = matches!(self.kind, Kind::Code) && !self.code.is_empty();
+        is_code.then_some(self.code.start)
+    }
 }
 
 /// A mix as it was written, and when everything in it happens.
 pub(crate) struct Page {
     pub(crate) name: SharedString,
     pub(crate) rows: Vec<Row>,
-    /// For each row that waits for a moment, which lines do, as it may be repeated.
-    pub(crate) moments: HashMap<usize, Vec<usize>>,
-    /// For each row that repeats what is under it.
-    pub(crate) rounds: HashMap<usize, Rounds>,
-    /// For each row that does something, the lines that do it, each time that it is repeated. For one that
-    /// says when, they are those of what is under it.
-    pub(crate) does: HashMap<usize, Vec<Range<usize>>>,
-    /// For each line, how many rows are over and done with when it is the one waited for.
-    pub(crate) done: Vec<usize>,
+    pub(crate) outline: Outline,
     /// When each line is performed, once that is known.
     pub(crate) timeline: Option<Arc<Timeline>>,
     /// Finds `timeline`.
@@ -88,53 +90,21 @@ pub(crate) struct Page {
 }
 
 impl Page {
-    pub(crate) fn new(name: SharedString, text: &[String], lines: &[Line]) -> Self {
-        let rows = text.iter().zip(shades(text));
+    pub(crate) fn new(name: SharedString, mix: &Mix) -> Self {
+        let rows = mix.text.iter().zip(&mix.shades);
         let rows = rows.map(|(line, shades)| Row::new(line, shades));
-        let rows = rows.collect::<Vec<_>>();
-        let mut moments = HashMap::<_, Vec<_>>::new();
-        let mut rounds = HashMap::new();
-        let mut does = HashMap::<_, Vec<_>>::new();
-        for (index, line) in lines.iter().enumerate() {
-            let done = if line.is_moment {
-                let is_under = |line: &&Line| !line.waits() && !matches!(line.act, Act::Load(..));
-                let under = lines[index + 1..].iter().take_while(is_under).count();
-                index + 1..index + 1 + under
-            } else {
-                index..index + usize::from(!line.waits())
-            };
-            if !done.is_empty() {
-                does.entry(line.row).or_default().push(done);
-            }
-            if line.is_moment {
-                moments.entry(line.row).or_default().push(index);
-            } else if text[line.row].starts_with("every") {
-                let start = || lines.iter().position(|under| under.row > line.row);
-                let rounds = rounds.entry(line.row).or_insert_with(|| Rounds {
-                    start: start().unwrap_or(index),
-                    ends: Vec::new(),
-                });
-                let start = rounds.ends.last().map_or(rounds.start, |end| end + 1);
-                does.entry(line.row).or_default().push(start..index);
-                rounds.ends.push(index);
-            }
+        let mut rows = rows.collect::<Vec<_>>();
+        let indents = rows.iter().map(Row::indent).collect::<Vec<_>>();
+        let outline = Outline::new(&indents, &mix.lines);
+        let columns = rows.iter().map(|row| row.column).collect::<Vec<_>>();
+        let under = outline.parts.iter().map(|part| &part.under);
+        for (row, guides) in rows.iter_mut().zip(guides(&columns, under)) {
+            row.guides = guides;
         }
-        let mut first = rows.len();
-        let done = lines.iter().rev().map(|line| {
-            first = first.min(line.row);
-            // The notes and titles over a moment are about it.
-            let is_over = |row: &&Row| !matches!(row.kind, Kind::Code) || row.text.is_empty();
-            first - rows[..first].iter().rev().take_while(is_over).count()
-        });
-        let mut done = done.collect::<Vec<_>>();
-        done.reverse();
         Self {
             name,
+            outline,
             rows,
-            moments,
-            rounds,
-            does,
-            done,
             timeline: None,
             timing: None,
             scroll: Scroll::new(ROW),

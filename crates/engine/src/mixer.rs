@@ -231,6 +231,11 @@ impl Engine {
             Command::Crossfader(value, pace) => {
                 self.crossfader.go(value, pace.seconds(beat));
             }
+            Command::Bpm(bpm, pace) => {
+                for deck in &mut self.decks {
+                    deck.go_at(bpm, pace, beat);
+                }
+            }
             Command::HeadphoneMix(value, pace) => {
                 self.headphones.mix.go(value, pace.seconds(beat));
             }
@@ -300,8 +305,10 @@ impl Engine {
             DeckCommand::Sync(false) => {
                 self.sync.take_if(|sync| sync.follower() == id);
             }
-            DeckCommand::Tempo(..) | DeckCommand::Bpm(..) => {
+            DeckCommand::Tempo(..) => {
                 self.sync.take_if(|sync| sync.follower() == id);
+                // It may have been on its way somewhere with this one.
+                self.decks[id.other() as usize].tempo.settle();
             }
             DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
             DeckCommand::Load(_)
@@ -322,7 +329,21 @@ impl Engine {
             }
             _ => {}
         }
+        let is_sync = matches!(command, DeckCommand::Sync(_) | DeckCommand::ToggleSync);
         self.decks[id as usize].apply(command, beat);
+        if is_sync && self.follower() == Some(id) {
+            self.go_along(id);
+        }
+    }
+
+    /// Sends a deck where the tempo of the other is going, to get there even if that one stops.
+    fn go_along(&mut self, id: DeckId) {
+        let leader = &self.decks[id.other() as usize];
+        if let Some(((tempo, pace), native)) = leader.tempo.going().zip(leader.native_bpm()) {
+            let deck = &mut self.decks[id as usize];
+            deck.go_at(tempo * native, pace, 0.0);
+            deck.tempo.hold(self.score.is_held);
+        }
     }
 
     /// Whether what a score is moving waits, or goes on.

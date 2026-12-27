@@ -1,30 +1,33 @@
-# The picture in the README: bringing a second track in over the first. `make screenshot` retakes it.
-library Afterglow:122:312 Concrete_Garden:126:287 Glass_Harbour:124:341 Low_Tide:120:298 Night_Bus:128:264 Paper_Lanterns:125:356 Second_Sun:130:277 Slow_Machine:118:329
-resize 1280 800 2
-click output.headphones
-click choice.2
+import e2e
 
-double row.2
-click a.play
-drag a.overview 0.4
-wait 1
-double row.4
-expect a.deck == "Glass Harbour"
-expect b.deck == "Night Bus"
-drag b.overview 0.12
-click b.monitor
-click b.sync
-click b.play
-wait 3
-expect heard.offset_ms ~ 0 1
+e2e.test "The picture in the README"
+  # bringing a second track in over the first. `make screenshot` retakes it.
+  library "Afterglow, 122 bpm, 312 seconds", "Concrete Garden, 126 bpm, 287 seconds", "Glass Harbour, 124 bpm, 341 seconds", "Low Tide, 120 bpm, 298 seconds", "Night Bus, 128 bpm, 264 seconds", "Paper Lanterns, 125 bpm, 356 seconds", "Second Sun, 130 bpm, 277 seconds", "Slow Machine, 118 bpm, 329 seconds"
+  resize 1280 by 800 at scale 2
+  click headphone output
+  click output choice 2
 
-drag b.low 0.1
-drag b.fader 0.7
-drag a.high 0.55
-drag crossfader 0.35
-hover row.5
-wait 0.5
-expect a.bpm ~ 124 0.02
-expect b.bpm ~ 124 0.02
-expect headphones.peak > 0.05
-shot open-dj
+  double click track 2
+  click play on deck a
+  drag overview on deck a to 40%
+  wait 1 second
+  double click track 4
+  expect deck a == "Glass Harbour"
+  expect deck b == "Night Bus"
+  drag overview on deck b to 12%
+  click monitor on deck b
+  click sync on deck b
+  click play on deck b
+  wait 3 seconds
+  expect delay on headphones == 0ms within 1
+
+  drag low on deck b to -22.8db
+  drag fader on deck b to 70%
+  drag high on deck a to -8.4db
+  drag crossfader to 35%
+  hover track 5
+  wait 0.5 seconds
+  expect bpm on deck a == 124 within 0.02
+  expect bpm on deck b == 124 within 0.02
+  expect peak on headphones > 5%
+  shot "open-dj"

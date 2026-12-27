@@ -1,116 +1,118 @@
-# One button pauses everything, and then plays what it paused, still in step.
-library Glass_Harbour:124:60 Night_Bus:128:60 Low_Tide:120:40
-expect play_all == Play
-expect media.state == none
-click play_all
-wait 0.2
-expect a.play == false
-double row.0
-double row.2
-click play_all
-wait 0.2
-expect main.peak == 0
-click a.play
-click b.play
-click b.sync
-wait 2
-expect play_all == Pause
-expect media.state == playing
-expect media.title == "Glass Harbour / Night Bus"
-click play_all
-wait 0.1
-wait 2
-expect main.peak == 0
-expect play_all == Play
-expect a.play == false
-expect b.play == false
-expect media.state == paused
-expect redrawing == false
-shot paused
-click play_all
-wait 1
-expect a.play == true
-expect b.play == true
-expect phase_error ~ 0 0.0001
-expect main.gap_ms < 60
+import e2e
 
-# Only what it paused, not what was stopped already.
-click a.play
-click play_all
-wait 0.1
-click play_all
-wait 0.2
-expect a.play == false
-expect b.play == true
+e2e.test "One button pauses everything, and then plays what it paused, still in step"
+  library "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds", "Low Tide, 120 bpm, 40 seconds"
+  expect play everything == "Play"
+  expect no media state
+  click play everything
+  wait 0.2 seconds
+  expect play on deck a == off
+  double click track 0
+  double click track 2
+  click play everything
+  wait 0.2 seconds
+  expect peak on main == 0%
+  click play on deck a
+  click play on deck b
+  click sync on deck b
+  wait 2 seconds
+  expect play everything == "Pause"
+  expect media state == "playing"
+  expect media title == "Glass Harbour / Night Bus"
+  click play everything
+  wait 0.1 seconds
+  wait 2 seconds
+  expect peak on main == 0%
+  expect play everything == "Play"
+  expect play on deck a == off
+  expect play on deck b == off
+  expect media state == "paused"
+  expect redrawing == off
+  shot "paused"
+  click play everything
+  wait 1 second
+  expect play on deck a == on
+  expect play on deck b == on
+  expect phase error == 0 within 0.0001
+  expect gap on main < 60ms
 
-# Something played by hand meanwhile is what the next press is about.
-click play_all
-wait 0.1
-click a.play
-wait 0.2
-expect play_all == Pause
-click play_all
-wait 0.1
-click play_all
-wait 0.2
-expect a.play == true
-expect b.play == false
+e2e.test "Only what it paused, not what was stopped already"
+  click play on deck a
+  click play everything
+  wait 0.1 seconds
+  click play everything
+  wait 0.2 seconds
+  expect play on deck a == off
+  expect play on deck b == on
 
-# The menu and the media keys do the same.
-choose Controls > Play or Pause
-wait 0.2
-expect a.play == false
-media pause
-wait 0.2
-expect a.play == false
-media play
-wait 0.2
-expect a.play == true
-media play
-wait 0.2
-expect a.play == true
-media play_pause
-wait 0.2
-expect a.play == false
-media play_pause
-wait 0.2
-expect a.play == true
-restart
-media play_pause
-wait 0.2
-expect a.play == false
+e2e.test "Something played by hand meanwhile is what the next press is about"
+  click play everything
+  wait 0.1 seconds
+  click play on deck a
+  wait 0.2 seconds
+  expect play everything == "Pause"
+  click play everything
+  wait 0.1 seconds
+  click play everything
+  wait 0.2 seconds
+  expect play on deck a == on
+  expect play on deck b == off
 
-# A mix waits, with whatever it is moving, and goes on from there.
-perform mixes/bass_swap.dj
-wait 4.5
-expect play_all == Pause
-expect media.title == bass_swap
-expect b.play == true
-media pause
-wait 0.2
-expect b.fader ~ 0.167 0.02
-wait 3
-expect main.peak == 0
-expect performing == true
-expect b.fader ~ 0.167 0.02
-expect media.state == paused
-expect redrawing == false
-shot paused_mix
-click play_all
-wait 0.1
-expect main.peak > 0.1
-expect phase_error ~ 0 0.0001
-wait 9
-expect performing == false
-expect b.fader == 1
-expect a.play == false
-expect b.play == true
+e2e.test "The menu and the media keys do the same"
+  choose "Controls", "Play or Pause"
+  wait 0.2 seconds
+  expect play on deck a == off
+  media pause
+  wait 0.2 seconds
+  expect play on deck a == off
+  media play
+  wait 0.2 seconds
+  expect play on deck a == on
+  media play
+  wait 0.2 seconds
+  expect play on deck a == on
+  media toggle
+  wait 0.2 seconds
+  expect play on deck a == off
+  media toggle
+  wait 0.2 seconds
+  expect play on deck a == on
+  restart
+  media toggle
+  wait 0.2 seconds
+  expect play on deck a == off
 
-# With nothing to go on with, it plays the mix that is selected.
-restart
-settings library.folder = '{output}/music'; mixes.folder = '{here}/mixes'
-click tab.mixes
-media play
-wait 1
-expect performing == true
-expect tab.performance == bass_swap
+e2e.test "A mix waits, with whatever it is moving, and goes on from there"
+  perform "mixes/bass_swap.dj"
+  wait 4.5 seconds
+  expect play everything == "Pause"
+  expect media title == "bass_swap"
+  expect play on deck b == on
+  media pause
+  wait 0.2 seconds
+  expect fader on deck b == 17% within 2
+  wait 3 seconds
+  expect peak on main == 0%
+  expect performing == on
+  expect fader on deck b == 17% within 2
+  expect media state == "paused"
+  expect redrawing == off
+  shot "paused_mix"
+  click play everything
+  wait 0.1 seconds
+  expect peak on main > 10%
+  expect phase error == 0 within 0.0001
+  wait 9 seconds
+  expect performing == off
+  expect fader on deck b == full
+  expect play on deck a == off
+  expect play on deck b == on
+
+e2e.test "With nothing to go on with, it plays the mix that is selected"
+  restart
+  settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
+  click mixes tab
+  media play
+  wait 1 second
+  expect performing == on
+  expect performance tab == "bass_swap"

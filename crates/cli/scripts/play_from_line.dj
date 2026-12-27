@@ -1,115 +1,116 @@
-# A click on a line of a mix goes there, and a double click plays it from there too.
-library Glass_Harbour:124:40 Night_Bus:128:40 Low_Tide:120:40
-drop mixes/bass_swap.dj a.deck
-wait 0.5
-expect play_all == Play
+import e2e
 
-# Clicked, a mix that waits goes on waiting.
-click line.16
-wait 0.5
-expect line == 17
-expect a.play == false
-expect main.peak == 0
-expect play_all == Play
+e2e.test "A click on a line of a mix goes there, and a double click plays it from there too"
+  library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds", "Low Tide, 120 bpm, 40 seconds"
+  drop "mixes/bass_swap.dj" on deck a
+  wait 0.5 seconds
+  expect play everything == "Play"
 
-# Double clicked, it plays, and nothing is heard of where it was.
-double line.22
-wait 0.5
-expect line == 22
-expect play_all == Pause
-expect a.play == true
-expect b.play == true
-expect a.position ~ 7.3 0.2
-expect phase_error ~ 0 0.0001
+e2e.test "Clicked, a mix that waits goes on waiting"
+  click line 17
+  wait 0.5 seconds
+  expect current line == 18
+  expect play on deck a == off
+  expect peak on main == 0%
+  expect play everything == "Play"
 
-# While it plays, either goes on from there.
-click line.17
-wait 0.5
-expect line == 17
-expect play_all == Pause
-expect a.position ~ 5.4 0.4
-double line.22
-wait 0.5
-expect line == 22
-expect play_all == Pause
-expect a.position ~ 7.3 0.2
+e2e.test "Double clicked, it plays, and nothing is heard of where it was"
+  double click line 23
+  wait 0.5 seconds
+  expect current line == 23
+  expect play everything == "Pause"
+  expect play on deck a == on
+  expect play on deck b == on
+  expect position on deck a == 0:07.3 within 0.2
+  expect phase error == 0 within 0.0001
 
-# Once asked to play, it does from wherever the last click was, even before it has got there.
-click play_all
-wait 0.3
-expect play_all == Play
-double line.22
-click line.17
-wait 0.5
-expect line == 17
-expect play_all == Pause
-expect a.play == true
-expect a.position ~ 5.4 0.4
+e2e.test "While it plays, either goes on from there"
+  click line 18
+  wait 0.5 seconds
+  expect current line == 18
+  expect play everything == "Pause"
+  expect position on deck a == 0:05.4 within 0.4
+  double click line 23
+  wait 0.5 seconds
+  expect current line == 23
+  expect play everything == "Pause"
+  expect position on deck a == 0:07.3 within 0.2
 
+e2e.test "Once asked to play, it does from wherever the last click was, even before it has got there"
+  click play everything
+  wait 0.3 seconds
+  expect play everything == "Play"
+  double click line 23
+  click line 18
+  wait 0.5 seconds
+  expect current line == 18
+  expect play everything == "Pause"
+  expect play on deck a == on
+  expect position on deck a == 0:05.4 within 0.4
 
-# Double clicked as soon as it is loaded, it does not wait.
-click eject_mix
-drop mixes/bass_swap.dj a.deck
-wait 0.1
-double line.15
-wait 0.6
-expect play_all == Pause
-expect a.play == true
-expect line == 17
+e2e.test "Double clicked as soon as it is loaded, it does not wait"
+  click eject mix
+  drop "mixes/bass_swap.dj" on deck a
+  wait 0.1 seconds
+  double click line 16
+  wait 0.6 seconds
+  expect play everything == "Pause"
+  expect play on deck a == on
+  expect current line == 18
 
-# With the mix paused, a deck that a hand has started is playing, so a click goes on playing.
-click play_all
-wait 0.3
-expect play_all == Play
-key 2
-wait 0.3
-expect a.play == true
-click line.17
-wait 0.5
-expect line == 17
-expect play_all == Pause
-expect a.play == true
-expect a.position ~ 5.4 0.4
-expect main.peak > 0.1
+e2e.test "With the mix paused, a deck that a hand has started is playing, so a click goes on playing"
+  click play everything
+  wait 0.3 seconds
+  expect play everything == "Play"
+  key "2"
+  wait 0.3 seconds
+  expect play on deck a == on
+  click line 18
+  wait 0.5 seconds
+  expect current line == 18
+  expect play everything == "Pause"
+  expect play on deck a == on
+  expect position on deck a == 0:05.4 within 0.4
+  expect peak on main > 10%
 
-# So does a double click.
-click play_all
-wait 0.3
-key 2
-wait 0.3
-double line.21
-wait 0.5
-expect line == 21
-expect play_all == Pause
-expect a.play == true
-expect b.play == true
+e2e.test "So does a double click"
+  click play everything
+  wait 0.3 seconds
+  key "2"
+  wait 0.3 seconds
+  double click line 22
+  wait 0.5 seconds
+  expect current line == 22
+  expect play everything == "Pause"
+  expect play on deck a == on
+  expect play on deck b == on
 
-# Once that deck is stopped again, all is paused, and stays so until a double click.
-click play_all
-wait 0.3
-key 2
-key 2
-wait 0.3
-click line.17
-wait 0.5
-expect play_all == Play
-expect a.play == false
-expect main.peak == 0
-double line.17
-wait 0.5
-expect play_all == Pause
-expect a.play == true
+e2e.test "Once that deck is stopped again, all is paused, and stays so until a double click"
+  click play everything
+  wait 0.3 seconds
+  key "2"
+  key "2"
+  wait 0.3 seconds
+  click line 18
+  wait 0.5 seconds
+  expect play everything == "Play"
+  expect play on deck a == off
+  expect peak on main == 0%
+  double click line 18
+  wait 0.5 seconds
+  expect play everything == "Pause"
+  expect play on deck a == on
 
-# With its decks stopped by hand, a mix is still playing, and goes on from either.
-key 2
-wait 0.3
-click line.17
-wait 0.5
-expect play_all == Pause
-expect a.play == true
-key 2
-wait 0.3
-double line.17
-wait 0.5
-expect play_all == Pause
-expect a.play == true
+e2e.test "With its decks stopped by hand, a mix is still playing, and goes on from either"
+  key "2"
+  wait 0.3 seconds
+  click line 18
+  wait 0.5 seconds
+  expect play everything == "Pause"
+  expect play on deck a == on
+  key "2"
+  wait 0.3 seconds
+  double click line 18
+  wait 0.5 seconds
+  expect play everything == "Pause"
+  expect play on deck a == on

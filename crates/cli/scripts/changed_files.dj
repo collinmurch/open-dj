@@ -1,17 +1,22 @@
 # A file that has changed is read again, though what it was is still on a deck.
-library Glass_Harbour:120:40
-prepare glass "Glass Harbour" on deck a
-expect a.bpm ~ 120 0.1
-library Glass_Harbour:126:40
-prepare glass "Glass Harbour" on deck a
-expect a.bpm ~ 126 0.1
+import e2e
 
-# A song that is gone is never taken for one that came after it.
-library Glass_Harbour:126:40 Night_Bus:120:40
-prepare night "Night Bus" on deck b
-library Glass_Harbour:126:40
-library Glass_Harbour:126:40 Low_Tide:100:40
-expect b.deck != "Low Tide"
-prepare tide "Low Tide" on deck b
-expect b.deck == "Low Tide"
-expect b.bpm ~ 100 0.1
+e2e.test "A song is put on a deck"
+  library "Glass Harbour, 120 bpm, 40 seconds"
+prepare "Glass Harbour" as glass on deck a
+e2e.test "Its file changes"
+  expect bpm on deck a == 120 within 0.1
+  library "Glass Harbour, 126 bpm, 40 seconds"
+prepare "Glass Harbour" as changed on deck a
+e2e.test "It is what it is now"
+  expect bpm on deck a == 126 within 0.1
+  library "Glass Harbour, 126 bpm, 40 seconds", "Night Bus, 120 bpm, 40 seconds"
+
+prepare "Night Bus" as night on deck b
+e2e.test "A song that is gone is never taken for one that came after it"
+  library "Glass Harbour, 126 bpm, 40 seconds"
+  library "Glass Harbour, 126 bpm, 40 seconds", "Low Tide, 100 bpm, 40 seconds"
+  expect deck b != "Low Tide"
+prepare "Low Tide" as tide on deck b
+e2e.test "And that one is there when asked for"
+  expect deck b == "Low Tide"

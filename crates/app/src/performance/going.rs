@@ -14,8 +14,10 @@ impl DjView {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
-        let mut lines = performance.lines.iter();
-        if let Some(target) = lines.position(|line| line.row + 1 >= number) {
+        let rows = performance.lines.iter().map(|line| line.row);
+        let row = rows.clone().filter(|row| row + 1 >= number).min();
+        // Of what is repeated, that is the first time.
+        if let Some(target) = rows.clone().position(|other| Some(other) == row) {
             let mut decks = self.snapshot.decks.iter();
             let is_heard = decks.any(|deck| deck.playing && !deck.listening);
             performance.plays_there |=
@@ -92,6 +94,7 @@ impl DjView {
         let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
+        performance.waited = snapshot.waited;
         performance.sent = performance.performed + snapshot.to_perform;
         performance.is_ready = false;
         performance.next = Next::Unread;

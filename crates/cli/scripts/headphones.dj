@@ -1,66 +1,69 @@
-# Listening to a deck in private, wherever the system was sending sound.
-library house:124 techno:131
-press tab
-key q
-lift tab
-key down
-press tab
-key a
-lift tab
-press space
-key q
-lift space
+import e2e
 
-# Asked for before there are any headphones, the choice of them opens, and choosing is enough.
-key v
-expect message == "Choose a headphone output to hear this deck in"
-expect choice.0 == "No headphones"
-shot asking
-key v
-expect choice.0 == none
-click b.monitor
-click choice.2
-expect output.headphones == Headset
-key x
-wait 1
-expect headphones.peak > 0.1
-expect main.peak < 0.001
+e2e.test "Listening to a deck in private, wherever the system was sending sound"
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  press "tab"
+  key "q"
+  lift "tab"
+  key "down"
+  press "tab"
+  key "a"
+  lift "tab"
+  press "space"
+  key "q"
+  lift "space"
 
-# Each deck has its own switch, so both can be heard together before the room hears either.
-key 4
-key 2
-wait 1
-expect a.monitor == true
-expect b.monitor == true
-key v
-expect a.monitor == true
-expect b.monitor == false
+e2e.test "Asked for before there are any headphones, the choice of them opens, and choosing is enough"
+  key "v"
+  expect message == "Choose a headphone output to hear this deck in"
+  expect output choice 0 == "No headphones"
+  shot "asking"
+  key "v"
+  expect no output choice 0
+  click monitor on deck b
+  click output choice 2
+  expect headphone output == "Headset"
+  key "x"
+  wait 1 second
+  expect peak on headphones > 10%
+  expect peak on main < 0.1%
 
-# The system moves its output to headphones as they connect. The room stays on the speakers.
-expect output.main == Speakers
-unplug Speakers
-wait 3
-expect output.main == Headset
-expect output.headphones == "No headphones"
-plug Speakers
-wait 3
-wait 1
-expect output.main == Speakers
-expect output.headphones == Headset
-expect main.peak > 0.1
-expect headphones.peak > 0.1
+e2e.test "Each deck has its own switch, so both can be heard together before the room hears either"
+  key "4"
+  key "2"
+  wait 1 second
+  expect monitor on deck a == on
+  expect monitor on deck b == on
+  key "v"
+  expect monitor on deck a == on
+  expect monitor on deck b == off
 
-# Headphones that were playing the room can be taken from it, if it has somewhere else to play.
-wait 5
-click output.main
-click choice.0
-wait 0.2
-expect output.main == Headset
-expect output.headphones == "No headphones"
-expect tracks == 2
-click output.headphones
-expect choice.1 == Headset
-click choice.1
-wait 0.2
-expect output.headphones == Headset
-expect output.main == Speakers
+e2e.test "The system moves its output to headphones as they connect"
+  # The room stays on the speakers.
+  expect main output == "Speakers"
+  unplug "Speakers"
+  wait 3 seconds
+  expect main output == "Headset"
+  expect headphone output == "No headphones"
+  plug "Speakers"
+  wait 3 seconds
+  wait 1 second
+  expect main output == "Speakers"
+  expect headphone output == "Headset"
+  expect peak on main > 10%
+  expect peak on headphones > 10%
+
+e2e.test "Headphones that were playing the room can be taken from it, if it has somewhere else to play"
+  wait 5 seconds
+  click main output
+  click output choice 0
+  wait 0.2 seconds
+  expect main output == "Headset"
+  expect headphone output == "No headphones"
+  expect track count == 2
+  click headphone output
+  expect output choice 1 == "Headset"
+  click output choice 1
+  wait 0.2 seconds
+  expect headphone output == "Headset"
+  expect main output == "Speakers"

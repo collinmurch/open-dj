@@ -1,54 +1,56 @@
-# The text of a mix keeps up with it, even when the first moment is far below where it opens.
-library Glass_Harbour:120:60 Night_Bus:120:60
-perform mixes/long_opening.dj
-wait 0.5
-expect line == 28
-expect line.28 == "-0:01"
-expect line.2 == none
-shot opening tab.music scrollbar
-wait 4
-expect line == 33
-expect line.33 != none
+import e2e
 
-# Scrolled to somewhere else, by hand or by its scrollbar, it stays there until asked to come back.
-expect follow == none
-hover line.33
-swipe 0 600 0.2
-wait 0.5
-expect line.33 == none
-expect follow == "Scroll to Now"
-shot elsewhere tab.music scrollbar
-click follow
-wait 0.5
-expect line.33 != none
-expect follow == none
-grab scrollbar
-move 0 200 0.2
-release
-wait 0.3
-expect line.33 == none
-expect follow == "Scroll to Now"
-shot scrollbar tab.music scrollbar
-click follow
-wait 0.5
-expect line.33 != none
+e2e.test "The text of a mix keeps up with it, even when the first moment is far below where it opens"
+  library "Glass Harbour, 120 bpm, 60 seconds", "Night Bus, 120 bpm, 60 seconds"
+  perform "mixes/long_opening.dj"
+  wait 0.5 seconds
+  expect current line == 27
+  expect line 27 == "-0:01"
+  expect no line 2
+  shot "opening" of music tab, scrollbar
+  wait 4 seconds
+  expect current line == 32
+  expect line 32
 
-# Scrolled back to it, it follows again.
-hover line.33
-swipe 0 200 0.2
-expect follow == "Scroll to Now"
-swipe 0 -200 0.2
-expect line.33 != none
-expect follow == none
-wait 3
-expect line == 38
-expect line.38 != none
-expect follow == none
+e2e.test "Scrolled to somewhere else, by hand or by its scrollbar, it stays there until asked to come back"
+  expect no scroll to now
+  hover line 32
+  swipe right 0 up 600 over 0.2 seconds
+  wait 0.5 seconds
+  expect no line 32
+  expect scroll to now == "Scroll to Now"
+  shot "elsewhere" of music tab, scrollbar
+  click scroll to now
+  wait 0.5 seconds
+  expect line 32
+  expect no scroll to now
+  grab scrollbar
+  move right 0 up 200 over 0.2 seconds
+  release
+  wait 0.3 seconds
+  expect no line 32
+  expect scroll to now == "Scroll to Now"
+  shot "scrollbar" of music tab, scrollbar
+  click scroll to now
+  wait 0.5 seconds
+  expect line 32
 
-# Clicking a line elsewhere goes there, and the text follows it from then on.
-swipe 0 -200 0.2
-expect follow == "Scroll to Now"
-click line.26
-wait 0.5
-expect line == 28
-expect follow == none
+e2e.test "Scrolled back to it, it follows again"
+  hover line 32
+  swipe right 0 up 200 over 0.2 seconds
+  expect scroll to now == "Scroll to Now"
+  swipe right 0 up -200 over 0.2 seconds
+  expect line 32
+  expect no scroll to now
+  wait 3 seconds
+  expect current line == 37
+  expect line 37
+  expect no scroll to now
+
+e2e.test "Clicking a line elsewhere goes there, and the text follows it from then on"
+  swipe right 0 up -200 over 0.2 seconds
+  expect scroll to now == "Scroll to Now"
+  click line 25
+  wait 0.5 seconds
+  expect current line == 27
+  expect no scroll to now

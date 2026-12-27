@@ -18,6 +18,7 @@ use gpui::{
 use gpui_platform_apple::AppleTextSystem;
 use host::{Renderer, link};
 use image::RgbaImage;
+use language::Value;
 use library::Library;
 use std::{
     fs,
@@ -185,25 +186,52 @@ impl Session {
         self.settle()
     }
 
-    /// Performs lines of a mix, letting time pass until they are done.
-    pub fn perform(&mut self, lines: Vec<Line>) -> anyhow::Result<()> {
+    /// Performs lines of a mix, letting time pass until they are done. Each is `seen` once it is.
+    pub fn perform(
+        &mut self,
+        lines: &[Line],
+        seen: impl Fn(&Self, &Line) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         ensure!(
             !self.read(DjView::is_performing)?,
             "a mix is being performed, which this would end"
         );
-        self.window
-            .update(&mut self.cx, |view, _, cx| view.perform(lines, cx))?;
-        self.finish_performing(false)
+        self.window.update(&mut self.cx, |view, _, cx| {
+            view.perform(lines.to_vec(), cx);
+        })?;
+        let mut done = 0;
+        self.go_on(false, |session| {
+            let performed = session.read(DjView::performed)?.unwrap_or(lines.len());
+            let new = lines.get(done..performed).unwrap_or_default();
+            done = performed;
+            new.iter().try_for_each(|line| seen(session, line))
+        })
     }
 
     /// Lets time pass until nothing is left to perform. `unseen`, nothing is drawn meanwhile, as when
     /// the window is hidden: the sound is the same, and sooner ready.
     pub fn finish_performing(&mut self, unseen: bool) -> anyhow::Result<()> {
+        self.go_on(unseen, |_| Ok(()))
+    }
+
+    fn go_on(
+        &mut self,
+        unseen: bool,
+        mut watch: impl FnMut(&Self) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         /// Nothing changing for this long, it is waiting for what will not come.
         const STUCK_SECONDS: u32 = 30;
         self.recent = self.main.len();
         let mut quiet = 0;
-        while self.read(DjView::is_performing)? {
+        loop {
+            let is_performing = self.read(DjView::is_performing)?;
+            if !is_performing && let Some(problem) = self.read(|view| view.problem())? {
+                bail!("{problem}");
+            }
+            watch(self)?;
+            if !is_performing {
+                return Ok(());
+            }
             if unseen {
                 self.pass_time();
             } else {
@@ -217,10 +245,6 @@ impl Session {
                 quiet < STUCK_SECONDS * FRAMES_PER_SECOND,
                 "it goes on waiting, but nothing is to be heard"
             );
-        }
-        match self.read(|view| view.problem())? {
-            Some(problem) => bail!("{problem}"),
-            None => Ok(()),
         }
     }
 
@@ -237,6 +261,15 @@ impl Session {
         self.cx
             .simulate_window_scale_factor_change(self.window.into(), scale);
         self.settle()
+    }
+
+    /// How long something takes, by the beat of the music if it is in beats.
+    pub fn seconds(&self, long: &Value) -> anyhow::Result<f64> {
+        match long {
+            Value::Seconds(seconds) => Ok(*seconds),
+            Value::Length(beats) => Ok(beats * self.read(|view| view.snapshot().beat)?),
+            _ => bail!("{long} is not a length"),
+        }
     }
 
     /// Lets time pass: sound is rendered and the interface redraws as it would live.
@@ -281,15 +314,22 @@ impl Session {
         let mut facts = self.read(|view| facts::gather(view, &heard, self.is_redrawing))?;
         let edited = self.desk.edited();
         let edited = edited.as_ref().and_then(|path| path.file_name()?.to_str());
-        facts.insert("edited".into(), edited.into());
         let playing = self.desk.playing();
         let state = playing.as_ref().map(|playing| match playing.is_paused {
             true => "paused",
             false => "playing",
         });
-        facts.insert("media.state".into(), state.into());
         let title = playing.as_ref().map(|playing| playing.title.as_str());
-        facts.insert("media.title".into(), title.into());
+        let about = [
+            ("edited file", edited),
+            ("media state", state),
+            ("media title", title),
+        ];
+        for (name, text) in about {
+            if let Some(text) = text {
+                facts.insert(name.into(), facts::text(text));
+            }
+        }
         Ok(facts)
     }
 

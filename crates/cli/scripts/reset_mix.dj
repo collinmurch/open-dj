@@ -1,132 +1,136 @@
-# Hands can change anything while a mix goes on, and one button makes it all as written again.
-library Glass_Harbour:124:60 Night_Bus:128:60 Low_Tide:120:60
-perform mixes/bass_swap.dj
+import e2e
 
-# A deck is stopped by its own key, and the mix goes on without it.
-wait 5
-expect b.play == true
-expect reset_mix == none
-key 2
-wait 0.5
-expect a.play == false
-expect b.play == true
-expect play_all == Pause
-expect line == 17
-expect reset_mix == "Reset to Mix"
-shot stopped_deck
+e2e.test "Hands can change anything while a mix goes on, and one button makes it all as written again"
+  library "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds", "Low Tide, 120 bpm, 60 seconds"
+  perform "mixes/bass_swap.dj"
 
-# Reset, it is where the mix has got to, not where it was stopped.
-wait 0.5
-click reset_mix
-wait 0.2
-expect reset_mix == none
-expect a.play == true
-expect a.position ~ 8.5 0.1
-expect phase_error ~ 0 0.0001
+e2e.test "A deck is stopped by its own key, and the mix goes on without it"
+  wait 5 seconds
+  expect play on deck b == on
+  expect no reset to mix
+  key "2"
+  wait 0.5 seconds
+  expect play on deck a == off
+  expect play on deck b == on
+  expect play everything == "Pause"
+  expect current line == 18
+  expect reset to mix == "Reset to Mix"
+  shot "stopped_deck"
 
-# A slider stays where a hand puts it, and goes back too, even while the mix moves it.
-drag crossfader 0
-drag b.fader 0.1
-wait 0.3
-expect b.fader ~ 0.1 0.01
-expect reset_mix == "Reset to Mix"
-click reset_mix
-wait 0.1
-expect crossfader == 0.5
-expect b.fader > 0.8
-expect reset_mix == none
+e2e.test "Reset, it is where the mix has got to, not where it was stopped"
+  wait 0.5 seconds
+  click reset to mix
+  wait 0.2 seconds
+  expect no reset to mix
+  expect play on deck a == on
+  expect position on deck a == 0:08.5 within 0.1
+  expect phase error == 0 within 0.0001
 
-# Put back by hand, there is nothing to reset.
-drag crossfader 0.9
-expect reset_mix == "Reset to Mix"
-double crossfader
-wait 0.5
-expect crossfader == 0.5
-expect reset_mix == none
+e2e.test "A slider stays where a hand puts it, and goes back too, even while the mix moves it"
+  drag crossfader to a
+  drag fader on deck b to 10%
+  wait 0.3 seconds
+  expect fader on deck b == 10% within 1
+  expect reset to mix == "Reset to Mix"
+  click reset to mix
+  wait 0.1 seconds
+  expect crossfader == center
+  expect fader on deck b > 80%
+  expect no reset to mix
 
-# The button for everything stops and plays the mix, and leaves a deck as a hand has left it.
-key x
-wait 0.1
-click play_all
-wait 0.3
-expect main.peak > 0
-expect play_all == Play
-wait 2
-expect main.peak == 0
-expect redrawing == false
-expect reset_mix == "Reset to Mix"
-click play_all
-wait 0.2
-expect a.play == true
-expect b.play == false
-click play_all
-wait 0.1
+e2e.test "Put back by hand, there is nothing to reset"
+  drag crossfader to 90%
+  expect reset to mix == "Reset to Mix"
+  double click crossfader
+  wait 0.5 seconds
+  expect crossfader == center
+  expect no reset to mix
 
-# Reset while the mix is paused, it waits there without a sound.
-click reset_mix
-wait 0.3
-wait 0.5
-expect main.peak == 0
-expect reset_mix == none
-expect a.play == false
-expect b.play == false
-click play_all
-wait 0.3
-expect a.play == true
-expect b.play == true
-expect phase_error ~ 0 0.0001
-click eject_mix
+e2e.test "The button for everything stops and plays the mix, and leaves a deck as a hand has left it"
+  key "x"
+  wait 0.1 seconds
+  click play everything
+  wait 0.3 seconds
+  expect peak on main > 0%
+  expect play everything == "Play"
+  wait 2 seconds
+  expect peak on main == 0%
+  expect redrawing == off
+  expect reset to mix == "Reset to Mix"
+  click play everything
+  wait 0.2 seconds
+  expect play on deck a == on
+  expect play on deck b == off
+  click play everything
+  wait 0.1 seconds
 
-# Before a mix has been played, a deck can be tried, and the mix still waits at its start.
-drop mixes/bass_swap.dj a.deck
-wait 0.5
-expect reset_mix == none
-key 2
-wait 1
-expect a.play == true
-expect b.play == false
-expect play_all == Play
-expect line == 11
-expect main.peak > 0
-expect reset_mix == "Reset to Mix"
-click reset_mix
-wait 0.3
-expect a.play == false
-expect a.position ~ 2.19 0.01
-expect reset_mix == none
+e2e.test "Reset while the mix is paused, it waits there without a sound"
+  click reset to mix
+  wait 0.3 seconds
+  wait 0.5 seconds
+  expect peak on main == 0%
+  expect no reset to mix
+  expect play on deck a == off
+  expect play on deck b == off
+  click play everything
+  wait 0.3 seconds
+  expect play on deck a == on
+  expect play on deck b == on
+  expect phase error == 0 within 0.0001
+  click eject mix
 
-# The mix takes back whatever it says something of. This deck was played before its time.
-click play_all
-wait 0.3
-key x
-wait 0.7
-expect b.play == true
-expect reset_mix == "Reset to Mix"
-wait 4
-expect b.play == true
-expect b.position ~ 0.92 0.05
-expect reset_mix == none
-expect phase_error ~ 0 0.0001
+e2e.test "Before a mix has been played, a deck can be tried, and the mix still waits at its start"
+  drop "mixes/bass_swap.dj" on deck a
+  wait 0.5 seconds
+  expect no reset to mix
+  key "2"
+  wait 1 second
+  expect play on deck a == on
+  expect play on deck b == off
+  expect play everything == "Play"
+  expect current line == 12
+  expect peak on main > 0%
+  expect reset to mix == "Reset to Mix"
+  click reset to mix
+  wait 0.3 seconds
+  expect play on deck a == off
+  expect position on deck a == 0:02.19 within 0.01
+  expect no reset to mix
 
-# Going to a line is the mix as written there.
-key 2
-wait 0.1
-expect reset_mix == "Reset to Mix"
-click line.17
-wait 0.5
-expect a.play == true
-expect reset_mix == none
+e2e.test "The mix takes back whatever it says something of"
+  # This deck was played before its time.
+  click play everything
+  wait 0.3 seconds
+  key "x"
+  wait 0.7 seconds
+  expect play on deck b == on
+  expect reset to mix == "Reset to Mix"
+  wait 4 seconds
+  expect play on deck b == on
+  expect position on deck b == 0:00.92 within 0.05
+  expect no reset to mix
+  expect phase error == 0 within 0.0001
 
-# With the text scrolled to somewhere else, both ways back are there. One that resets also shows where.
-resize 1280 640
-key 2
-hover line.17
-swipe 0 -600 0.2
-wait 0.3
-expect follow == "Scroll to Now"
-expect reset_mix == "Reset to Mix"
-shot elsewhere
-click reset_mix
-wait 0.5
-expect follow == none
-expect reset_mix == none
+e2e.test "Going to a line is the mix as written there"
+  key "2"
+  wait 0.1 seconds
+  expect reset to mix == "Reset to Mix"
+  click line 18
+  wait 0.5 seconds
+  expect play on deck a == on
+  expect no reset to mix
+
+e2e.test "With the text scrolled to somewhere else, both ways back are there"
+  # One that resets also shows where.
+  resize 1280 by 640
+  key "2"
+  hover line 18
+  swipe right 0 up -600 over 0.2 seconds
+  wait 0.3 seconds
+  expect scroll to now == "Scroll to Now"
+  expect reset to mix == "Reset to Mix"
+  shot "elsewhere"
+  click reset to mix
+  wait 0.5 seconds
+  expect no scroll to now
+  expect no reset to mix

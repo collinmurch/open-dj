@@ -5,7 +5,7 @@ use std::{
 };
 
 /// What each crate may depend on. Widening a line here is a design decision.
-const ALLOWED: [(&str, &[&str]); 8] = [
+const ALLOWED: [(&str, &[&str]); 9] = [
     ("engine", &["libm"]),
     ("analysis", &["anyhow", "engine", "symphonia"]),
     ("library", &["analysis", "anyhow", "engine", "rusqlite"]),
@@ -14,6 +14,7 @@ const ALLOWED: [(&str, &[&str]); 8] = [
         &["anyhow", "cpal", "engine", "rtrb", "serde", "triple_buffer"],
     ),
     ("settings", &["anyhow", "serde", "toml"]),
+    ("language", &[]),
     ("desktop", &["anyhow"]),
     (
         "app",
@@ -26,6 +27,7 @@ const ALLOWED: [(&str, &[&str]); 8] = [
             "gpui",
             "gpui_platform",
             "host",
+            "language",
             "library",
             "serde",
             "serde_json",
@@ -46,6 +48,7 @@ const ALLOWED: [(&str, &[&str]); 8] = [
             "host",
             "hound",
             "image",
+            "language",
             "library",
         ],
     ),
@@ -100,7 +103,7 @@ fn tests_live_in_tests_folders() {
 
 /// The modules of each crate, from what stands by itself to what brings it all together. Each may name only
 /// what is in those before it. What it asks of the window, as a method of `DjView`, is not seen here.
-const LAYERS: [(&str, &[&str]); 8] = [
+const LAYERS: [(&str, &[&str]); 9] = [
     (
         "engine",
         &[
@@ -113,12 +116,24 @@ const LAYERS: [(&str, &[&str]); 8] = [
     ("library", &[]),
     ("host", &["bridge link output speakers"]),
     ("settings", &[]),
+    (
+        "language",
+        &[
+            "error package",
+            "value tree",
+            "structure",
+            "grammar names",
+            "help read",
+            "plan",
+            "mix",
+        ],
+    ),
     ("desktop", &["mac"]),
     (
         "app",
         &[
             "theme actions menus assets settings_store",
-            "tabs layout control keys language mix",
+            "tabs layout control mixing keys mix",
             "waveform motion",
             "state status outputs pointer hands loops keyboard",
             "widgets sliders scroll list panes dragging",
@@ -131,7 +146,7 @@ const LAYERS: [(&str, &[&str]); 8] = [
     (
         "cli",
         &[
-            "desk stage fixture facts raster film compare",
+            "desk stage fixture facts e2e expect raster film compare",
             "session script fuzz bench",
         ],
     ),

@@ -1,42 +1,44 @@
-# Files dragged in from the Finder do what they are for. Music joins the library, and goes on the deck
-# it is dropped on.
-library house:124 techno:131
-drop visitor:128 a.deck
-expect a.deck == visitor
-expect a.bpm ~ 128 0.05
-expect tracks == 3
-expect selected == visitor
-expect row.0 == house
-drop guest:120 row.0
-expect tracks == 4
-expect selected == guest
-expect a.deck == visitor
-expect b.deck == "Drag a track here"
-click a.play
-wait 0.5
-expect main.peak > 0.1
-drop guest:120 b.waveform
-expect b.deck == guest
-expect tracks == 4
-# On the line between two panes it joins the library too.
-drop extra:122 edge.mixer_right
-expect tracks == 5
-expect selected == extra
+import e2e
 
-# Whatever comes before it in the list, the same track stays selected.
-library house:124 techno:131
-click row.1
-library anthem:126 beacon:122 house:124 techno:131
-expect row.1 == beacon
-expect selected == techno
+e2e.test "Files dragged in from the Finder do what they are for"
+  # Music joins the library, and goes on the deck it is dropped on.
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  drop "visitor, 128 bpm, 40 seconds" on deck a
+  expect deck a == "visitor"
+  expect bpm on deck a == 128 within 0.05
+  expect track count == 3
+  expect selected title == "visitor"
+  expect track 0 == "house"
+  drop "guest, 120 bpm, 40 seconds" on track 0
+  expect track count == 4
+  expect selected title == "guest"
+  expect deck a == "visitor"
+  expect deck b == "Drag a track here"
+  click play on deck a
+  wait 0.5 seconds
+  expect peak on main > 10%
+  drop "guest, 120 bpm, 40 seconds" on waveform on deck b
+  expect deck b == "guest"
+  expect track count == 4
+  # On the line between two panes it joins the library too.
+  drop "extra, 122 bpm, 40 seconds" on right mixer edge
+  expect track count == 5
+  expect selected title == "extra"
 
-# A mix is loaded, and a folder is opened, even one without music.
-library Glass_Harbour:124:40 Night_Bus:128:40
-drop mixes/bass_swap.dj row.0
-wait 0.5
-expect performing == true
-expect a.play == false
-click eject_mix
-drop ../tests a.deck
-expect message == ""
-expect tracks == 0
+e2e.test "Whatever comes before it in the list, the same track stays selected"
+  library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  click track 1
+  library "anthem, 126 bpm, 40 seconds", "beacon, 122 bpm, 40 seconds", "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
+  expect track 1 == "beacon"
+  expect selected title == "techno"
+
+e2e.test "A mix is loaded, and a folder is opened, even one without music"
+  library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds"
+  drop "mixes/bass_swap.dj" on track 0
+  wait 0.5 seconds
+  expect performing == on
+  expect play on deck a == off
+  click eject mix
+  drop "../tests" on deck a
+  expect message == ""
+  expect track count == 0

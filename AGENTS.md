@@ -9,6 +9,8 @@ Each crate does one job:
 - **engine** mixes and syncs. It is pure computation: no files, threads or UI.
 - **analysis** decodes tracks, and finds their beats and waveforms.
 - **library** finds tracks and mixes, and remembers the tracks.
+- **language** reads mixes: what each line says, and when it happens. It knows of songs, decks and
+  beats, and not what any move does.
 - **settings** reads what the user has chosen, from a file that they edit.
 - **host** talks to sound devices.
 - **desktop** talks to the rest of macOS: the user's text editor, and the media keys. Its
@@ -20,7 +22,7 @@ A file is named after the one thing it does, and those in a folder of the same n
 app, `view.rs` is the window: it holds the state of each part, and draws them.
 
 The engine owns everything about the mix. The app sends it commands and draws what it reports back. A mix
-(`mixes/*.dj`) is parsed by the app and performed by the engine, so it keeps time whatever the interface
+(`mixes/*.dj`) is read by the app and performed by the engine, so it keeps time whatever the interface
 is doing. Beside what is heard it keeps the mix as `written`, which hands never touch: moments come when
 they do there, whatever differs from it has strayed, and a reset goes back to it. Its `Timeline` is the
 short way to any line, and must stay small however long a mix is. Slow work, such as reading files, never
@@ -76,11 +78,12 @@ that a new control has nothing to choose:
 - `crates/cli/tests/architecture.rs` and the `clippy.toml` files say what may use what, where things
   belong and how big they get. When one stops you, do what its message says rather than widen it. When a
   mistake could happen again, make it impossible, or else a lint. Write it here only if neither will do.
-- Scripts, mixes, random use and `dj repl`, for trying things by hand, all speak one language. Mixes
-  have only its musical half; hands, devices and checks are for scripts. In a script a move needs no
-  moment, as it happens when it is reached. There is one way to say everything. A new control
-  works in it as soon as the app defines the control and what it shows. Extend the language only for
-  a new kind of gesture, device or measurement.
+- Mixes, scripts, random use and `dj repl` speak one language. Read
+  [its README](crates/language/README.md) before changing it: it has the principles, how packages work, and
+  what to ask before adding a word. A change to the language, its parser or its packages is not done until
+  that README is true of it, in the same commit. If a principle is in the way, ask before bending it.
+- Words are declared as data: those of any mix in the app's `mixing.rs`, those of scripts in the cli's
+  `e2e.rs`. A new control works in both as soon as the app defines it, its scale and what it shows.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.
 - Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.

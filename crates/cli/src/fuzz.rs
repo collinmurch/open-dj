@@ -2,6 +2,7 @@ use crate::Script;
 use anyhow::{Context as _, ensure};
 use app::{CHORDS, Control, DeckControl, Edge, KEYMAP};
 use engine::DeckId;
+use language::Value;
 use std::path::PathBuf;
 
 /// Uses the interface at random and checks what must always be true. The error is a script that
@@ -10,10 +11,11 @@ pub fn fuzz(output: PathBuf, seed: u64, steps: usize) -> anyhow::Result<()> {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut script = Script::new(output, None)?;
     let setup = [
-        "library a-title-far-too-long-to-fit-across-the-width-of-a-single-deck-panel:124:12 two:128:15 three:90:9",
-        "press tab\nkey q\nlift tab",
-        "key down",
-        "press tab\nkey a\nlift tab",
+        "library \"a-title-far-too-long-to-fit-across-the-width-of-a-single-deck-panel, 124 bpm, 12 \
+         seconds\", \"two, 128 bpm, 15 seconds\", \"three, 90 bpm, 9 seconds\"",
+        "press \"tab\"\nkey \"q\"\nlift \"tab\"",
+        "key \"down\"",
+        "press \"tab\"\nkey \"a\"\nlift \"tab\"",
     ];
     let mut history = Vec::new();
     for step in 0..steps {
@@ -31,7 +33,11 @@ pub fn fuzz(output: PathBuf, seed: u64, steps: usize) -> anyhow::Result<()> {
         line.lines()
             .try_for_each(|line| script.line(line))
             .and_then(|()| check(&script))
-            .with_context(|| format!("seed {seed} broke with:\n{}", history.join("\n")))?;
+            .with_context(|| {
+                let lines = history.iter().flat_map(|line| line.lines());
+                let lines = lines.map(|line| format!("  {line}\n")).collect::<String>();
+                format!("seed {seed} broke with:\n{}{lines}", Script::HEAD)
+            })?;
     }
     Ok(())
 }
@@ -87,14 +93,14 @@ fn check(script: &Script) -> anyhow::Result<()> {
 }
 
 const RARE: [&str; 8] = [
-    "unplug Speakers\nwait 2.1\nplug Speakers",
-    "hover a.overview",
+    "unplug \"Speakers\"\nwait 2.1 seconds\nplug \"Speakers\"",
+    "hover overview on deck a",
     "restart",
-    "media play_pause",
-    "choose View > Music",
-    "resize 1152 640",
-    "resize 1280 800",
-    "resize 1728 1080",
+    "media toggle",
+    "choose \"View\", \"Music\"",
+    "resize 1152 by 640",
+    "resize 1280 by 800",
+    "resize 1728 by 1080",
 ];
 
 struct Random(u64);
@@ -123,6 +129,7 @@ impl Random {
         let control = controls[self.below(controls.len())];
         let (key, _) = KEYMAP[self.below(KEYMAP.len())];
         let tenths = self.below(11) as f64 / 10.0;
+        let long = Value::Seconds(tenths.max(0.1));
         let deck = DeckId::ALL[self.below(2)];
         let waveform = Control::Deck(deck, DeckControl::Waveform);
         let panel = Control::Deck(deck, DeckControl::Panel);
@@ -130,31 +137,35 @@ impl Random {
         let edge = Control::Edge(Edge::ALL[self.below(Edge::ALL.len())]);
         let distance = self.below(801) as i64 - 400;
         match self.below(11) {
-            0 => format!("wait {tenths}"),
-            1 if control.resting_fraction().is_some() && stays(control) => {
-                format!("drag {control} {tenths}")
+            0 => format!("wait {long}"),
+            1 if let Some(scale) = control.scale().filter(|_| stays(control))
+                && control.rest().is_some() =>
+            {
+                let level = scale.write(scale.amount(tenths));
+                format!("drag {control} to {level}")
             }
             1 => format!("click {control}"),
             2 if on_screen(waveform) => {
-                format!("grab {waveform}\nmove {distance} 0 {tenths}\nrelease")
+                format!("grab {waveform}\nmove right {distance} up 0 over {long}\nrelease")
             }
             3 if on_screen(row) => format!("grab {row}\nhover {panel}\nrelease"),
             4 => RARE[self.below(RARE.len())].into(),
             6 => {
                 let up = self.below(801) as i64 - 400;
-                format!("press {key}\nswipe {distance} {up} {tenths}\nlift {key}")
+                let swipe = format!("swipe right {distance} up {up} over {long}");
+                format!("press \"{key}\"\n{swipe}\nlift \"{key}\"")
             }
             7 => {
                 let (held, key, _) = CHORDS[self.below(CHORDS.len())];
-                format!("press {held}\nkey {key}\nlift {held}")
+                format!("press \"{held}\"\nkey \"{key}\"\nlift \"{held}\"")
             }
             9 if on_screen(edge) => {
                 let up = self.below(801) as i64 - 400;
-                format!("grab {edge}\nmove {distance} {up} {tenths}\nrelease")
+                format!("grab {edge}\nmove right {distance} up {up} over {long}\nrelease")
             }
-            8 => format!("key shift-{key}"),
-            5 => format!("hold {key} {tenths}"),
-            _ => format!("key {key}"),
+            8 => format!("key \"shift-{key}\""),
+            5 => format!("hold \"{key}\" for {long}"),
+            _ => format!("key \"{key}\""),
         }
     }
 }

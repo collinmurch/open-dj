@@ -1,74 +1,80 @@
-# A track can be pulled along by its waveform. At normal speed 160 pixels are one second.
-library house:120 techno:126
-double row.0
-double row.1
-wait 0.2
+import e2e
 
-# Stopped: it moves, is heard moving, and stays where it is let go.
-grab a.waveform
-move -320 0 1
-expect a.held == true
-expect a.position ~ 2 0.05
-expect main.peak > 0.05
-wait 0.2
-wait 1
-expect main.peak < 0.001
-release
-expect a.held == false
-expect a.play == false
-expect a.position ~ 2 0.02
-grab a.waveform
-move 160 0 0.5
-release
-expect a.position ~ 1 0.03
+e2e.test "A track can be pulled along by its waveform"
+  # At normal speed 160 pixels are one second.
+  library "house, 120 bpm, 40 seconds", "techno, 126 bpm, 40 seconds"
+  double click track 0
+  double click track 1
+  wait 0.2 seconds
 
-# A click brings that moment to the playhead.
-click a.waveform
-expect a.position ~ 1 0.03
+e2e.test "Stopped"
+  # it moves, is heard moving, and stays where it is let go.
+  grab waveform on deck a
+  move right -320 up 0 over 1 second
+  expect held on deck a == on
+  expect position on deck a == 0:02 within 0.05
+  expect peak on main > 5%
+  wait 0.2 seconds
+  wait 1 second
+  expect peak on main < 0.1%
+  release
+  expect held on deck a == off
+  expect play on deck a == off
+  expect position on deck a == 0:02 within 0.02
+  grab waveform on deck a
+  move right 160 up 0 over 0.5 seconds
+  release
+  expect position on deck a == 0:01 within 0.03
 
-# Playing: it waits in the hand, then plays on.
-click a.play
-wait 1
-grab a.waveform
-move -1 0 0.1
-move -4 0 0.1
-wait 0.2
-wait 0.8
-expect a.position ~ 2.2 0.1
-expect main.peak < 0.001
-release
-wait 1
-expect a.position ~ 3.2 0.1
-expect main.peak > 0.1
+e2e.test "A click brings that moment to the playhead"
+  click waveform on deck a
+  expect position on deck a == 0:01 within 0.03
 
-# Synced: whichever is pulled, it lands on the beat, and the other never stops or jumps.
-click b.play
-click b.sync
-wait 1
-expect phase_error ~ 0 0.0001
-grab b.waveform
-move -200 0 0.5
-wait 0.5
-expect main.gap_ms < 5
-release
-wait 0.5
-expect main.gap_ms < 5
-expect phase_error ~ 0 0.0001
-expect b.sync == true
-expect a.position ~ 5.9 0.02
-grab a.waveform
-move -333 0 0.5
-expect b.bpm ~ 120 0.02
-release
-wait 0.5
-expect phase_error ~ 0 0.0001
-expect b.bpm ~ 120 0.02
-expect b.position ~ 3.774 0.02
+e2e.test "Playing"
+  # it waits in the hand, then plays on.
+  click play on deck a
+  wait 1 second
+  grab waveform on deck a
+  move right -1 up 0 over 0.1 seconds
+  move right -4 up 0 over 0.1 seconds
+  wait 0.2 seconds
+  wait 0.8 seconds
+  expect position on deck a == 0:02.2 within 0.1
+  expect peak on main < 0.1%
+  release
+  wait 1 second
+  expect position on deck a == 0:03.2 within 0.1
+  expect peak on main > 10%
 
-# The overview shows where a click will go, and goes there on the beat.
-hover b.overview
-shot pointing a.waveform b.waveform
-click b.overview
-wait 0.5
-expect b.position ~ 20.5 0.5
-expect phase_error ~ 0 0.0001
+e2e.test "Synced"
+  # whichever is pulled, it lands on the beat, and the other never stops or jumps.
+  click play on deck b
+  click sync on deck b
+  wait 1 second
+  expect phase error == 0 within 0.0001
+  grab waveform on deck b
+  move right -200 up 0 over 0.5 seconds
+  wait 0.5 seconds
+  expect gap on main < 5ms
+  release
+  wait 0.5 seconds
+  expect gap on main < 5ms
+  expect phase error == 0 within 0.0001
+  expect sync on deck b == on
+  expect position on deck a == 0:05.9 within 0.02
+  grab waveform on deck a
+  move right -333 up 0 over 0.5 seconds
+  expect bpm on deck b == 120 within 0.02
+  release
+  wait 0.5 seconds
+  expect phase error == 0 within 0.0001
+  expect bpm on deck b == 120 within 0.02
+  expect position on deck b == 0:03.774 within 0.02
+
+e2e.test "The overview shows where a click will go, and goes there on the beat"
+  hover overview on deck b
+  shot "pointing" of waveform on deck a, waveform on deck b
+  click overview on deck b
+  wait 0.5 seconds
+  expect position on deck b == 0:20.5 within 0.5
+  expect phase error == 0 within 0.0001

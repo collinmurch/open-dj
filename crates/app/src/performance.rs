@@ -1,11 +1,11 @@
 //! Performs a mix: hands it to the engine a little ahead of time, and goes to any line of it.
 
+mod beside;
 mod going;
 
 use crate::{
     Control, DjView,
-    language::{Act, Line},
-    mix::Mix,
+    mix::{Act, Line, Mix},
     page::Page,
     rehearsal::{AHEAD, Load, Rehearsal},
     tabs::Tab,
@@ -36,6 +36,8 @@ pub(crate) struct Performance {
     sent: usize,
     /// How many of those it has finished.
     pub(crate) performed: usize,
+    /// How many seconds ago the last moment was that it waited for.
+    waited: f64,
     /// What the engine reports is about this score, not the one before.
     pub(crate) is_ready: bool,
     next: Next,
@@ -138,9 +140,9 @@ impl DjView {
         cx.spawn(async move |view, cx| {
             let mix = read.await;
             view.update(cx, |view, cx| match mix {
-                Ok((title, Mix { text, lines })) => {
-                    let page = Page::new(title.into(), &text, &lines);
-                    view.start_performing(Some(page), lines, waits, cx);
+                Ok((title, mix)) => {
+                    let page = Page::new(title.into(), &mix);
+                    view.start_performing(Some(page), mix.lines, waits, cx);
                 }
                 Err(error) => view.report(error, cx),
             })
@@ -186,6 +188,7 @@ impl DjView {
             loads: None,
             sent: 0,
             performed: 0,
+            waited: 0.0,
             is_ready: false,
             next: Next::Unread,
             target: 0,
@@ -235,6 +238,11 @@ impl DjView {
 
     pub fn is_performing(&self) -> bool {
         self.performance.is_some()
+    }
+
+    /// How many lines of what is being performed have been.
+    pub fn performed(&self) -> Option<usize> {
+        Some(self.performance.as_ref()?.performed)
     }
 
     /// The line of the mix that is marked, counted from 1.
@@ -314,6 +322,7 @@ impl DjView {
         {
             let step = match &line.act {
                 Act::Step(step) => step.clone(),
+                Act::Say(_) | Act::Block(..) => Step::Event,
                 Act::Load(deck, _) => match self.next_track(performance, cx) {
                     Some(track) => Step::Deck(*deck, DeckCommand::Load(track)),
                     None => break,
@@ -339,6 +348,7 @@ impl DjView {
         }
         let before = performance.performed;
         performance.performed = (self.snapshot.performed as usize).min(performance.sent);
+        performance.waited = self.snapshot.waited;
         for index in before..performance.performed {
             let line = &performance.lines[index];
             if let Some(deck) = line.act.deck() {
@@ -348,8 +358,8 @@ impl DjView {
                     performance.skipped.insert(index);
                 }
             }
-            if let Some((control, pace)) = line.shows {
-                let lasts = match pace {
+            for control in line.shows.iter().copied() {
+                let lasts = match line.pace {
                     Pace::Gentle => 0.0,
                     Pace::Seconds(seconds) => seconds,
                     Pace::Beats(beats) => beats * self.snapshot.beat,

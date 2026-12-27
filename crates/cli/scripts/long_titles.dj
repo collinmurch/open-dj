@@ -1,25 +1,27 @@
-# Titles too long for a deck are cut short, and push nothing off the screen.
-library An-Artist-And-Another-Artist-With-A-Remarkably-Long-Title-(Official-Extended-Visualiser):128 Second-Artist-The-Equally-Long-Goodbye-(feat.-Somebody-Else)-(Official-Visualiser):120
-press tab
-key q
-lift tab
-key down
-press tab
-key a
-lift tab
-click b.play
-click b.sync
-drag a.tempo 0.6
-drag b.tempo 0.4
-expect b.play == true
-click b.play
-shot decks
+import e2e
 
-# The smallest window the app allows.
-resize 1152 640
-click b.play
-drag a.overview 0.4
-drag b.tempo 0.6
-drag crossfader 0.8
-click row.1
-shot smallest
+e2e.test "Titles too long for a deck are cut short, and push nothing off the screen"
+  library "An-Artist-And-Another-Artist-With-A-Remarkably-Long-Title-(Official-Extended-Visualiser), 128 bpm, 40 seconds", "Second-Artist-The-Equally-Long-Goodbye-(feat.-Somebody-Else)-(Official-Visualiser), 120 bpm, 40 seconds"
+  press "tab"
+  key "q"
+  lift "tab"
+  key "down"
+  press "tab"
+  key "a"
+  lift "tab"
+  click play on deck b
+  click sync on deck b
+  drag tempo on deck a to +2%
+  drag tempo on deck b to -2%
+  expect play on deck b == on
+  click play on deck b
+  shot "decks"
+
+e2e.test "The smallest window the app allows"
+  resize 1152 by 640
+  click play on deck b
+  drag overview on deck a to 40%
+  drag tempo on deck b to +2%
+  drag crossfader to 80%
+  click track 1
+  shot "smallest"

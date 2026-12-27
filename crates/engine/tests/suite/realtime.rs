@@ -69,7 +69,6 @@ fn rendering_never_touches_the_heap() {
         Fader(0.5, Pace::Beats(1.0)),
         TrimDb(3.0, Pace::Gentle),
         Tempo(1.05, Pace::Gentle),
-        Bpm(126.0, Pace::Seconds(0.1)),
         Filter(-0.5, Pace::Gentle),
         Loop(Some(0.25)),
         Roll(Some(0.125)),
@@ -94,6 +93,7 @@ fn rendering_never_touches_the_heap() {
         Step::Wait(Moment::Beats(1.0)),
         Step::Deck(B, Load(fourth)),
         Step::Crossfader(0.2, Pace::Beats(2.0)),
+        Step::Bpm(126.0, Pace::Seconds(0.1)),
         Step::Wait(Moment::Seconds(9.0)),
     ];
     render(&mut rig, &mut score.map(Command::Later).into_iter());
