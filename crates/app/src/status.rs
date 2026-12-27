@@ -9,14 +9,14 @@ const SHOWN_SECONDS: u64 = 8;
 #[derive(Debug)]
 pub(crate) struct Status {
     problem: Option<SharedString>,
-    _timer: Task<()>,
+    timer: Task<()>,
 }
 
 impl Status {
     pub(crate) fn new() -> Self {
         Self {
             problem: None,
-            _timer: Task::ready(()),
+            timer: Task::ready(()),
         }
     }
 
@@ -29,7 +29,7 @@ impl DjView {
     /// Tells the user something went wrong, for a while.
     pub(crate) fn report(&mut self, problem: impl Into<anyhow::Error>, cx: &mut Context<Self>) {
         self.status.problem = Some(format!("{:#}", problem.into()).into());
-        self.status._timer = cx.spawn(async move |view, cx| {
+        self.status.timer = cx.spawn(async move |view, cx| {
             let wait = Duration::from_secs(SHOWN_SECONDS);
             cx.background_executor().timer(wait).await;
             view.update(cx, |view, cx| {

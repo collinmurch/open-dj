@@ -22,18 +22,18 @@ fuzz` is for whatever takes input.
 `dj repl` before writing a script, then keep a script to what matters: it does one thing a user would,
 and expects what they would see or hear.
 
-- `make e2e E2E=script` runs one. Its screenshots, sound, and what went wrong are in `target/dj`.
-- `make film E2E=script` also makes a video of it, with its sound.
+- `make e2e E2E=crates/cli/scripts/NAME.dj` runs one. Its screenshots, sound, and what went wrong are in `target/dj`.
+- `make film E2E=...` also makes a video of it, with its sound.
 - `shot NAME CONTROL...` keeps only the part of the window with those controls. Prefer it, as a screenshot
   of everything changes with everything. Name none when it is the whole window that matters.
-- The sound of a script is the same each time, so compare `target/dj/*/main.wav` from before a refactor
-  and after it.
+- The sound of a script is the same each time, so compare `target/dj/*/main.wav` from `make e2e` before a
+  refactor and after it. Filming cuts it a little shorter.
 
 ## Looking
 
 Open each picture. A test only says that it changed; you say whether it is right. Look at what was meant
 to change, then at everything else: what is cut off, out of line, too faint, or no longer there. Look at
 frames of a film from before, during and after what moves:
-`ffmpeg -i film.mp4 -vf fps=4,scale=640:-1,tile=4x4 frames.png`.
+`ffmpeg -i film.mp4 -vf fps=4,scale=640:-1,tile=4x4 frames%d.png`.
 
 `make bless` only after that. After a rebase, take the screenshots of `main`, bless again, and look again.

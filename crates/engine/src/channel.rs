@@ -1,5 +1,5 @@
 use crate::{
-    DeckCommand, Frame,
+    Frame,
     dsp::{Dial, Echo, Eq, Filter, Smooth, db_to_gain},
     range,
 };
@@ -42,17 +42,8 @@ impl Channel {
         self.echo.set_sample_rate(sample_rate);
     }
 
-    /// Does what is asked of a deck that is about its channel. `beat` is how many seconds one lasts.
-    pub fn apply(&mut self, command: DeckCommand, beat: f64) {
-        match command {
-            DeckCommand::ToggleMonitor => self.monitor.target = 1.0 - self.monitor.target,
-            DeckCommand::TrimDb(db, pace) => self.trim_db.go(db, pace.seconds(beat)),
-            DeckCommand::EqDb(band, db, pace) => self.eq.go(band, db, pace.seconds(beat)),
-            DeckCommand::Fader(level, pace) => self.fader.go(level, pace.seconds(beat)),
-            DeckCommand::Filter(amount, pace) => self.filter.dial.go(amount, pace.seconds(beat)),
-            DeckCommand::Echo(amount, pace) => self.echo.dial.go(amount, pace.seconds(beat)),
-            _ => {}
-        }
+    pub fn toggle_monitor(&mut self) {
+        self.monitor.target = 1.0 - self.monitor.target;
     }
 
     pub fn is_monitored(&self) -> bool {

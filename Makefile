@@ -15,7 +15,7 @@ help:
 	@echo "make app                  build Open DJ.app in target, to put in Applications"
 	@echo "make check                everything that must pass: format, lints, tests, e2e"
 	@echo "make e2e [E2E=script]     only the end-to-end scripts; what they saw and heard is in target/dj"
-	@echo "make film E2E=script       the same, and a video of each with its sound; needs ffmpeg"
+	@echo "make film [E2E=script]    the same, and a video of each with its sound; needs ffmpeg"
 	@echo "make bless [E2E=script]   approve how they look now"
 	@echo "make screenshot           retake the picture in the README"
 	@echo "make mix MIX=file MUSIC=folder [RECORDING=file START=seconds]"

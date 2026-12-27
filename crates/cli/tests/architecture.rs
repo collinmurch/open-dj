@@ -98,13 +98,13 @@ fn tests_live_in_tests_folders() {
     }
 }
 
-/// The modules of each crate, from what stands by itself to what brings it all together. Each may use only
-/// those before it.
+/// The modules of each crate, from what stands by itself to what brings it all together. Each may name only
+/// what is in those before it. What it asks of the window, as a method of `DjView`, is not seen here.
 const LAYERS: [(&str, &[&str]); 8] = [
     (
         "engine",
         &[
-            "range track command dsp snapshot",
+            "track command dsp snapshot",
             "tempo channel headphones score",
             "deck sync mixer timeline",
         ],
@@ -119,8 +119,8 @@ const LAYERS: [(&str, &[&str]); 8] = [
         &[
             "theme actions menus assets settings_store",
             "tabs layout control keys language mix",
-            "waveform motion outputs state status",
-            "pointer hands loops keyboard",
+            "waveform motion",
+            "state status outputs pointer hands loops keyboard",
             "widgets sliders scroll list panes dragging",
             "deck mixer title_bar sidebar",
             "rehearsal page performance playback mix_panel",
@@ -137,16 +137,17 @@ const LAYERS: [(&str, &[&str]); 8] = [
     ),
 ];
 
-/// What a module may use though it comes later.
-const EXCEPTIONS: [(&str, &str); 2] = [
+/// What a module may use though it comes later, and, if it `goes_on`, those after that module too.
+const EXCEPTIONS: [(&str, &str, bool); 2] = [
     // One that has rehearsed takes over from the one that plays.
-    ("command", "Engine"),
-    // Every part of the window adds to it what it does there.
-    ("*", "DjView"),
+    ("command", "Engine", false),
+    // Every part of the window adds to it what it does there. Those before know of no window.
+    ("state", "DjView", true),
 ];
 
 #[test]
 fn modules_use_only_those_before_them() {
+    assert_eq!(LAYERS.map(|(name, _)| name), ALLOWED.map(|(name, _)| name));
     for (name, layers) in LAYERS {
         let order = layers.join(" ");
         let order = order.split(' ').filter(|module| !module.is_empty());
@@ -158,6 +159,10 @@ fn modules_use_only_those_before_them() {
             Some((module, path, source))
         });
         let files = files.collect::<Vec<_>>();
+        for module in &order {
+            let exists = files.iter().any(|(other, ..)| other == module);
+            assert!(exists, "{name} has no `{module}`: take it out of `LAYERS`");
+        }
         let root = files.iter().find(|(module, ..)| *module == "lib");
         let root = root.map_or("", |(.., source)| source.as_str());
         // Which module has what the crate offers under its own name.
@@ -180,8 +185,11 @@ fn modules_use_only_those_before_them() {
                 "{path}: write `crate::`, so that this test sees what it uses"
             );
             for used in source.split("crate::").skip(1).flat_map(first_names) {
-                let excused =
-                    |(who, what): &(&str, &str)| *what == used && ["*", module].contains(who);
+                let excused = |(who, what, goes_on): &(&str, &str, bool)| {
+                    let from = order.iter().position(|other| other == who);
+                    *what == used
+                        && from.is_some_and(|from| from == place || *goes_on && from < place)
+                };
                 let home = homes.get(used).copied().unwrap_or(used);
                 let later = order[place + 1..].contains(&home);
                 assert!(
@@ -215,6 +223,22 @@ fn first_names(path: &str) -> Vec<&str> {
     names.filter(|name| !name.is_empty()).collect()
 }
 
+/// Clippy cannot tell these from what is asked of `theme.rs`.
+#[test]
+fn only_the_theme_makes_colours_and_text_sizes() {
+    for (path, source) in sources(&["src"]) {
+        // It may return one.
+        let source = source.replace("-> Hsla {", "");
+        let is_told = path.starts_with("app/") && path != "app/src/theme.rs";
+        for made in ["Hsla {", "Rgba {", "text_size(px("] {
+            assert!(
+                !is_told || !source.contains(made),
+                "{path}: `{made}`: give it a name in `theme.rs`, by what it is for"
+            );
+        }
+    }
+}
+
 /// A part that does one thing is read in one go.
 #[test]
 fn files_and_structs_are_small() {
@@ -233,7 +257,13 @@ fn files_and_structs_are_small() {
                 continue;
             }
             let body = lines.by_ref().take_while(|line| line.trim() != "}");
-            let fields = body.filter(|line| line.ends_with(',') && line.contains(": "));
+            // Not the rest of a type that goes over several lines, which is further in.
+            let indent = line.len() - line.trim_start().len() + 4;
+            let is_field = |line: &&str| {
+                let name = line.get(indent..).unwrap_or_default();
+                name.starts_with(|first: char| first.is_alphabetic()) && name.contains(':')
+            };
+            let fields = body.filter(is_field);
             let fields = fields.count();
             assert!(
                 fields <= MOST_FIELDS,

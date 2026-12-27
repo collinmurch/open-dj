@@ -128,15 +128,7 @@ impl Deck {
                     self.motion.set(1.0);
                 }
             }
-            DeckCommand::JumpBeats(beats) => {
-                if let Some(track) = &self.track
-                    && let Some(grid) = &track.grid
-                {
-                    let target = grid.frame_at(grid.beat_at(self.position) + beats);
-                    let target = target.clamp(0.0, track.len());
-                    self.seek(target);
-                }
-            }
+            DeckCommand::JumpBeats(beats) => self.jump_beats(beats),
             DeckCommand::Tempo(tempo, pace) => self.tempo.go(tempo, pace, beat),
             DeckCommand::Bpm(bpm, pace) => {
                 if let Some(native) = self.native_bpm() {
@@ -151,12 +143,16 @@ impl Deck {
                 let most = STEEPEST_BEND * BEND_SECONDS;
                 self.bend = (self.bend + seconds).clamp(-most, most);
             }
-            DeckCommand::ToggleMonitor
-            | DeckCommand::TrimDb(..)
-            | DeckCommand::EqDb(..)
-            | DeckCommand::Fader(..)
-            | DeckCommand::Filter(..)
-            | DeckCommand::Echo(..) => self.channel.apply(command, beat),
+            DeckCommand::ToggleMonitor => self.channel.toggle_monitor(),
+            DeckCommand::TrimDb(db, pace) => self.channel.trim_db.go(db, pace.seconds(beat)),
+            DeckCommand::EqDb(band, db, pace) => self.channel.eq.go(band, db, pace.seconds(beat)),
+            DeckCommand::Fader(level, pace) => self.channel.fader.go(level, pace.seconds(beat)),
+            DeckCommand::Filter(amount, pace) => {
+                self.channel.filter.dial.go(amount, pace.seconds(beat));
+            }
+            DeckCommand::Echo(amount, pace) => {
+                self.channel.echo.dial.go(amount, pace.seconds(beat));
+            }
             // Sync sets the tempo from here on.
             DeckCommand::ToggleSync | DeckCommand::Sync(_) => self.tempo.settle(),
         }
@@ -187,6 +183,15 @@ impl Deck {
         self.playing = !self.playing;
         self.resumes = false;
         self.fade = 0.0;
+    }
+
+    fn jump_beats(&mut self, beats: f64) {
+        if let Some(track) = &self.track
+            && let Some(grid) = &track.grid
+        {
+            let target = grid.frame_at(grid.beat_at(self.position) + beats);
+            self.seek(target.clamp(0.0, track.len()));
+        }
     }
 
     fn grab(&mut self) {
