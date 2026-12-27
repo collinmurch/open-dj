@@ -1,304 +1,314 @@
 # Eight songs in thirteen minutes, after Crossfader's "How To Mix Tech & Deep House on the DDJ-FLX4".
 # https://www.youtube.com/watch?v=vpIXTmMvEPg
+# Two hands can play all of it: no more than two things are touched at once, and
+# knobs are turned, not flipped; an echo is a button. Every trim is down, to leave room for two songs.
 
 section "Start in the break"
 
-prepare somebody "Somebody That I Used To Know" on deck a
-  bpm to 127.03
+prepare "Somebody That I Used To Know" as somebody on deck a
+  trim to -3db
   cue at 2:25
+  mark 2:43.2 as last_beat
+  mark 3:28.4 as second_drop
 
 # It will come in underneath: no bass, and quiet in the middle.
-prepare sugar "I Love You So" on deck b
-  sync to somebody
+prepare "I Love You So" as sugar on deck b
+  trim to -3db
   low to off
   mid to -7db
   high to -5db
   cue at 0:31
+  mark 1:48.3 as verse
+  mark 2:19.3 as last_chorus
+  mark 3:05.8 as outro
 
 at start
-  somebody.play on
+  tempo to 127.03
+  somebody.play
+  # Thin the break out, so that the drop has something to bring back.
+  after 4 bars
+    somebody.filter to +60% over 5 bars
 
-# Thin the break out until the drop.
-then after 4 bars
-  somebody.filter to +60% over 5 bars
-at somebody 2:43.7
-  somebody.filter snap to center
+# Open up on the last beat before the drop, so that all of the drop is heard.
+at somebody.last_beat
+  somebody.filter to center over 1 beat
 
 section "Slip the second song in"
 
-# On the second drop.
-at somebody 3:28.4
-  sugar.play on
-then after 6 bars
-  sugar.mid to flat over 2 bars
-  sugar.high to flat over 2 bars
-
-# Let them share the bass.
-then after 2 bars
-  somebody.low to -5db over 1 beat
-  sugar.low to -5db over 1 beat
-
-section "Trap the old song"
-
-# The loop gets shorter as the filter closes, until the drop.
-then after 3 bars
-  somebody.filter to -75% over 4 bars
-  somebody.loop 1 beat
-then after 1 bar
-  somebody.loop 1/2 beat
-then after 1 bar
-  somebody.loop 1/4 beat
-then after 1 bar
-  somebody.loop 1/8 beat
-then after 1 bar
-  somebody.fader to off over 1 bar
-then after 1 bar
-  somebody.play off
-  sugar.low snap to flat
+# Its first beats are only drums, so they go under the second drop.
+at somebody.second_drop
+  sugar.play
+  after 6 bars
+    sugar.mid to flat over 2 bars
+    sugar.high to flat over 2 bars
+  # Two whole basses would be too much, so each gives up some.
+  after 8 bars
+    somebody.low to -5db over 1 beat
+    sugar.low to -5db over 1 beat
+  # Trap the old song: one hand shortens the loop, the other closes the filter, until the drop.
+  after 11 bars
+    somebody.loop 1 beat
+    somebody.filter to -75% over 4 bars
+  after 12 bars
+    somebody.loop 1/2 beat
+  after 13 bars
+    somebody.loop 1/4 beat
+  after 14 bars
+    somebody.loop 1/8 beat
+  after 15 bars
+    somebody.fader to off over 1 bar
+  # The bass is all the new song's as it drops.
+  after 16 bars
+    somebody.stop
+    sugar.low to flat over 1 beat
 
 section "Trade the bass"
 
-prepare future "Future Avenue" on deck a
-  sync to sugar
+prepare "Future Avenue" as future on deck a
+  trim to -3db
   low to off
   fader to off
   cue at 4:05.8
+  mark 5:07.2 as outro
 
 # Let the song play, then go to its last chorus.
-at sugar 1:48.3
-  sugar.jump to 2:19.3
+at sugar.verse
+  sugar.jump to last_chorus
 
-# Bring the third song in.
-at sugar 3:05.8
-  future.play on
-then after 3 bars
-  future.fader to 50% over 2 bars
-then after 5 bars
-  sugar.fader to 70% over 3 bars
-then after 3 bars
-  future.fader to full over 1 beat
-
-# Clear the old song out before the drop.
-then after 1 bar
-  future.low to flat over 2 beats
-  sugar.low to off over 2 beats
-  sugar.fader to off over 4 bars
-then after 4 bars
-  sugar.play off
+at sugar.outro
+  future.play
+  after 3 bars
+    future.fader to 50% over 2 bars
+  after 8 bars
+    sugar.fader to 70% over 3 bars
+  after 11 bars
+    future.fader to full over 1 beat
+  # A hand on each bass, and then one to clear the old song out before the drop.
+  after 12 bars
+    sugar.low to off over 2 beats
+    future.low to flat over 2 beats
+  after 13 bars
+    sugar.fader to off over 3 bars
+  after 16 bars
+    sugar.stop
 
 section "Play a bar like an instrument"
 
-prepare musica "Musica" on deck b
-  sync to future
+prepare "Musica" as musica on deck b
+  trim to -3db
   fader to 60%
   cue at 2:34.3
   loop 1 bar
+  mark 3:35.2 as break
+  mark 4:24.8 as short_of_drop
+  mark 4:40 as drop
 
-# One bar of the next song: its own note, then five semitones higher.
-at future 5:07.2
-  musica.play on
+# One bar of the next song: its own note, then five semitones higher, from a pad.
+at future.outro
+  musica.play
   musica.fader to 35% over 16 bars
-every 2 bars, 8 times
-  on beat 5
-    musica.key to +5 semitones for 1 bar
-
-# Take it away, then bring it back to stay as the loop lets go.
-then
-  musica.fader snap to off
-then after 6 bars
-  musica.fader to full over 1 bar
-then after 1 bar
-  musica.loop off
-  future.low to off over 1 beat
-then after 1 bar
-  future.fader to off over 16 bars
-then after 16 bars
-  future.play off
+  every 2 bars for 16 bars
+    on beat 5
+      musica.key to +5 semitones for 1 bar
+  # Take it away, then bring it back to stay as the loop lets go.
+  after 16 bars
+    musica.fader to off
+  after 22 bars
+    musica.fader to full over 1 bar
+  after 23 bars
+    musica.loop off
+    future.low to off over 1 beat
+  after 24 bars
+    future.fader to off over 16 bars
+  after 40 bars
+    future.stop
 
 section "Let an echo carry the old song out"
 
-prepare steppa "Dance To The Music" on deck a
-  sync to musica
+prepare "Dance To The Music" as steppa on deck a
+  trim to -3db
   low to off
   fader to 25%
   cue at 1:01
+  mark 1:46.7 as groove
 
 # Empty out the break, and let it fill up again.
-at musica 3:35.2
+at musica.break
   musica.filter to +40% over 2 bars
-then after 2 bars
-  musica.filter to center over 3 bars
+  after 2 bars
+    musica.filter to center over 3 bars
 
-# Skip ahead eight bars as the next song starts.
-at musica 4:24.8
-  musica.jump to 4:40
-  steppa.play on
-  steppa.fader to full over 8 bars
-then after 7 bars
-  musica.fader to 70% over 1 bar
-then after 1 bar
-  steppa.low snap to flat
-
-# Catch the old song in one beat, until the drop.
-then after 4 bars
-  musica.loop 1 beat
-  musica.filter to +50% over 2 bars
-then after 2 bars
-  musica.loop 1/2 beat
-  musica.fader snap to full
-  musica.echo snap to 60%
-then after 1 bar
-  musica.loop 1/4 beat
-then after 1 bar
-  musica.fader snap to off
-then after 2 bars
-  musica.play off
+# Skip ahead eight bars as the next song starts: a pad with one hand, and play with the other.
+at musica.short_of_drop
+  musica.jump to drop
+  steppa.play
+  after 1 bar
+    steppa.fader to full over 7 bars
+  after 7 bars
+    musica.fader to 70% over 1 bar
+  # Its bass is still to come, so the old one can stay until then.
+  after 8 bars
+    steppa.low to flat over 1 beat
+  # Catch the old song in one beat, until the drop.
+  after 12 bars
+    musica.loop 1 beat
+    musica.filter to +50% over 2 bars
+  after 13 bars
+    musica.fader to full over 1 bar
+  after 14 bars
+    musica.loop 1/2 beat
+    musica.echo to 60%
+  after 15 bars
+    musica.loop 1/4 beat
+  # The fader cuts it, and what is heard of it now is only the echo.
+  after 16 bars
+    musica.fader to off
+  after 18 bars
+    musica.stop
+  # All the way over, the next song can start without being heard.
+  after 20 bars
+    crossfader to a
 
 section "Cut a voice in"
 
-prepare show "Show Me Love" on deck b
-  sync to steppa
+prepare "Show Me Love" as show on deck b
+  trim to -3db
   low to off
   fader to 60%
   cue at 1:41.3
   loop 2 bars
+  mark 2:13.1 as verse
+  mark 2:41.3 as chorus
 
-# With the crossfader all the way over, it can start without being heard.
-then after 2 bars
-  crossfader snap to a
-at steppa 1:46.7
-  show.play on
-
-# Half a beat of every bar: over the old song, then instead of it.
-every 2 bars, 7 times
-  on beat 3
-    crossfader to center for 1/2 beat
-  on beat 7
-    crossfader to b for 1/2 beat
-
-# Keep cutting, with the old song brighter.
-then
-  steppa.high to +5db over 1 bar
-every 2 bars, 4 times
-  on beat 3
-    crossfader to center for 1/2 beat
-  on beat 7
-    crossfader to b for 1/2 beat
-
-# Let the voice go on, and stay.
-then
-  show.loop off
-then after 2 beats
-  crossfader snap to center
-then after 2 beats
-  show.fader to full over 1 bar
-
-# Drop the old song on its last beat. Without its bass, there is room to go a little faster.
-then after 1 bar
-  steppa.fader snap to off
-  steppa.play off
-then after 1 bar
-  show.bpm to 128.77 over 1 bar
-then after 5 bars
-  show.low snap to flat
+at steppa.groove
+  show.play
+  # Half a beat of every bar: over the old song, then instead of it. One hand never leaves the crossfader.
+  every 2 bars for 22 bars
+    on beat 3
+      crossfader to center for 1/2 beat
+    on beat 7
+      crossfader to b for 1/2 beat
+  # The other makes the old song brighter, so that each cut is a bigger change.
+  after 14 bars
+    steppa.high to +5db over 1 bar
+  # Let the voice go on, and stay.
+  after 22 bars
+    show.loop off
+    on beat 3
+      crossfader to center
+  after 23 bars
+    show.fader to full over 1 bar
+  # Drop the old song on its last beat. Without its bass, there is room to go a little faster.
+  after 24 bars
+    steppa.fader to off
+  after 25 bars
+    steppa.stop
+    tempo to 128.77 over 1 bar
+  after 30 bars
+    show.low to flat over 1 beat
 
 section "Bring in only the drums"
 
-prepare stay "Stay High" on deck a
-  sync to show
+prepare "Stay High" as stay on deck a
+  trim to -3db
   low to off
   fader to 30%
   cue at 0:00
+  mark 1:30 as first_verse
+  mark 2:22.5 as blend
 
-# Roll over a beat now and then, and close the filter before the next song comes.
-at show 2:13.1
+at show.verse
   show.roll 1/2 beat for 1 bar
-at show 2:41.3
+
+# Close the filter, and open it again on the last beat before the next song comes.
+at show.chorus
   show.filter to -50% over 1 bar
-then after 2 bars
-  show.filter snap to center
-  stay.play on
-  stay.fader to 70% over 16 bars
-then after 11 bars
-  show.roll 1/2 beat for 1 bar
-then after 2 bars
-  show.roll 1/4 beat for 1 bar
-
-# Go straight to its first verse, sharing the bass.
-then after 3 bars
-  stay.jump to 1:30
-  stay.fader snap to full
-  stay.low to flat over 1 bar
-  show.low to -6db over 1 beat
-then after 6 bars
-  show.fader to 50% over 2 bars
-then after 10 bars
-  show.low to off over 2 bars
-
-# Shorten the old song to nothing.
-then after 2 bars
-  show.loop 2 beats
-  show.filter to +60% over 4 bars
-then after 2 bars
-  show.loop 1 beat
-then after 1 bar
-  show.loop 1/2 beat
-  show.echo snap to 50%
-then after 1 bar
-  show.loop 1/4 beat
-then after 1 bar
-  show.fader snap to off
-then after 4 bars
-  show.play off
+  after 1 bar
+    on beat 4
+      show.filter to center over 1 beat
+  after 2 bars
+    stay.play
+    stay.fader to 70% over 16 bars
+  # Roll over a beat now and then, while the other hand goes on with the fader.
+  after 13 bars
+    show.roll 1/2 beat for 1 bar
+  after 15 bars
+    show.roll 1/4 beat for 1 bar
+  # Make room for a bass, then go straight to the first verse, which has one.
+  after 17 bars
+    show.low to -6db over 1 bar
+  after 18 bars
+    stay.jump to first_verse
+    stay.low to flat over 1 bar
+  after 19 bars
+    stay.fader to full over 1 bar
+  after 24 bars
+    show.fader to 50% over 2 bars
+  after 34 bars
+    show.low to off over 2 bars
+  # Shorten the old song to nothing.
+  after 36 bars
+    show.loop 2 beats
+    show.filter to +60% over 4 bars
+  after 38 bars
+    show.loop 1 beat
+  after 39 bars
+    show.loop 1/2 beat
+  after 40 bars
+    show.loop 1/4 beat
+    show.echo to 50%
+  after 41 bars
+    show.fader to off
+  after 45 bars
+    show.stop
 
 section "Build the last song up"
 
 # It starts with only its hats, on a loop of two bars.
-prepare tal "Children Of 95" on deck b
-  sync to stay
+prepare "Children Of 95" as tal on deck b
+  trim to -3db
   low to off
   mid to off
   high to -7db
   cue at 1:25.4
   loop 2 bars
-at stay 2:22.5
-  tal.play on
+  mark 1:52.8 as ending
 
-# Then the middle, and then the bass.
-then after 20 bars
-  tal.mid to flat over 4 bars
-then after 5 bars
-  tal.high to flat over 1 bar
-then after 3 bars
-  tal.low to flat over 1 beat
-
-# Go round the voice of the old one, and take away everything under it.
-then after 3 bars
-  stay.loop 4 bars
-then after 7 bars
-  stay.filter to +30% over 4 bars
-  stay.mid to +5db over 8 bars
-then after 10 bars
-  tal.loop off
-then after 2 bars
-  stay.loop 1 beat
-then after 2 bars
-  stay.echo snap to 70%
-  stay.fader snap to off
-then after 2 bars
-  stay.play off
-  stay.echo snap to off
+at stay.blend
+  tal.play
+  after 20 bars
+    tal.mid to flat over 4 bars
+  after 25 bars
+    tal.high to flat over 1 bar
+  # There is little bass in it yet, so the old one can stay.
+  after 28 bars
+    tal.low to flat over 1 beat
+  # Go round the voice of the old one, and take away everything under it.
+  after 31 bars
+    stay.loop 4 bars
+  after 38 bars
+    stay.filter to +30% over 4 bars
+    stay.mid to +5db over 8 bars
+  after 48 bars
+    tal.loop off
+  after 50 bars
+    stay.loop 1 beat
+  after 52 bars
+    stay.echo to 70%
+    stay.fader to off
+  after 54 bars
+    stay.stop
+    stay.echo to off
 
 section "Let it play out"
 
 # The bass goes first, then the rest.
-at tal 1:52.8
+at tal.ending
   tal.filter to +40% over 5 bars
   tal.mid to +5db over 5 bars
-  tal.high to +4db over 5 bars
-then after 5 bars
-  tal.loop 1 bar
-then after 3 bars
-  tal.fader to off over 2 bars
-then after 2 bars
-  tal.play off
+  after 5 bars
+    tal.loop 1 bar
+  after 8 bars
+    tal.fader to off over 2 bars
+  after 10 bars
+    tal.stop
