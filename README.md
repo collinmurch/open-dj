@@ -182,7 +182,8 @@ as it would have if the mix had been played that far, because the last of it has
 nearest place that the engine remembers. That takes a tenth or two of a second, however long the mix is.
 Your headphones are never up to the mix, and stay as you set them.
 
-`cargo run -p cli -- help` has the whole language.
+`cargo run -p cli -- help` has the whole language, and [its README](crates/language/README.md) the ideas
+behind it.
 [mixes/tech-house.dj](mixes/tech-house.dj) is a whole set: eight songs in thirteen minutes. To work
 on a mix by ear and by numbers, `make mix` performs one in seconds, and can compare it with a
 recording.

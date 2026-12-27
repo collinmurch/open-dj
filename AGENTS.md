@@ -78,15 +78,12 @@ that a new control has nothing to choose:
 - `crates/cli/tests/architecture.rs` and the `clippy.toml` files say what may use what, where things
   belong and how big they get. When one stops you, do what its message says rather than widen it. When a
   mistake could happen again, make it impossible, or else a lint. Write it here only if neither will do.
-- Scripts, mixes, random use and `dj repl`, for trying things by hand, all speak one language. The
-  `language` crate has the only parser, and knows only when things happen. All other words are declared as
-  data by a `Package`: a pattern, where it goes, what it is for and an example. Reading, colours, errors
-  and `dj help` come from that. The words of any mix are in the app's `mixing.rs`, and those of scripts,
-  which `import e2e`, in the cli's `e2e.rs`. To add one, declare it there, and do what it says where the
-  others are done.
-- There is one way to say everything, and no word is reserved: names that the writer chose come after
-  `as`, and a line that starts with one has a dot after it. A new control works everywhere as soon as the
-  app defines it, its scale and what it shows. Extend the language only for a new kind of gesture, device or measurement.
+- Mixes, scripts, random use and `dj repl` speak one language. Read
+  [its README](crates/language/README.md) before changing it: it has the principles, how packages work, and
+  what to ask before adding a word. A change to the language, its parser or its packages is not done until
+  that README is true of it, in the same commit. If a principle is in the way, ask before bending it.
+- Words are declared as data: those of any mix in the app's `mixing.rs`, those of scripts in the cli's
+  `e2e.rs`. A new control works in both as soon as the app defines it, its scale and what it shows.
 - To make a mix like a recording of one, change it and repeat `make mix` until they agree.
 - Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
