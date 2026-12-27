@@ -25,16 +25,19 @@ help:
 	@echo
 	@echo "To drive the app by hand, without a window: $(DJ) repl"
 
-# The crates of others come from this checkout, in a moment, as the disk shares them. Ours do not: a test
-# remembers where it was built, and would go on testing this checkout from the new one.
+# Beside the others, wherever this is run. The crates of others come from this checkout, in a moment, as
+# the disk shares them. Ours do not: a test remembers where it was built, and would go on testing that.
+worktree: MAIN = $(patsubst %/.git,%,$(shell git rev-parse --path-format=absolute --git-common-dir))
+worktree: TO = $(MAIN)/.worktrees/$(NAME)
 worktree:
 	@test -n "$(NAME)" || { echo "make worktree NAME=branch"; exit 1; }
-	git worktree add -b "$(NAME)" ".worktrees/$(NAME)" "$(or $(FROM),main)"
-	@to="$(CURDIR)/.worktrees/$(NAME)/target/debug/build"; mkdir -p "$$to"; \
-	for built in target/debug/build/*; do \
-		test ! -d "$$built" || test -d "crates/$${built##*/}" || cp -cRp "$$built" "$$to"; \
+	git worktree add -b "$(NAME)" "$(TO)" "$(or $(FROM),main)"
+	@mkdir -p "$(TO)/target/debug/build"
+	@for built in target/debug/build/*; do \
+		test ! -d "$$built" || test -d "crates/$$(basename $$built)" \
+			|| cp -cRp "$$built" "$(TO)/target/debug/build"; \
 	done
-	@echo "cd .worktrees/$(NAME)"
+	@echo "cd $(TO)"
 
 run: BUILT := target/debug
 run: APP := target/debug/Open DJ.app

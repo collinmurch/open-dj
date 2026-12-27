@@ -5,14 +5,16 @@ Test in proportion to what could go wrong for the user. A change of several kind
 | What changed | What shows that it works |
 |---|---|
 | Words, comments, this skill | Read it as its reader would, and run every command in it |
-| Inside, with nothing to notice | `make check`, with no script or screenshot changed |
+| Inside, with nothing to notice | `make check` with no script or screenshot changed, and the same sound to the byte |
+| A lint | Break the rule on purpose, and see that its message says what to do |
 | What is heard: `engine`, `analysis` | A test in that crate's `tests`, and a script if a user would hear it |
 | What a user can do | A script that does it as they would, and fails without the change |
 | What is seen | All of that, and you have looked at every changed screenshot, and a film if it moves |
 | Drawing, mixing or loading | `make bench` on both sides, one at a time and with nothing else running |
 | `host`, `desktop`: real devices | What can be tested, and a line under "Not tested" for the rest |
 
-A bug is first shown by a test that fails. `make fuzz` is for whatever takes input.
+A bug is first shown by a test that fails, and a check that has never failed has shown nothing. `make
+fuzz` is for whatever takes input.
 
 ## With `dj`
 
@@ -22,8 +24,10 @@ and expects what they would see or hear.
 
 - `make e2e E2E=script` runs one. Its screenshots, sound, and what went wrong are in `target/dj`.
 - `make film E2E=script` also makes a video of it, with its sound.
-- `shot NAME CONTROL` keeps only that part of the window. Prefer it, as a screenshot of everything
-  changes with everything. Leave `CONTROL` out when it is the whole window that matters.
+- `shot NAME CONTROL...` keeps only the part of the window with those controls. Prefer it, as a screenshot
+  of everything changes with everything. Name none when it is the whole window that matters.
+- The sound of a script is the same each time, so compare `target/dj/*/main.wav` from before a refactor
+  and after it.
 
 ## Looking
 
