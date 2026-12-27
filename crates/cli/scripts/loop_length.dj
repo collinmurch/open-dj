@@ -1,12 +1,13 @@
 import e2e
 
+e2e.test "Two songs"
+  library "house, 120 bpm, 60 seconds", "techno, 120 bpm, 60 seconds"
+prepare "house" as house on deck a
+prepare "techno" as techno on deck b
+
 e2e.test "A loop can be any length"
   # The buttons either side of it halve and double it, as on a club player, before it starts or
   # while it goes round, always from the same place.
-  library "house, 120 bpm, 60 seconds", "techno, 120 bpm, 60 seconds"
-  double click track 0
-  double click track 1
-  click track 0
   expect loop length on deck a == 1 bar
   click longer loop on deck a
   expect loop length on deck a == 2 bars

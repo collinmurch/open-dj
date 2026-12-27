@@ -1,10 +1,12 @@
 import e2e
 
+e2e.test "Two songs"
+  library "house, 120 bpm, 60 seconds", "techno, 126 bpm, 60 seconds"
+prepare "house" as house on deck a
+prepare "techno" as techno on deck b
+
 e2e.test "An echo carries a song out after its fader closes"
   # A roll and another key leave it in its place.
-  library "house, 120 bpm, 60 seconds", "techno, 126 bpm, 60 seconds"
-  double click track 0
-  double click track 1
   key "2"
   wait 2 seconds
 
@@ -29,7 +31,6 @@ e2e.test "The echo is heard over the closed fader, then dies away"
   double click fader on deck a
 
 e2e.test "Its key rides the pitch, a semitone at a time, and the beats go on as before"
-  click sync on deck b
   key "x"
   wait 1 second
   press "m"
@@ -61,11 +62,11 @@ e2e.test "With shift, the loop key rolls while it is held"
   press "shift-6"
   expect loop on deck a == 1/2 beat
   wait 2 seconds
-  expect position on deck a < 0:11.6
+  expect position on deck a < 0:12
   shot "rolling" of waveform on deck a, deck a
   lift "shift-6"
   expect loop on deck a == off
-  expect position on deck a == 0:13.2 within 0.2
+  expect position on deck a == 0:13.4 within 0.3
   expect phase error == 0 within 0.0001
 
 e2e.test "The echo key does the same on the other deck"

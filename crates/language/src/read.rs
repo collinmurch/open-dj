@@ -4,10 +4,10 @@ mod moments;
 mod say;
 
 use crate::{
-    Error, Grammar, Line, Place, Song,
+    Error, Grammar, Place, Song,
     grammar::STRUCTURE,
     names::Names,
-    plan, structure,
+    structure,
     tree::{Node, Word, tree},
     value::Value,
 };
@@ -15,15 +15,8 @@ use moments::Under;
 use say::dotted;
 use std::ops::Range;
 
-/// A text that has been read.
-#[derive(Debug)]
-pub struct Mix {
-    pub songs: Vec<Song>,
-    /// Everything that happens, one after another.
-    pub lines: Vec<Line>,
-    /// What some parts of each line of the text are.
-    pub shades: Vec<Vec<(Range<usize>, Shade)>>,
-}
+/// What some parts of each line of the text are.
+pub(crate) type Shades = Vec<Vec<(Range<usize>, Shade)>>;
 
 /// What a part of the text is, for showing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,38 +83,33 @@ struct Reader<'a> {
     text: &'a str,
     grammar: &'a Grammar,
     names: Names,
-    shades: Vec<Vec<(Range<usize>, Shade)>>,
+    shades: Shades,
     /// The row where the mix starts.
     start: Option<usize>,
 }
 
-impl Mix {
-    pub fn read(text: &str, grammar: &Grammar) -> Result<Self, Error> {
-        let nodes = tree(text)?;
-        let mut reader = Reader {
-            text,
-            grammar,
-            names: Names::default(),
-            shades: text.lines().map(notes).collect(),
-            start: None,
-        };
-        let mut blocks = Vec::new();
-        for (at, node) in nodes.iter().enumerate() {
-            let is_import = |node: &Node<'_>| node.words[0].text == "import";
-            if is_import(node) && !nodes[..at].iter().all(is_import) {
-                return Err(reader.wrong(node, "imports come before all else"));
-            }
-            blocks.extend(reader.left(node)?);
+/// Everything that is written, from the top to the bottom.
+pub(crate) fn read(
+    text: &str,
+    grammar: &Grammar,
+) -> Result<(Vec<Song>, Vec<Block>, Shades), Error> {
+    let nodes = tree(text)?;
+    let mut reader = Reader {
+        text,
+        grammar,
+        names: Names::default(),
+        shades: text.lines().map(notes).collect(),
+        start: None,
+    };
+    let mut blocks = Vec::new();
+    for (at, node) in nodes.iter().enumerate() {
+        let is_import = |node: &Node<'_>| node.words[0].text == "import";
+        if is_import(node) && !nodes[..at].iter().all(is_import) {
+            return Err(reader.wrong(node, "imports come before all else"));
         }
-        let songs = reader.names.songs;
-        let lines = plan::plan(&blocks, &songs, grammar)
-            .map_err(|(row, problem)| Error::new(text, row, problem))?;
-        Ok(Self {
-            songs,
-            lines,
-            shades: reader.shades,
-        })
+        blocks.extend(reader.left(node)?);
     }
+    Ok((reader.names.songs, blocks, reader.shades))
 }
 
 /// Whatever is written after the words of a line.

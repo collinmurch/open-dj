@@ -5,13 +5,14 @@
 //! - `grammar`: which words may follow each other. It knows only what has been declared, by a
 //!   `Package` or as the language's own `structure`.
 //! - `read`: what each line says, and the names in it. A name is there from the line that introduces it.
-//! - `plan`: when everything happens, one after another.
+//! - `plan`: when everything happens, one after another. A `Mix` is all of it.
 //!
 //! What a word does is up to whoever declared it, who is given a `Say` for each time that it is written.
 
 mod error;
 mod grammar;
 mod help;
+mod mix;
 mod names;
 mod package;
 mod plan;
@@ -22,8 +23,9 @@ mod value;
 
 pub use error::Error;
 pub use grammar::Grammar;
+pub use mix::Mix;
 pub use names::Song;
 pub use package::{Form, Holds, Package, Place, Scale, Thing};
 pub use plan::{Does, Line};
-pub use read::{Mix, Say, Shade};
+pub use read::{Say, Shade};
 pub use value::{Level, Value};

@@ -1,9 +1,11 @@
 import e2e
 
-e2e.test "The filter takes away one end of the sound, and a loop repeats four beats"
+e2e.test "Two songs"
   library "house, 120 bpm, 30 seconds", "techno, 126 bpm, 30 seconds"
-  double click track 0
-  double click track 1
+prepare "house" as house on deck a
+prepare "techno" as techno on deck b
+
+e2e.test "The filter takes away one end of the sound, and a loop repeats four beats"
   key "2"
   wait 1 second
   expect peak on main > 40%

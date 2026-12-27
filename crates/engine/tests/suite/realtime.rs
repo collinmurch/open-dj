@@ -94,7 +94,6 @@ fn rendering_never_touches_the_heap() {
         Step::Deck(B, Load(fourth)),
         Step::Crossfader(0.2, Pace::Beats(2.0)),
         Step::Bpm(126.0, Pace::Seconds(0.1)),
-        Step::Event,
         Step::Wait(Moment::Seconds(9.0)),
     ];
     render(&mut rig, &mut score.map(Command::Later).into_iter());

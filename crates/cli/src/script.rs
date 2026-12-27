@@ -1,4 +1,4 @@
-use crate::{Session, e2e, facts, fixture::Fixture};
+use crate::{Session, e2e, expect, fixture::Fixture};
 use anyhow::{Context as _, bail, ensure};
 use app::{Act, Control, Line, Mix};
 use desktop::MediaKey;
@@ -87,7 +87,7 @@ impl Script {
             }
             let check = |session: &Session, line: &Line| match &line.act {
                 Act::Say(say) => {
-                    facts::check(&session.facts()?, say).with_context(|| wrong(say.row))
+                    expect::check(&session.facts()?, say).with_context(|| wrong(say.row))
                 }
                 _ => Ok(()),
             };
@@ -198,7 +198,7 @@ impl Script {
                 let controls = controls.iter().map(|control| control.to_string().parse());
                 self.shot(name, &controls.collect::<anyhow::Result<Vec<_>>>()?)
             }
-            _ => facts::check(&session.facts()?, say),
+            _ => expect::check(&session.facts()?, say),
         }
     }
 
