@@ -28,6 +28,10 @@ impl Default for State {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "it is read before there is a window, and saved in the background"
+)]
 impl State {
     /// Starts afresh if the file is missing or unreadable, as a player should always open.
     pub fn load(path: &Path) -> Self {

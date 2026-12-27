@@ -115,16 +115,11 @@ shot NAME [CONTROL]...          save a screenshot, of only the part of the windo
         self.session.perform(lines)
     }
 
+    /// Does what one line says, of those that only scripts have.
     fn act(&mut self, line: &str) -> anyhow::Result<()> {
         let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
         let words = rest.split_whitespace().collect::<Vec<_>>();
         match (verb, words.as_slice()) {
-            ("library", fixtures @ [_, ..]) => {
-                let fixtures = fixtures.iter().map(|text| Fixture::parse(text));
-                self.session
-                    .make_library(&fixtures.collect::<anyhow::Result<Vec<_>>>()?)
-            }
-            ("folder", [_, ..]) => self.session.open_folder(rest.as_ref()),
             ("key", [key]) => {
                 self.session.key_down(key)?;
                 self.session.key_up(key)
@@ -171,6 +166,22 @@ shot NAME [CONTROL]...          save a screenshot, of only the part of the windo
                 let names = rest.split('>').map(str::trim).collect::<Vec<_>>();
                 self.session.choose(&names)
             }
+            ("drag", [control, fraction]) => {
+                self.session.slide(control.parse()?, fraction.parse()?)
+            }
+            (_, words) => self.act_around(verb, words, rest),
+        }
+    }
+
+    /// What is not done to the interface, but around it.
+    fn act_around(&mut self, verb: &str, words: &[&str], rest: &str) -> anyhow::Result<()> {
+        match (verb, words) {
+            ("library", fixtures @ [_, ..]) => {
+                let fixtures = fixtures.iter().map(|text| Fixture::parse(text));
+                self.session
+                    .make_library(&fixtures.collect::<anyhow::Result<Vec<_>>>()?)
+            }
+            ("folder", [_, ..]) => self.session.open_folder(rest.as_ref()),
             ("settings", _) => {
                 let here = env::current_dir()?.join(&self.folder);
                 let text = rest
@@ -186,9 +197,6 @@ shot NAME [CONTROL]...          save a screenshot, of only the part of the windo
             }
             ("unplug", [name]) => self.session.stage().unplug(name),
             ("restart", []) => self.session.restart(),
-            ("drag", [control, fraction]) => {
-                self.session.slide(control.parse()?, fraction.parse()?)
-            }
             ("resize", [width, height, scale @ ..]) if scale.len() < 2 => {
                 let scale = scale.first().map_or(Ok(1.0), |scale| scale.parse())?;
                 self.session.resize(width.parse()?, height.parse()?, scale)

@@ -4,6 +4,8 @@
 //! What shows sound is square, and what is pressed has round corners. The decks' accents are the only
 //! hues, besides `warning`, so that colour always says which deck.
 
+#![expect(clippy::disallowed_methods, reason = "colours are named here")]
+
 use engine::DeckId;
 use gpui::{Font, FontFeatures, HighlightStyle, Hsla, Pixels, StrikethroughStyle, px, rgb, white};
 use std::sync::{Arc, LazyLock};

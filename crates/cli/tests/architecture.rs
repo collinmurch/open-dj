@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// What each crate may depend on. Widening a line here is a design decision.
 const ALLOWED: [(&str, &[&str]); 8] = [
@@ -89,16 +93,177 @@ fn crates_depend_only_on_what_the_design_allows() {
 /// `make check` would never run them.
 #[test]
 fn tests_live_in_tests_folders() {
+    for (path, source) in sources(&["src"]) {
+        assert!(!source.contains("#[test]"), "{path} has tests");
+    }
+}
+
+/// The modules of each crate, from what stands by itself to what brings it all together. Each may use only
+/// those before it.
+const LAYERS: [(&str, &[&str]); 8] = [
+    (
+        "engine",
+        &[
+            "range track command dsp snapshot",
+            "tempo channel headphones score",
+            "deck sync mixer timeline",
+        ],
+    ),
+    ("analysis", &["decode waveform grid"]),
+    ("library", &[]),
+    ("host", &["bridge link output speakers"]),
+    ("settings", &[]),
+    ("desktop", &["mac"]),
+    (
+        "app",
+        &[
+            "theme actions menus assets settings_store",
+            "tabs layout control keys language mix",
+            "waveform motion outputs state status",
+            "pointer hands loops keyboard",
+            "widgets sliders scroll list panes dragging",
+            "deck mixer title_bar sidebar",
+            "rehearsal page performance playback mix_panel",
+            "reading browser mixes",
+            "view",
+        ],
+    ),
+    (
+        "cli",
+        &[
+            "desk stage fixture facts raster film compare",
+            "session script fuzz bench",
+        ],
+    ),
+];
+
+/// What a module may use though it comes later.
+const EXCEPTIONS: [(&str, &str); 2] = [
+    // One that has rehearsed takes over from the one that plays.
+    ("command", "Engine"),
+    // Every part of the window adds to it what it does there.
+    ("*", "DjView"),
+];
+
+#[test]
+fn modules_use_only_those_before_them() {
+    for (name, layers) in LAYERS {
+        let order = layers.join(" ");
+        let order = order.split(' ').filter(|module| !module.is_empty());
+        let order = order.collect::<Vec<_>>();
+        let src = format!("{name}/src/");
+        let files = sources(&["src"]);
+        let files = files.iter().filter_map(|(path, source)| {
+            let module = path.strip_prefix(&src)?.split(['/', '.']).next()?;
+            Some((module, path, source))
+        });
+        let files = files.collect::<Vec<_>>();
+        let root = files.iter().find(|(module, ..)| *module == "lib");
+        let root = root.map_or("", |(.., source)| source.as_str());
+        // Which module has what the crate offers under its own name.
+        let mut homes = HashMap::new();
+        for line in root.split("use ").skip(1) {
+            let item = line.split(';').next().unwrap();
+            if let Some((module, items)) = item.split_once("::") {
+                homes.extend(first_names(items).into_iter().map(|item| (item, module)));
+            }
+        }
+        for (module, path, source) in files {
+            if ["lib", "main"].contains(&module) {
+                continue;
+            }
+            let place = order.iter().position(|other| *other == module);
+            let place = place.unwrap_or_else(|| panic!("{path}: give it a place in `LAYERS`"));
+            assert!(
+                !source.contains("super::super::")
+                    && (path.matches('/').count() > 2 || !source.contains("super::")),
+                "{path}: write `crate::`, so that this test sees what it uses"
+            );
+            for used in source.split("crate::").skip(1).flat_map(first_names) {
+                let excused =
+                    |(who, what): &(&str, &str)| *what == used && ["*", module].contains(who);
+                let home = homes.get(used).copied().unwrap_or(used);
+                let later = order[place + 1..].contains(&home);
+                assert!(
+                    !later || EXCEPTIONS.iter().any(excused),
+                    "{path}: `{module}` may not use `{used}`, which is built on it. Move what they \
+                     share to a module before both, or let the later one call this one"
+                );
+            }
+        }
+    }
+}
+
+/// The first name of a path, or of each in braces: `a` and `b` of `{a::{c, d}, b}`.
+fn first_names(path: &str) -> Vec<&str> {
+    let is_name = |character: char| character.is_alphanumeric() || character == '_';
+    let first = |path| str::split(path, |character| !is_name(character)).next();
+    let Some(inside) = path.strip_prefix('{') else {
+        return first(path).into_iter().collect();
+    };
+    let mut depth = 0;
+    let end = inside.find(|character| {
+        depth += i32::from(character == '{') - i32::from(character == '}');
+        depth < 0
+    });
+    let mut depth = 0;
+    let parts = inside[..end.unwrap()].split(|character| {
+        depth += i32::from(character == '{') - i32::from(character == '}');
+        depth == 0 && character == ','
+    });
+    let names = parts.filter_map(|part| first(part.trim()));
+    names.filter(|name| !name.is_empty()).collect()
+}
+
+/// A part that does one thing is read in one go.
+#[test]
+fn files_and_structs_are_small() {
+    const MOST_LINES: usize = 500;
+    const MOST_FIELDS: usize = 24;
+
+    for (path, source) in sources(&["src", "tests"]) {
+        let lines = source.lines().count();
+        assert!(
+            lines <= MOST_LINES,
+            "{path} has {lines} lines, of at most {MOST_LINES}. Give a part of it a module of its own"
+        );
+        let mut lines = source.lines();
+        while let Some(line) = lines.next() {
+            if !line.contains("struct ") || !line.ends_with('{') {
+                continue;
+            }
+            let body = lines.by_ref().take_while(|line| line.trim() != "}");
+            let fields = body.filter(|line| line.ends_with(',') && line.contains(": "));
+            let fields = fields.count();
+            assert!(
+                fields <= MOST_FIELDS,
+                "{path}: `{line}` has {fields} fields, of at most {MOST_FIELDS}. Move those that change \
+                 together into the module that changes them, as a struct of its own"
+            );
+        }
+    }
+}
+
+/// Every Rust file in these folders of each crate, by its path from `crates`.
+fn sources(folders: &[&str]) -> Vec<(String, String)> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut paths = ALLOWED
-        .map(|(name, _)| crates.join(name).join("src"))
-        .to_vec();
+        .iter()
+        .flat_map(|(name, _)| {
+            folders
+                .iter()
+                .map(move |folder| crates.join(name).join(folder))
+        })
+        .filter(|path| path.exists())
+        .collect::<Vec<PathBuf>>();
+    let mut sources = Vec::new();
     while let Some(path) = paths.pop() {
         if path.is_dir() {
             paths.extend(fs::read_dir(path).unwrap().map(|file| file.unwrap().path()));
         } else if path.extension().is_some_and(|extension| extension == "rs") {
-            let source = fs::read_to_string(&path).unwrap();
-            assert!(!source.contains("#[test]"), "{} has tests", path.display());
+            let name = path.strip_prefix(crates).unwrap().display().to_string();
+            sources.push((name, fs::read_to_string(&path).unwrap()));
         }
     }
+    sources
 }

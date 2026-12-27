@@ -91,11 +91,7 @@ impl Deck {
             }
             DeckCommand::Cue => match self.cue_action() {
                 CueAction::Return => self.return_to_cue(),
-                CueAction::Listen => {
-                    self.playing = self.track.is_some();
-                    self.listening = self.playing;
-                    self.fade = 0.0;
-                }
+                CueAction::Listen => self.listen(),
                 CueAction::Set => self.cue = self.position,
             },
             DeckCommand::ReleaseCue if self.listening => self.return_to_cue(),
@@ -205,6 +201,13 @@ impl Deck {
         if !self.playing {
             self.motion.set(0.0);
         }
+    }
+
+    /// Plays from the cue until its button is let go.
+    fn listen(&mut self) {
+        self.playing = self.track.is_some();
+        self.listening = self.playing;
+        self.fade = 0.0;
     }
 
     fn cue_action(&self) -> CueAction {

@@ -1,0 +1,26 @@
+# Clippy reads only the nearest of these files, so the limits are those of the one for every crate.
+cognitive-complexity-threshold = 20
+excessive-nesting-threshold = 6
+too-many-lines-threshold = 80
+
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "ask `background_executor().now()`, so that `dj` decides when time passes" },
+    { path = "std::time::SystemTime::now", reason = "ask `background_executor().now()`, so that `dj` decides when time passes" },
+    { path = "std::thread::sleep", reason = "wait for a `timer` in the background, so that nothing stops meanwhile" },
+    { path = "std::thread::spawn", reason = "use `background_spawn`, so that `dj` can wait for it" },
+    { path = "std::fs::read", reason = "files are read in the background: say so where it is, with `expect`" },
+    { path = "std::fs::read_to_string", reason = "files are read in the background: say so where it is, with `expect`" },
+    { path = "std::fs::write", reason = "files are written in the background: say so where it is, with `expect`" },
+    { path = "gpui::rgb", reason = "name the colour in `theme.rs`" },
+    { path = "gpui::rgba", reason = "name the colour in `theme.rs`" },
+    { path = "gpui::hsla", reason = "name the colour in `theme.rs`" },
+    { path = "gpui::white", reason = "name the colour in `theme.rs`" },
+    { path = "gpui::black", reason = "name the colour in `theme.rs`" },
+    { path = "gpui::Styled::text_xs", reason = "use a size from `theme.rs`" },
+    { path = "gpui::Styled::text_sm", reason = "use a size from `theme.rs`" },
+    { path = "gpui::Styled::text_base", reason = "use a size from `theme.rs`" },
+    { path = "gpui::Styled::text_lg", reason = "use a size from `theme.rs`" },
+    { path = "gpui::Styled::text_xl", reason = "use a size from `theme.rs`" },
+    { path = "gpui::AnimationExt::with_animation", reason = "move with `Glow`, `Glide` or `Peak` from `motion.rs`" },
+    { path = "gpui::AnimationExt::with_animations", reason = "move with `Glow`, `Glide` or `Peak` from `motion.rs`" },
+]
