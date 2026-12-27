@@ -1,4 +1,6 @@
 /target
+/.worktrees
 .DS_Store
-.claude/
+.claude/*
+!.claude/skills
 .vscode/
