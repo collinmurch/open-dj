@@ -172,6 +172,25 @@ fn a_tempo_outlasts_the_song_that_led() {
     assert!(!snapshot.easing);
 }
 
+/// Nor does it matter if that was on its way already when the other began to follow.
+#[test]
+fn a_tempo_on_its_way_outlasts_the_song_that_led() {
+    let mut rig = rig([
+        Step::Deck(A, Play(true)),
+        Step::Bpm(128.0, Pace::Beats(8.0)),
+        Step::Wait(Beats(2.0)),
+        Step::Deck(B, Sync(true)),
+        Step::Deck(B, Play(true)),
+        Step::Wait(Beats(2.0)),
+        Step::Deck(A, Play(false)),
+    ]);
+    rig.run(4.5);
+    let snapshot = rig.engine.snapshot();
+    assert_eq!(snapshot.decks.map(|deck| deck.playing), [false, true]);
+    assert!((snapshot.decks[1].bpm.unwrap() - 128.0).abs() < 1e-6);
+    assert!(!snapshot.easing);
+}
+
 /// The other deck was on its way somewhere too, which must not go on where nobody sees it.
 #[test]
 fn a_hand_on_the_tempo_takes_it_from_both_decks() {

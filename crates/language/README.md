@@ -81,12 +81,13 @@ A package never runs on the thread that plays sound. What is heard is a step of 
 before it is due.
 
 **Not yet:** only `dj` has a package, `e2e`, which tests are written with. The app has none, and refuses a
-mix that imports one. Nor can a package make sound of its own, or add a control that a mix can move.
+mix that imports one. Nor can a package make sound of its own, add a control that a mix can move, or do
+anything `for` a while.
 
 ## Before adding a word
 
 1. Can it be said already? Then it is not needed.
-2. Is it a new control? Define that, and `to`, `over` and `for` work on it.
+2. Is it a new control? Define that, and `to`, `for` and, if it slides, `over` work on it.
 3. Is it only for some mixes? Then it belongs in a package.
 
 Decided against, and why:

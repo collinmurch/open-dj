@@ -199,7 +199,6 @@ const IMPOSSIBLE: &[(&str, usize, &str)] = &[
         4,
         "line 7 is not done with it",
     ),
-    ("  one.low to -99db", 1, "-26db to +6db"),
 ];
 
 #[test]

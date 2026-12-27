@@ -133,15 +133,23 @@ pub fn told(text: &str) -> Vec<String> {
 }
 
 pub fn tell(mix: &Mix) -> Vec<String> {
+    let mut beats = 0.0;
     let told = |line: &Line| {
         let song = |song: Option<usize>| {
             song.map_or(String::new(), |song| format!("{}.", mix.songs[song].name))
         };
         let what = match &line.does {
             Does::Prepare(song) => format!("prepare {}", mix.songs[*song].name),
-            Does::At(None) => "start".into(),
-            Does::At(Some((song, time))) => format!("{} at {time}", mix.songs[*song].name),
-            Does::Wait { .. } => return None,
+            Does::At(at) => {
+                beats = 0.0;
+                at.map_or("start".into(), |(song, time)| {
+                    format!("{} at {time}", mix.songs[song].name)
+                })
+            }
+            Does::Wait { beats: more, .. } => {
+                beats += more;
+                return None;
+            }
             Does::Say(say) => {
                 let values = say.values.iter().map(|value| format!(" {value}"));
                 let first = say.pattern.split(' ').next().unwrap();
@@ -155,7 +163,7 @@ pub fn tell(mix: &Mix) -> Vec<String> {
             }
             Does::Block(say, says) => format!("{} of {}", say.package, says.len()),
         };
-        Some(format!("{} {what}", line.beats))
+        Some(format!("{beats} {what}"))
     };
     mix.lines.iter().filter_map(told).collect()
 }

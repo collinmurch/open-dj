@@ -1,6 +1,6 @@
 //! What has to be true of everything declared, so that no line can be read in two ways.
 
-use super::{Grammar, Kind, Part, STRUCTURE, Sentence, checked_name, is_word, of_kind};
+use super::{Grammar, Kind, MIXING, Part, STRUCTURE, Sentence, checked_name, is_word, of_kind};
 use crate::package::{Holds, Package, Place};
 
 impl Grammar {
@@ -34,6 +34,10 @@ impl Grammar {
             for form in here.iter().map(|form| &forms[*form]) {
                 let words = crate::tree::words(form.example).map_err(wrong)?;
                 let words = words.iter().map(|word| word.text).collect::<Vec<_>>();
+                if !self.is_reached(package, place, &words) {
+                    let problem = format!("nothing leads to `{}` where it would be", form.pattern);
+                    return Err(wrong(problem));
+                }
                 let example = self.read(package, place, &words);
                 let is_its_own = |example: &Sentence| example.pattern == form.pattern;
                 if !example.as_ref().is_ok_and(is_its_own) {
@@ -45,6 +49,17 @@ impl Grammar {
             }
         }
         Ok(())
+    }
+
+    /// Whether a line like this is ever looked for in this package. Only the words for mixing go after a
+    /// song's name, and without their own, where those of the language come first.
+    fn is_reached(&self, package: usize, place: Place, words: &[&str]) -> bool {
+        match (package, place) {
+            (STRUCTURE, _) => true,
+            (MIXING, Place::Left | Place::Block) => false,
+            (MIXING, _) => !self.starts(STRUCTURE, place, words),
+            _ => place != Place::Song,
+        }
     }
 
     /// That names are only introduced by the language itself, and that it is clear which song a mark is in.

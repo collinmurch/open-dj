@@ -85,11 +85,14 @@ fn what_is_held_goes_back() {
 fn moments_wait_for_the_one_before() {
     let waited = |text: &str| {
         let mix = read(&format!("{SONGS}{text}at a.drop\n  a.stop\n")).unwrap();
-        let at = mix
-            .lines
-            .iter()
-            .rposition(|line| matches!(line.does, Does::At(_)));
-        mix.lines[at.unwrap() - 1].beats
+        let start = mix.lines.iter();
+        let start = start.skip_while(|line| !matches!(line.does, Does::At(None)));
+        let beats = start.skip(1).map_while(|line| match line.does {
+            Does::At(_) => None,
+            Does::Wait { beats, .. } => Some(beats),
+            _ => Some(0.0),
+        });
+        beats.sum::<f64>()
     };
     assert_eq!(
         waited("  every 2 bars for 4 bars\n    on beat 1.5\n      b.play\n"),

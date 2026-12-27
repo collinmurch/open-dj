@@ -40,6 +40,11 @@ impl Tempo {
         self.is_held = false;
     }
 
+    /// Where it is going, and at which pace from here.
+    pub fn going(&self) -> Option<(f64, Pace)> {
+        self.goal.map(|(goal, left)| (goal, Pace::Seconds(left)))
+    }
+
     pub fn settle(&mut self) {
         self.goal = None;
     }

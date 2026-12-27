@@ -2,7 +2,7 @@
 
 use crate::{Control, DeckControl, mixing};
 use engine::{DeckCommand, DeckId, Moment, Pace, Step};
-use language::{Does, Error, Grammar, Level, Package, Say, Shade};
+use language::{Does, Error, Grammar, Package, Say, Shade};
 use std::ops::Range;
 
 /// How far off lengths may be that should add up, such as thirds of a beat.
@@ -154,7 +154,16 @@ impl<'a> Writer<'a> {
                 moved(begun)
             }
             Does::Say(say) => plain(Act::Say(say)),
-            Does::Back(say, level) => self.back(&say, level.as_ref()).map(moved)?,
+            Does::Back(say, level) if say.package == mixing::NAME => {
+                let deck = say.song.map(|song| self.deck(song));
+                moved(mixing::back(&say, deck, level.as_ref())?)
+            }
+            Does::Back(say, _) => {
+                return Err(format!(
+                    "{} cannot do anything `for` a while yet",
+                    say.package
+                ));
+            }
             Does::Block(say, says) => {
                 // Anything may have been done to the decks by then.
                 self.progress = Progress::default();
@@ -162,11 +171,6 @@ impl<'a> Writer<'a> {
             }
         };
         self.add(line)
-    }
-
-    fn back(&mut self, say: &Say, level: Option<&Level>) -> Result<mixing::Move, String> {
-        let deck = say.song.map(|song| self.deck(song));
-        Ok(mixing::back(say, deck, level)?)
     }
 
     /// Loading a song leaves its deck as it was, but for its tempo. All songs go at the same one, so it

@@ -1,13 +1,16 @@
 //! What happens under a moment, and when.
 
 use super::{Body, Later, Reader, Rounds, texts};
-use crate::{Error, Place, grammar::STRUCTURE, structure, tree::Node, value::Value};
+use crate::{
+    Error, Place,
+    grammar::STRUCTURE,
+    structure,
+    tree::Node,
+    value::{BEATS_IN_A_BAR, NEARLY, Value},
+};
 
 /// More rounds than this are a mistake.
 const MOST_ROUNDS: f64 = 1_000.0;
-const BEATS_IN_A_BAR: f64 = 4.0;
-/// How far off rounds may be that should add up, such as those of a third of a beat.
-const NEARLY: f64 = 1e-6;
 
 /// What lines are under, which says what they can be.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -329,7 +329,21 @@ impl Engine {
             }
             _ => {}
         }
+        let is_sync = matches!(command, DeckCommand::Sync(_) | DeckCommand::ToggleSync);
         self.decks[id as usize].apply(command, beat);
+        if is_sync && self.follower() == Some(id) {
+            self.go_along(id);
+        }
+    }
+
+    /// Sends a deck where the tempo of the other is going, to get there even if that one stops.
+    fn go_along(&mut self, id: DeckId) {
+        let leader = &self.decks[id.other() as usize];
+        if let Some(((tempo, pace), native)) = leader.tempo.going().zip(leader.native_bpm()) {
+            let deck = &mut self.decks[id as usize];
+            deck.go_at(tempo * native, pace, 0.0);
+            deck.tempo.hold(self.score.is_held);
+        }
     }
 
     /// Whether what a score is moving waits, or goes on.

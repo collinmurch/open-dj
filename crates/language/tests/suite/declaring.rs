@@ -1,7 +1,10 @@
 //! A package that could be read in two ways, or not at all, is refused before any line is.
 
 use crate::rig::{form, lab, mixing, thing};
-use language::{Form, Grammar, Holds, Package, Place::Moment};
+use language::{
+    Form, Grammar, Holds, Package,
+    Place::{Left, Moment, Song},
+};
 
 fn refused(forms: Vec<Form>, names: &[&str]) -> String {
     let things = names
@@ -60,6 +63,29 @@ fn two_ways_to_go_on_are_told_apart_by_their_next_word() {
         let pattern = forms[0].pattern;
         let problem = refused(forms, &["mood"]);
         assert!(problem.contains(expected), "{pattern}: {problem}");
+    }
+}
+
+#[test]
+fn a_word_that_nothing_leads_to_is_refused() {
+    let one = |name, places, pattern, example| Package {
+        name,
+        forms: vec![form(places, pattern, example)],
+        things: Vec::new(),
+    };
+    let cases = [
+        // Only mixing is about a song.
+        (mixing(), one("odd", &[Song], "shine", "shine")),
+        // It has no name to go after at the left, and the language has its own words under a moment.
+        (one("mixing", &[Left], "shine", "shine"), lab()),
+        (
+            one("mixing", &[Moment], "every LENGTH", "every 1 bar"),
+            lab(),
+        ),
+    ];
+    for (mixing, other) in cases {
+        let problem = Grammar::new(mixing, vec![other]).unwrap_err();
+        assert!(problem.contains("nothing leads to"), "{problem}");
     }
 }
 

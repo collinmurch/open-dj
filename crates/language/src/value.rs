@@ -5,13 +5,15 @@
 use crate::package::{Holds, Scale, Thing};
 use std::fmt;
 
-const BEATS_IN_A_BAR: f64 = 4.0;
+pub(crate) const BEATS_IN_A_BAR: f64 = 4.0;
 const MOST_BARS: f64 = 1_000.0;
 const MOST_SECONDS: f64 = 3_600.0;
 /// The smallest part of a beat.
 const SMALLEST: u32 = 32;
 /// How far off a length may be from the part of a beat that it is.
-const NEARLY: f64 = 1e-9;
+const EXACTLY: f64 = 1e-9;
+/// How far off lengths may be that should add up, such as thirds of a beat.
+pub(crate) const NEARLY: f64 = 1e-6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -126,7 +128,7 @@ pub(crate) fn duration(words: &[&str], has_seconds: bool) -> Read<Value> {
 fn fraction(beats: f64) -> Option<(u32, u32)> {
     (1..=SMALLEST).find_map(|under| {
         let over = beats * f64::from(under);
-        let is_whole = (over - over.round()).abs() < NEARLY && over.round() >= 1.0;
+        let is_whole = (over - over.round()).abs() < EXACTLY && over.round() >= 1.0;
         is_whole.then_some((over.round() as u32, under))
     })
 }

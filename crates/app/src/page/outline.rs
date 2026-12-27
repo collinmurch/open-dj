@@ -27,10 +27,11 @@ impl Outline {
     /// `indents` are those of the rows, or `None` for those that are only to be read.
     pub(crate) fn new(indents: &[Option<usize>], lines: &[Line]) -> Self {
         let rows = indents.iter().enumerate().map(|(row, indent)| {
-            let is_out = |other: &Option<usize>| other.is_some_and(|other| Some(other) <= *indent);
             let after = &indents[row + 1..];
-            let count = after.iter().position(is_out).unwrap_or(after.len());
-            let count = if indent.is_some() { count } else { 0 };
+            let count = indent.map_or(0, |indent| {
+                let is_out = |other: &Option<usize>| other.is_some_and(|other| other <= indent);
+                after.iter().position(is_out).unwrap_or(after.len())
+            });
             Part {
                 under: row + 1..row + 1 + count,
                 ..Part::default()

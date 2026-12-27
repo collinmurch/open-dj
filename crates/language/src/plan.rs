@@ -5,12 +5,9 @@ use crate::{
     grammar::MIXING,
     package::{Moves, Place},
     read::{Block, Body},
-    value::{Level, Value},
+    value::{Level, NEARLY, Value},
 };
 use std::collections::HashMap;
-
-/// How far off lengths may be that should add up, such as thirds of a beat.
-const NEARLY: f64 = 1e-6;
 
 /// More things than this are a mistake, of which there would be no end.
 const MOST: usize = 50_000;
@@ -20,8 +17,6 @@ const MOST: usize = 50_000;
 pub struct Line {
     /// Where it is in the text, counted from 0.
     pub row: usize,
-    /// How many beats after the last `at` it is.
-    pub beats: f64,
     pub does: Does,
 }
 
@@ -155,8 +150,7 @@ struct Plan<'a> {
 
 impl Plan<'_> {
     fn add(&mut self, row: usize, does: Does) {
-        let beats = self.now;
-        self.lines.push(Line { row, beats, does });
+        self.lines.push(Line { row, does });
     }
 
     fn wait(&mut self, row: usize, until: f64, is_moment: bool) {

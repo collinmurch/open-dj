@@ -49,15 +49,11 @@ impl Row {
             Shade::Song(deck) => theme::accent(DeckId::ALL[deck]),
             Shade::Word | Shade::Title | Shade::Note => theme::muted(),
         };
-        let mut shades = shades.iter().filter(|_| matches!(kind, Kind::Code));
-        let mut highlights = Vec::new();
-        highlights.extend(
-            shades
-                .by_ref()
-                .map(|(range, shade)| (range.clone(), color(*shade).into())),
-        );
+        let shades = shades.iter().filter(|_| matches!(kind, Kind::Code));
+        let shades = shades.map(|(range, shade)| (range.clone(), color(*shade).into()));
+        let mut highlights = shades.collect::<Vec<(Range<usize>, HighlightStyle)>>();
         // They are drawn from the left.
-        highlights.sort_by_key(|(range, _): &(Range<usize>, HighlightStyle)| range.start);
+        highlights.sort_by_key(|(range, _)| range.start);
         Self {
             text: text.to_owned().into(),
             highlights,

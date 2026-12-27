@@ -28,10 +28,13 @@ static BPM: Scale = Scale {
     names: &[],
 };
 
-/// What can be moved, and what a song has of its own.
-const SLIDERS: [&str; 8] = [
-    "trim", "high", "mid", "low", "filter", "echo", "fader", "key",
-];
+/// What a song has of its own to move. Its tempo is that of the mix.
+fn sliders(deck: DeckId) -> impl Iterator<Item = (DeckControl, Control)> {
+    let own = DeckControl::ALL.into_iter();
+    own.filter(|own| *own != DeckControl::Tempo)
+        .map(move |own| (own, Control::Deck(deck, own)))
+        .filter(|(_, control)| control.rest().is_some())
+}
 
 const fn form(
     places: &'static [Place],
@@ -153,10 +156,8 @@ pub(crate) fn package() -> Package {
     let slider = |places, name: &str, control: Control| {
         Some(thing(places, name, control.scale()?, control.rest()))
     };
-    let of_a_song = SLIDERS.into_iter().filter_map(|name| {
-        let control = Control::on(DeckId::A, name)?;
-        slider(&[Place::Setting, Place::Song], name, control)
-    });
+    let of_a_song = sliders(DeckId::A)
+        .filter_map(|(own, control)| slider(&[Place::Setting, Place::Song], own.name(), control));
     let of_all = [thing(&[Place::Moment], TEMPO, &BPM, None)];
     let crossfader = slider(&[Place::Moment], "crossfader", Control::Crossfader);
     Package {
@@ -284,8 +285,6 @@ fn slide(
 
 /// Where everything is on a deck that has just been given a song, but for its tempo, which loading sees to.
 pub(crate) fn at_rest(deck: DeckId) -> impl Iterator<Item = Step> {
-    SLIDERS.into_iter().filter_map(move |name| {
-        let control = Control::on(deck, name)?;
-        control.step(control.resting_fraction()?, Pace::AT_ONCE)
-    })
+    sliders(deck)
+        .filter_map(|(_, control)| control.step(control.resting_fraction()?, Pace::AT_ONCE))
 }
