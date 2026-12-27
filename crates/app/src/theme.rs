@@ -72,6 +72,11 @@ pub fn hairline() -> Hsla {
     rgb(0x2c3038).into()
 }
 
+/// Down the side of a block of text, whatever is behind it.
+pub fn guide() -> Hsla {
+    white().opacity(0.1)
+}
+
 /// A button.
 pub fn raised() -> Hsla {
     rgb(0x252932).into()

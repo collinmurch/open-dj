@@ -1,10 +1,12 @@
 //! A mix as it was written: its rows, and which lines each of them is.
 
+mod guides;
 mod outline;
 
 use crate::{Mix, motion::Motion, scroll::Scroll, theme};
 use engine::{DeckId, Timeline};
 use gpui::{HighlightStyle, Pixels, SharedString, Task, px};
+use guides::guides;
 use language::Shade;
 use outline::Outline;
 use std::{ops::Range, sync::Arc};
@@ -22,6 +24,10 @@ pub(crate) struct Row {
     pub(crate) highlights: Vec<(Range<usize>, HighlightStyle)>,
     /// All but its indent, and what is noted after it.
     pub(crate) code: Range<usize>,
+    /// How many characters in it starts, or `None` if it is empty.
+    pub(crate) column: Option<usize>,
+    /// The columns of the blocks that it is in.
+    pub(crate) guides: Vec<usize>,
     pub(crate) kind: Kind,
 }
 
@@ -56,6 +62,8 @@ impl Row {
             text: text.to_owned().into(),
             highlights,
             code,
+            column: line.find(|letter| letter != ' '),
+            guides: Vec::new(),
             kind,
         }
     }
@@ -89,11 +97,17 @@ impl Page {
     pub(crate) fn new(name: SharedString, mix: &Mix) -> Self {
         let rows = mix.text.iter().zip(&mix.shades);
         let rows = rows.map(|(line, shades)| Row::new(line, shades));
-        let rows = rows.collect::<Vec<_>>();
+        let mut rows = rows.collect::<Vec<_>>();
         let indents = rows.iter().map(Row::indent).collect::<Vec<_>>();
+        let outline = Outline::new(&indents, &mix.lines);
+        let columns = rows.iter().map(|row| row.column).collect::<Vec<_>>();
+        let under = outline.parts.iter().map(|part| &part.under);
+        for (row, guides) in rows.iter_mut().zip(guides(&columns, under)) {
+            row.guides = guides;
+        }
         Self {
             name,
-            outline: Outline::new(&indents, &mix.lines),
+            outline,
             rows,
             timeline: None,
             timing: None,

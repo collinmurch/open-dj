@@ -3,20 +3,22 @@
 use crate::{
     Control, DjView,
     motion::Glow,
-    page::{Kind, Page, ROW},
+    page::{Kind, Page, ROW, Row},
     performance::Performance,
     scroll::MARGIN,
     theme,
     widgets::{Face, number},
 };
 use gpui::{
-    Context, FontWeight, MouseButton, MouseDownEvent, Pixels, SharedString, StyledText, div,
-    prelude::*, px, uniform_list,
+    Context, FontWeight, MouseButton, MouseDownEvent, Pixels, SharedString, StyledText, Window,
+    div, font, prelude::*, px, uniform_list,
 };
 use std::ops::Range;
 
 /// As wide as the times get.
 const TIME: Pixels = px(40.0);
+/// Between the times and the text.
+const GAP: Pixels = px(12.0);
 
 impl DjView {
     pub(crate) fn page(&self) -> Option<&Page> {
@@ -56,8 +58,10 @@ impl DjView {
 
     pub(crate) fn mix_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let list = self.page().map(|page| {
-            let rows = cx.processor(|view, rows: Range<usize>, _, cx| {
-                rows.map(|row| view.mix_row(row, cx)).collect::<Vec<_>>()
+            let rows = cx.processor(|view, rows: Range<usize>, window, cx| {
+                let letter = letter(window);
+                rows.map(|row| view.mix_row(row, letter, cx))
+                    .collect::<Vec<_>>()
             });
             uniform_list("mix", page.rows.len(), rows)
                 .track_scroll(&page.scroll.handle)
@@ -103,7 +107,13 @@ impl DjView {
             )
     }
 
-    fn mix_row(&self, row: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// `letter` is how wide each is.
+    fn mix_row(
+        &self,
+        row: usize,
+        letter: Pixels,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let control = Control::Line(row + 1);
         let is_now = self.line_now() == Some(row + 1);
         let performance = self.performance.as_ref();
@@ -113,22 +123,9 @@ impl DjView {
             .zip(page)
             .is_none_or(|(performance, page)| page.outline.is_done(row, performance.marked()));
         let is_cancelled = performance.is_some_and(|performance| performance.is_row_cancelled(row));
-        let written = page.and_then(|page| page.rows.get(row)).map(|row| {
-            let highlights = match is_cancelled {
-                true => vec![(row.code.clone(), theme::cancelled())],
-                false => row.highlights.clone(),
-            };
-            let text = StyledText::new(row.text.clone()).with_highlights(highlights);
-            div()
-                .flex_1()
-                .truncate()
-                .map(|written| match row.kind {
-                    Kind::Title => written.font_weight(FontWeight::SEMIBOLD),
-                    Kind::Note => written.text_color(theme::muted()),
-                    Kind::Code => written.font_family(theme::CODE_FONT).text_size(theme::CODE),
-                })
-                .child(text)
-        });
+        let text = page.and_then(|page| page.rows.get(row));
+        let written = text.map(|row| written(row, letter, is_cancelled));
+        let guides = text.map(|row| guides(row, letter).collect::<Vec<_>>());
         // It was the last to happen, and fades as the next one lights.
         let glow = self.motion.glow(control, Glow::Performed, is_now);
         let time = number(self.time_beside(row).unwrap_or_default())
@@ -158,7 +155,7 @@ impl DjView {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap(GAP)
                     .when(is_done && !is_now, |line| line.opacity(0.45))
                     .child(time)
                     .children(written)
@@ -169,6 +166,7 @@ impl DjView {
                             .text_color(theme::muted())
                     })),
             )
+            .children(guides.into_iter().flatten())
             .on_mouse_down(
                 MouseButton::Left,
                 // The text may have moved since the first of two clicks, and the second is still about
@@ -181,4 +179,44 @@ impl DjView {
                 ),
             )
     }
+}
+
+/// What a row says.
+fn written(row: &Row, letter: Pixels, is_cancelled: bool) -> impl IntoElement + use<> {
+    let highlights = match is_cancelled {
+        true => vec![(row.code.clone(), theme::cancelled())],
+        false => row.highlights.clone(),
+    };
+    div()
+        .flex_1()
+        .truncate()
+        .map(|written| match row.kind {
+            Kind::Title => written.font_weight(FontWeight::SEMIBOLD),
+            // Its own letters are not as wide as those that it is lined up with.
+            Kind::Note => written
+                .pl(letter * row.column.unwrap_or(0) as f32)
+                .text_color(theme::muted()),
+            Kind::Code => written.font_family(theme::CODE_FONT).text_size(theme::CODE),
+        })
+        .child(StyledText::new(row.text.clone()).with_highlights(highlights))
+}
+
+/// The lines beside a row, down the blocks that it is in.
+fn guides(row: &Row, letter: Pixels) -> impl Iterator<Item = impl IntoElement + use<>> {
+    let start = px(theme::INSET) + TIME + GAP;
+    row.guides.iter().map(move |column| {
+        div()
+            .absolute()
+            .left(start + letter * *column as f32)
+            .w(px(theme::HAIRLINE))
+            .h_full()
+            .bg(theme::guide())
+    })
+}
+
+/// How wide each letter of a mix is, all being the same.
+fn letter(window: &Window) -> Pixels {
+    let text = window.text_system();
+    let code = text.resolve_font(&font(theme::CODE_FONT));
+    text.ch_advance(code, theme::CODE).unwrap_or_default()
 }
