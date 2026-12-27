@@ -2,15 +2,15 @@
 
 use crate::{
     Control, DjView,
-    layout::{Edge, Pane, Panes, Side},
-    motion::{Glide, Glow},
+    layout::{Edge, Layout, Pane, Panes, Side},
+    motion::{Glide, Glow, Motion},
+    pointer::Grip,
     theme::{self, HAIRLINE},
-    view::Grip,
 };
 use engine::DeckId;
 use gpui::{
     Context, CursorStyle, Div, IntoElement, Length, MouseButton, MouseDownEvent, Pixels, Point,
-    canvas, deferred, div, prelude::*, px, relative,
+    Size, canvas, deferred, div, prelude::*, px, relative,
 };
 
 /// Panes on their way to where they are now meant to be.
@@ -20,51 +20,88 @@ pub(crate) struct Settling {
     along: Glide,
 }
 
-impl DjView {
-    /// Where the panes are meant to be.
-    pub fn panes(&self) -> Panes {
-        self.layout.fit(self.window_size)
+pub(crate) struct Arrangement {
+    layout: Layout,
+    settling: Option<Settling>,
+    /// The panes as last drawn.
+    shown: Panes,
+    /// How big it was then.
+    window: Size<Pixels>,
+}
+
+impl Arrangement {
+    pub(crate) fn new(layout: Layout, window: Size<Pixels>) -> Self {
+        Self {
+            settling: None,
+            shown: layout.fit(window),
+            layout,
+            window,
+        }
     }
 
-    /// Whether one is still opening or closing.
+    pub(crate) fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Whether a pane is meant to be open.
+    pub(crate) fn is_open(&self, pane: Pane) -> bool {
+        self.layout.is_open(pane)
+    }
+
+    /// The room inside a pane as last drawn.
+    pub(crate) fn size(&self, pane: Pane) -> f32 {
+        self.shown.size(pane)
+    }
+
+    /// Of the window.
+    pub(crate) fn width(&self) -> Pixels {
+        self.window.width
+    }
+
+    /// Whether a pane is still opening or closing.
     pub(crate) fn is_settling(&self) -> bool {
         self.settling.is_some()
     }
 
-    /// Where the panes are, on their way there. To be called once before drawing.
-    pub(crate) fn settle_panes(&mut self) -> Panes {
-        let panes = self.panes();
-        let Some(Settling { from, along }) = self.settling else {
-            return panes;
-        };
-        let along = along.place(&self.motion);
-        if along >= 1.0 {
-            self.settling = None;
-            return panes;
+    /// Moves the panes on towards where they are meant to be. To be called once before drawing.
+    pub(crate) fn begin(&mut self, window: Size<Pixels>, motion: &Motion) {
+        self.window = window;
+        self.shown = self.layout.fit(window);
+        if let Some(Settling { from, along }) = self.settling {
+            match along.place(motion) {
+                along if along < 1.0 => self.shown = from.toward(&self.shown, along),
+                _ => self.settling = None,
+            }
         }
-        from.toward(&panes, along)
     }
 
-    fn begin_settling(&mut self) {
+    fn settle(&mut self, motion: &Motion) {
         let mut along = Glide::at(0.0);
-        along.go(1.0, &self.motion);
+        along.go(1.0, motion);
         self.settling = Some(Settling {
             from: self.shown,
             along,
         });
     }
+}
+
+impl DjView {
+    /// Where the panes are meant to be.
+    pub fn panes(&self) -> Panes {
+        self.arrangement.layout.fit(self.arrangement.window)
+    }
 
     pub(crate) fn open_pane(&mut self, pane: Pane, cx: &mut Context<Self>) {
-        if !self.layout.is_open(pane) {
-            self.layout.open(pane);
-            self.begin_settling();
+        if !self.arrangement.layout.is_open(pane) {
+            self.arrangement.layout.open(pane);
+            self.arrangement.settle(&self.motion);
             self.save_state(cx);
         }
     }
 
     fn reset_pane(&mut self, pane: Pane, cx: &mut Context<Self>) {
-        self.layout.reset(pane);
-        self.begin_settling();
+        self.arrangement.layout.reset(pane);
+        self.arrangement.settle(&self.motion);
         self.save_state(cx);
         cx.notify();
     }
@@ -77,10 +114,12 @@ impl DjView {
         by: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let was_open = self.layout.is_open(edge.pane());
-        self.layout.pull(edge, from, by, self.window_size);
-        if self.layout.is_open(edge.pane()) != was_open {
-            self.begin_settling();
+        let was_open = self.arrangement.layout.is_open(edge.pane());
+        self.arrangement
+            .layout
+            .pull(edge, from, by, self.arrangement.window);
+        if self.arrangement.layout.is_open(edge.pane()) != was_open {
+            self.arrangement.settle(&self.motion);
         }
         cx.notify();
     }
@@ -125,10 +164,10 @@ impl DjView {
         content: impl FnOnce(&mut Context<Self>) -> E,
         cx: &mut Context<Self>,
     ) -> Div {
-        let extent = px(self.shown.extent(pane));
+        let extent = px(self.arrangement.shown.extent(pane));
         let least = px(pane.least_inside());
         let is_across = pane.edges().any(|edge| edge.side().is_upright());
-        let content = self.shown.is_open(pane).then(|| {
+        let content = self.arrangement.shown.is_open(pane).then(|| {
             // While it opens or closes it is uncovered, not squeezed.
             div()
                 .flex_none()
@@ -181,10 +220,11 @@ impl DjView {
             true => CursorStyle::ResizeLeftRight,
             false => CursorStyle::ResizeUpDown,
         };
-        let is_held = matches!(self.grip, Some(Grip::Edge { edge: held, .. }) if held == edge);
-        let is_worked = is_held || self.is_pointed(control);
+        let is_held =
+            matches!(self.pointer.grip(), Some(Grip::Edge { edge: held, .. }) if held == edge);
+        let is_worked = is_held || self.pointer.is_on(control);
         let glow = self.motion.glow(control, Glow::Pointed, is_worked);
-        let is_open = self.layout.is_open(edge.pane());
+        let is_open = self.arrangement.layout.is_open(edge.pane());
         let color = if is_held {
             theme::text()
         } else {
@@ -224,7 +264,7 @@ impl DjView {
                 Side::Right => area.right(beyond),
             })
             // What is dragged can be dropped here as anywhere else.
-            .when(self.cargo.is_none(), |area| {
+            .when(self.pointer.cargo().is_none(), |area| {
                 area.block_mouse_except_scroll()
             })
             .flex()
@@ -245,7 +285,7 @@ impl DjView {
                     if event.click_count == 2 {
                         view.reset_pane(edge.pane(), cx);
                     } else {
-                        view.grip = Some(Grip::Edge {
+                        view.pointer.take(Grip::Edge {
                             edge,
                             from: view.panes().size_at(edge),
                             at: event.position,

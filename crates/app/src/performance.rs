@@ -163,7 +163,7 @@ impl DjView {
     ) {
         self.put_mix_away(cx);
         self.send(Command::DropScore, cx);
-        self.status = None;
+        self.status.clear();
         if page.is_some() {
             self.choose_tab(Tab::Performance, cx);
         }
@@ -227,7 +227,7 @@ impl DjView {
     /// Makes everything as the mix has it by now, and shows where that is.
     pub(crate) fn reset_to_mix(&mut self, cx: &mut Context<Self>) {
         // A song on its way to a deck would only stray again.
-        self.loading = [None, None];
+        self.music.stop_loading();
         self.send(Command::Restore, cx);
         self.look_back(cx);
     }
@@ -257,7 +257,7 @@ impl DjView {
 
     /// Gives the engine what it has room for, and notices what it has done.
     pub(crate) fn advance_performance(&mut self, cx: &mut Context<Self>) {
-        if self.is_scanning {
+        if self.music.is_scanning() {
             return;
         }
         // Taken out while it is worked on, as the rest of the view is needed too.
@@ -283,7 +283,7 @@ impl DjView {
     ) -> anyhow::Result<bool> {
         if performance.loads.is_none() {
             // Every track is found before starting, so that a mix does not fail half way.
-            performance.loads = Some(Load::find_all(&performance.lines, &self.music.items)?);
+            performance.loads = Some(Load::find_all(&performance.lines, &self.music.list.items)?);
             // However the decks were left, a mix begins as if it were gone back to.
             if performance.page.is_some() {
                 self.go_to(performance, 0, cx);
@@ -300,7 +300,7 @@ impl DjView {
         self.snapshot = self.remote.snapshot();
         self.show_performed(performance, cx);
         // The library reads new tracks by itself, and reading them twice would only take longer.
-        if self.unread == 0
+        if self.music.unread() == 0
             && let (Some(page), Some(loads)) = (&mut performance.page, &performance.loads)
             && page.timing.is_none()
         {

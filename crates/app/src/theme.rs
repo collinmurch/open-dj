@@ -38,6 +38,8 @@ pub const PAD: Pixels = px(34.0);
 pub const INSET: f32 = 12.0;
 /// Between two panes.
 pub const HAIRLINE: f32 = 1.0;
+/// The height of a line between two groups in one list, with what is clear around it.
+pub const SEPARATOR: f32 = 9.0;
 
 /// Digits as wide as each other, so that nothing moves as they change.
 pub fn digits() -> Font {

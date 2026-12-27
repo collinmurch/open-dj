@@ -2,8 +2,9 @@ use crate::{
     Control, DeckControl, DjView,
     keys::{self, KeyAction},
     motion::Glow,
+    sliders::HANDLE,
     theme,
-    widgets::{Face, HANDLE, key_hint},
+    widgets::{Face, key_hint},
 };
 use engine::{Band, DeckId};
 use gpui::{Context, Div, Stateful, div, prelude::*, px, relative};
@@ -22,7 +23,7 @@ impl DjView {
         let [monitor_a, monitor_b] = DeckId::ALL.map(|id| self.monitor_button(id, cx));
         let crossfader = self.slider(Control::Crossfader, "Crossfader", theme::muted(), cx);
         let hint = |position| {
-            let key = keys::key_that(self.chord, |action| {
+            let key = keys::key_that(self.hands.chord, |action| {
                 action == KeyAction::Crossfade(position)
             });
             let hint = key.map(|key| key_hint(key, theme::muted()));
@@ -85,15 +86,16 @@ impl DjView {
         let clip = self
             .motion
             .glow(at(DeckControl::Fader), clip, deck.peak > 1.0);
+        let mark = self.looks[id as usize].mark();
         let level = div()
             .absolute()
             .bottom_0()
             .w_full()
             .h(relative(deck.peak.min(1.0)))
             .bg(accent);
-        let mark = div()
+        let line = div()
             .absolute()
-            .bottom(relative(self.marks[id as usize].min(1.0)))
+            .bottom(relative(mark.min(1.0)))
             .w_full()
             .h(px(2.0))
             .bg(theme::text());
@@ -117,7 +119,7 @@ impl DjView {
                         .size_full()
                         .bg(theme::well())
                         .child(level)
-                        .when(self.marks[id as usize] > 0.01, |meter| meter.child(mark))
+                        .when(mark > 0.01, |meter| meter.child(line))
                         .child(clip),
                 ),
             )

@@ -1,3 +1,5 @@
+mod written;
+
 use crate::{
     Command, DeckCommand, DeckId, Frame, Moment, Snapshot, Step, Track, deck::Deck, dsp::Dial,
     headphones::Headphones, range, score::Score, sync::Sync,
@@ -13,8 +15,6 @@ pub const CHUNK: usize = 64;
 const CHANGE_SECONDS: f64 = 0.02;
 /// How many beats before its end a loop may as well have ended. Counting them is not exact.
 const NEARLY_ROUND: f64 = 0.02;
-/// Tempos nearer to each other than this are shown as the same.
-const SAME_TEMPO: f64 = 2e-4;
 /// The length of a beat while no track has any.
 const USUAL_BEAT: f64 = 0.5;
 
@@ -117,7 +117,10 @@ impl Engine {
     /// How much the echo that lasts longest fades in a chunk, as a power of e. `None` while there is
     /// none.
     pub(crate) fn echo_fades(&self) -> Option<f32> {
-        let fades = self.decks.iter().filter_map(|deck| deck.echo.fades(CHUNK));
+        let fades = self
+            .decks
+            .iter()
+            .filter_map(|deck| deck.channel.echo.fades(CHUNK));
         fades.reduce(f32::min)
     }
 
@@ -129,18 +132,9 @@ impl Engine {
         (outline.main, outline.cue) = Default::default();
         for deck in &mut outline.decks {
             deck.track = None;
-            deck.echo.empty(false);
+            deck.channel.echo.empty(false);
         }
         outline
-    }
-
-    /// From now on, hands change only what is heard. For an engine that has yet to be touched.
-    pub(crate) fn keep_as_written(&mut self) {
-        let mut written = self.outline();
-        for (deck, heard) in written.decks.iter_mut().zip(&self.decks) {
-            deck.track = heard.track.clone();
-        }
-        self.written = Some(Box::new(written));
     }
 
     /// The engine this is an outline of, after it did the steps `before`, with none still to do.
@@ -157,7 +151,7 @@ impl Engine {
                 Step::Deck(on, DeckCommand::Load(track)) if *on == id => Some(track.clone()),
                 _ => None,
             });
-            deck.echo.empty(true);
+            deck.channel.echo.empty(true);
         }
         engine
     }
@@ -173,7 +167,7 @@ impl Engine {
         mem::swap(&mut self.cue, &mut other.cue);
         self.unread = other.unread;
         for (deck, before) in self.decks.iter_mut().zip(&other.decks) {
-            deck.keep_monitor(before);
+            deck.channel.keep_monitor(&before.channel);
         }
         self.headphones = other.headphones.clone();
         // One that was still fading out goes with the one it made way for.
@@ -223,126 +217,8 @@ impl Engine {
         self.left = Some(engine);
     }
 
-    /// As the score alone would have it.
-    fn as_written(&self) -> &Self {
-        self.written.as_deref().unwrap_or(self)
-    }
-
     fn follower(&self) -> Option<DeckId> {
         self.sync.as_ref().map(Sync::follower)
-    }
-
-    /// Whether a hand has put another track on a deck than the score did.
-    fn is_replaced(&self, id: DeckId) -> bool {
-        let track = |engine: &Self| engine.decks[id as usize].track_id();
-        track(self) != track(self.as_written())
-    }
-
-    /// Whether hands have made anything other than as written.
-    fn strays(&self) -> bool {
-        let Some(written) = &self.written else {
-            return false;
-        };
-        let follower = self.follower();
-        let is_as_written = |id: DeckId| {
-            let (deck, written) = (&self.decks[id as usize], &written.decks[id as usize]);
-            // What follows another has no tempo of its own.
-            let is_at_tempo =
-                follower == Some(id) || (deck.tempo - written.tempo).abs() < SAME_TEMPO;
-            is_at_tempo && deck.is_in_place(written) && deck.is_set_like(written)
-        };
-        follower != written.follower()
-            || !self.crossfader.is_like(&written.crossfader)
-            || !DeckId::ALL.into_iter().all(is_as_written)
-    }
-
-    /// Makes everything as written.
-    fn restore(&mut self) {
-        let Some(written) = &self.written else { return };
-        let is_paused = self.score.is_held;
-        for (deck, written) in self.decks.iter_mut().zip(&written.decks) {
-            if !deck.is_in_place(written) {
-                deck.take_place(written, is_paused);
-            }
-            deck.put_like(written);
-            match is_paused {
-                true if deck.resumes => {}
-                true => deck.pause(),
-                false => deck.resume(),
-            }
-        }
-        self.crossfader = written.crossfader.clone();
-        self.sync = written.sync.clone();
-        self.hold(is_paused);
-    }
-
-    /// Does part of the score, which has the last word on whatever it is about. Only a track that is not
-    /// there cannot be told anything, until the next is loaded.
-    fn follow(&mut self, command: Command) {
-        let beat = self.as_written().beat();
-        // However fast a hand has made the music, a move takes as many beats of it.
-        let heard_beat = beat / self.rate();
-        let Some(written) = &mut self.written else {
-            return self.apply_in(command, beat);
-        };
-        let Command::Deck(id, part) = &command else {
-            written.apply_in(command.clone(), beat);
-            return self.apply_in(command, heard_beat);
-        };
-        let (id, part) = (*id, part.clone());
-        let deck = &self.decks[id as usize];
-        let is_replaced = deck.track_id() != written.decks[id as usize].track_id();
-        let is_in_place = deck.is_in_place(&written.decks[id as usize]);
-        written.apply_in(Command::Deck(id, part.clone()), beat);
-        match part {
-            DeckCommand::Load(_) => {
-                self.apply_in(command, heard_beat);
-                self.take_sync(id, true);
-            }
-            _ if is_replaced => {}
-            DeckCommand::Play(_) | DeckCommand::SeekBeat(_) | DeckCommand::CueBeat(_)
-                if !is_in_place =>
-            {
-                self.decks[id as usize].take_place(&written.decks[id as usize], false);
-                self.take_sync(id, false);
-            }
-            _ => self.apply_in(command, heard_beat),
-        }
-    }
-
-    /// Makes a deck that is back in place follow, or lead, as written. If a hand has moved the other,
-    /// this one is lined up with it.
-    fn take_sync(&mut self, id: DeckId, is_new: bool) {
-        let Some(written) = &self.written else { return };
-        let (heard, meant, other) = (self.follower(), written.follower(), id.other() as usize);
-        // Whether the other deck follows is up to the hand that made it, until this one has a new track.
-        if is_new || [heard, meant].contains(&Some(id)) {
-            self.sync = written.sync.clone();
-        }
-        // It only followed because it was not played first, so its tempo was never set by a hand.
-        if meant == Some(id) && heard == Some(id.other()) {
-            self.decks[other].take_tempo(&written.decks[other]);
-        }
-        let position = |engine: &Self| engine.decks[other].position;
-        let is_moved = position(self) != position(self.as_written());
-        if let Some(sync) = self.sync.as_mut().filter(|_| is_moved) {
-            sync.disturb(id);
-        }
-    }
-
-    /// How fast the score goes, against how it was written: as fast as a hand has made the deck that sets
-    /// the tempo, so that it stays in time with the music.
-    fn rate(&self) -> f64 {
-        let Some(written) = &self.written else {
-            return 1.0;
-        };
-        let id = written.leader();
-        let (heard, written) = (&self.decks[id as usize], &written.decks[id as usize]);
-        let is_heard = heard.is_playing() && !heard.is_held() && !self.is_replaced(id);
-        match is_heard && written.playing {
-            true => heard.tempo / written.tempo,
-            false => 1.0,
-        }
     }
 
     pub(crate) fn apply(&mut self, command: Command) {
@@ -393,55 +269,60 @@ impl Engine {
                     deck.settle();
                 }
             }
-            Command::Deck(id, DeckCommand::Roll(None)) => {
+            Command::Deck(id, command) => self.apply_to_deck(id, command, beat),
+        }
+    }
+
+    /// Tells a deck, and sync as much of it as matters there.
+    fn apply_to_deck(&mut self, id: DeckId, command: DeckCommand, beat: f64) {
+        match command {
+            DeckCommand::Roll(None) => {
                 let beats = self.decks[id as usize].end_roll();
                 if let Some(sync) = &mut self.sync {
                     sync.went_round(id, -beats);
                 }
+                return;
             }
-            Command::Deck(id, command) => {
-                // Let go just as it comes round, a loop has come round.
-                if let DeckCommand::Loop(None) = command {
-                    self.go_round(id, NEARLY_ROUND);
-                }
-                match command {
-                    DeckCommand::ToggleSync => {
-                        let following = self.follower() == Some(id);
-                        self.sync = (!following).then(|| Sync::new(id));
-                    }
-                    DeckCommand::Sync(true) => {
-                        if self.follower() != Some(id) {
-                            self.sync = Some(Sync::new(id));
-                        }
-                    }
-                    DeckCommand::Sync(false) => {
-                        self.sync.take_if(|sync| sync.follower() == id);
-                    }
-                    DeckCommand::Tempo(..) | DeckCommand::Bpm(..) => {
-                        self.sync.take_if(|sync| sync.follower() == id);
-                    }
-                    DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
-                    DeckCommand::Load(_)
-                    | DeckCommand::TogglePlay
-                    | DeckCommand::Play(_)
-                    | DeckCommand::Cue
-                    | DeckCommand::ReleaseCue
-                    | DeckCommand::SeekSeconds(_)
-                    | DeckCommand::SeekBeat(_)
-                    | DeckCommand::CueBeat(_)
-                    | DeckCommand::Loop(None)
-                    | DeckCommand::Grab
-                    | DeckCommand::Release
-                    | DeckCommand::JumpBeats(_) => {
-                        if let Some(sync) = &mut self.sync {
-                            sync.disturb(id);
-                        }
-                    }
-                    _ => {}
-                }
-                self.decks[id as usize].apply(command, beat);
-            }
+            // Let go just as it comes round, a loop has come round.
+            DeckCommand::Loop(None) => self.go_round(id, NEARLY_ROUND),
+            _ => {}
         }
+        match command {
+            DeckCommand::ToggleSync => {
+                let following = self.follower() == Some(id);
+                self.sync = (!following).then(|| Sync::new(id));
+            }
+            DeckCommand::Sync(true) => {
+                if self.follower() != Some(id) {
+                    self.sync = Some(Sync::new(id));
+                }
+            }
+            DeckCommand::Sync(false) => {
+                self.sync.take_if(|sync| sync.follower() == id);
+            }
+            DeckCommand::Tempo(..) | DeckCommand::Bpm(..) => {
+                self.sync.take_if(|sync| sync.follower() == id);
+            }
+            DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
+            DeckCommand::Load(_)
+            | DeckCommand::TogglePlay
+            | DeckCommand::Play(_)
+            | DeckCommand::Cue
+            | DeckCommand::ReleaseCue
+            | DeckCommand::SeekSeconds(_)
+            | DeckCommand::SeekBeat(_)
+            | DeckCommand::CueBeat(_)
+            | DeckCommand::Loop(None)
+            | DeckCommand::Grab
+            | DeckCommand::Release
+            | DeckCommand::JumpBeats(_) => {
+                if let Some(sync) = &mut self.sync {
+                    sync.disturb(id);
+                }
+            }
+            _ => {}
+        }
+        self.decks[id as usize].apply(command, beat);
     }
 
     /// Whether what a score is moving waits, or goes on.
@@ -463,7 +344,7 @@ impl Engine {
     fn beat(&self) -> f64 {
         let deck = &self.decks[self.leader() as usize];
         deck.native_bpm()
-            .map_or(USUAL_BEAT, |bpm| 60.0 / (bpm * deck.tempo))
+            .map_or(USUAL_BEAT, |bpm| 60.0 / (bpm * deck.tempo.now))
     }
 
     /// The deck that sets the tempo.
@@ -511,7 +392,7 @@ impl Engine {
                 (deck.position - target)
                     / deck.source_frames(1.0).max(1e-9)
                     / self.sample_rate
-                    / deck.tempo
+                    / deck.tempo.now
             }
         }
     }

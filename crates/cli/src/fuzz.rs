@@ -33,7 +33,7 @@ pub fn fuzz(output: PathBuf, seed: u64, steps: usize) -> anyhow::Result<()> {
             .and_then(|()| check(&script))
             .with_context(|| format!("seed {seed} broke with:\n{}", history.join("\n")))?;
     }
-    Ok(())
+    script.session_mut().save_recordings()
 }
 
 fn check(script: &Script) -> anyhow::Result<()> {

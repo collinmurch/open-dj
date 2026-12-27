@@ -12,21 +12,21 @@ use gpui::{AnyElement, ClickEvent, Context, div, prelude::*, px};
 impl DjView {
     pub(crate) fn browser_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let why = "Open or drop a folder of music to begin";
-        self.list_panel("library", &self.music, why, Self::track_row, cx)
+        self.list_panel("library", &self.music.list, why, Self::track_row, cx)
     }
 
     fn track_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
-        let entry = &self.music.items[index];
+        let entry = &self.music.list.items[index];
         let (bpm, length) = match entry.summary {
             Some(summary) => (
                 summary.bpm.map_or("–".into(), |bpm| format!("{bpm:.1}")),
                 clock(summary.seconds),
             ),
-            None if self.unread > 0 => ("…".into(), "…".into()),
+            None if self.music.unread() > 0 => ("…".into(), "…".into()),
             None => ("–".into(), "–".into()),
         };
         let control = Control::Row(index);
-        let is_selected = self.music.is_selected(index);
+        let is_selected = self.music.list.is_selected(index);
         let is_in_hand = self.is_row_in_hand(control, is_selected);
         let decks = DeckId::ALL.map(|id| {
             let is_on = self.snapshot.deck(id).track == Some(entry.id);
@@ -34,7 +34,7 @@ impl DjView {
             if is_in_hand {
                 // Lit if the track is on the deck already.
                 let load = Control::Deck(id, DeckControl::Load);
-                let key = keys::key_for(load, self.chord).filter(|_| is_selected);
+                let key = keys::key_for(load, self.hands.chord).filter(|_| is_selected);
                 let button = self.row_button(control, load, is_on, accent, key, cx);
                 return Some(button.into_any_element());
             }

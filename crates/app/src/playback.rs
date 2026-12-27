@@ -1,11 +1,11 @@
 //! Playing and pausing everything at once: from the title bar, the menu bar or a media key.
 
 use crate::{Control, DjView, tabs::Tab, widgets::Face};
-use desktop::{MediaKey, NowPlaying};
+use desktop::{Desktop, MediaKey, NowPlaying};
 use engine::{Command, DeckId};
 use futures_channel::mpsc;
 use gpui::{Context, SharedString, Task, prelude::*};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 /// Long enough for the engine to have done as it was told.
 const SOON: Duration = Duration::from_millis(100);
@@ -16,6 +16,26 @@ pub(crate) enum Playback {
     /// With something to go on with.
     Paused,
     Stopped,
+}
+
+/// The rest of macOS, and what it has been told.
+pub(crate) struct System {
+    pub(crate) desktop: Arc<dyn Desktop>,
+    /// What it was last told is playing.
+    told: Option<NowPlaying>,
+    telling: Task<()>,
+    keys: Task<()>,
+}
+
+impl System {
+    pub(crate) fn new(desktop: Arc<dyn Desktop>) -> Self {
+        Self {
+            desktop,
+            told: None,
+            telling: Task::ready(()),
+            keys: Task::ready(()),
+        }
+    }
 }
 
 impl DjView {
@@ -51,7 +71,7 @@ impl DjView {
         }
         self.open_paused(playback == Playback::Playing);
         // Nothing is drawn while the window is out of sight.
-        self.telling = cx.spawn(async move |view, cx| {
+        self.system.telling = cx.spawn(async move |view, cx| {
             cx.background_executor().timer(SOON).await;
             view.update(cx, |view, _| {
                 view.snapshot = view.remote.snapshot();
@@ -75,7 +95,7 @@ impl DjView {
             Playback::Playing => "pause",
             Playback::Paused | Playback::Stopped => "play",
         };
-        let has_mix = self.tab() == Tab::Mixes && self.mixes.selected().is_some();
+        let has_mix = self.tab() == Tab::Mixes && self.mixes.list.selected().is_some();
         let is_idle = playback == Playback::Stopped && !has_mix;
         self.plain_button(Control::PlayAll, Face::Icon(icon), cx)
             .aria_label(self.play_or_pause_label())
@@ -84,19 +104,19 @@ impl DjView {
     }
 
     /// Does as the media keys say, from now on.
-    pub(crate) fn hear_media_keys(&self, cx: &mut Context<Self>) -> Task<()> {
+    pub(crate) fn hear_media_keys(&mut self, cx: &mut Context<Self>) {
         let (sender, mut keys) = mpsc::unbounded();
-        self.desktop.hear_keys(Box::new(move |key| {
+        self.system.desktop.hear_keys(Box::new(move |key| {
             // Without a window there is nobody to tell.
             sender.unbounded_send(key).ok();
         }));
-        cx.spawn(async move |view, cx| {
+        self.system.keys = cx.spawn(async move |view, cx| {
             while let Ok(key) = keys.recv().await {
                 if view.update(cx, |view, cx| view.media_key(key, cx)).is_err() {
                     return;
                 }
             }
-        })
+        });
     }
 
     fn media_key(&mut self, key: MediaKey, cx: &mut Context<Self>) {
@@ -116,9 +136,9 @@ impl DjView {
             title: self.now_playing(),
             is_paused: playback == Playback::Paused,
         });
-        if self.told != playing {
-            self.desktop.show(playing.as_ref());
-            self.told = playing;
+        if self.system.told != playing {
+            self.system.desktop.show(playing.as_ref());
+            self.system.told = playing;
         }
     }
 

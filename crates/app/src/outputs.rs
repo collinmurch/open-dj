@@ -13,6 +13,8 @@ pub struct Outputs {
     wanted: Route,
     playing: Option<Route>,
     watch: Task<()>,
+    /// The bus whose list of outputs is open.
+    menu: Option<Bus>,
 }
 
 pub struct Choice {
@@ -29,7 +31,21 @@ impl Outputs {
             wanted,
             playing: None,
             watch: Task::ready(()),
+            menu: None,
         }
+    }
+
+    pub fn menu(&self) -> Option<Bus> {
+        self.menu
+    }
+
+    pub fn open_menu(&mut self, bus: Bus) {
+        self.menu = Some(bus);
+    }
+
+    /// Returns whether one was open.
+    pub fn close_menu(&mut self) -> bool {
+        self.menu.take().is_some()
     }
 
     pub fn wanted(&self) -> &Route {
