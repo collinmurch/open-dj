@@ -42,7 +42,8 @@ impl DjView {
     }
 
     pub(crate) fn time_beside(&self, row: usize) -> Option<SharedString> {
-        self.performance.as_ref()?.time_beside(row)
+        let performance = self.performance.as_ref()?;
+        performance.time_beside(row, self.snapshot.paused)
     }
 
     /// Returns whether the text of the mix has moved.

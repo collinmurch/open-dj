@@ -1,25 +1,31 @@
-//! What is said beside the rows of a mix: how long until they happen, and which round it is.
+//! What is said beside the rows of a mix: when they happen, and which round it is.
 
 use super::Performance;
 use crate::mix::Line;
 use gpui::SharedString;
 
 impl Performance {
-    /// How long until the moment comes that a row waits for, or the marked row, unless it is over.
-    pub(crate) fn time_beside(&self, row: usize) -> Option<SharedString> {
+    /// When in the mix the moment comes that a row waits for. Beside the marked row, how long is left until
+    /// then instead, unless no time goes by.
+    pub(crate) fn time_beside(&self, row: usize, is_paused: bool) -> Option<SharedString> {
         let page = self.page.as_ref()?;
-        let next = match self.row_now() == Some(row) {
-            true => self.marked(),
-            false => {
-                let mut moments = page.outline.parts.get(row)?.moments.iter();
-                *moments.find(|line| **line >= self.performed)?
-            }
-        };
         let timeline = page.timeline.as_ref()?;
-        let last = self.lines[..self.performed].iter().rposition(Line::waits);
-        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
-        let left = (timeline.time(next)? - last - self.waited).max(0.0) as u64;
-        Some(format!("-{}:{:02}", left / 60, left % 60).into())
+        let clock = |seconds: f64| {
+            let seconds = seconds.max(0.0) as u64;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        };
+        if self.row_now() == Some(row) {
+            let time = timeline.time(self.marked())?;
+            if is_paused || self.is_going() {
+                return Some(clock(time).into());
+            }
+            let last = self.lines[..self.performed].iter().rposition(Line::waits);
+            let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
+            return Some(format!("-{}", clock(time - last - self.waited)).into());
+        }
+        let moments = &page.outline.parts.get(row)?.moments;
+        let next = moments.iter().find(|line| **line >= self.performed);
+        Some(clock(timeline.time(*next.or(moments.last())?)?).into())
     }
 
     /// Whether nothing comes of a row, or for one that says when, of anything that happens then.

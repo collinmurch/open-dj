@@ -1,41 +1,32 @@
-# Beside everything that is still to come is how long until it does, and beside what is over, nothing.
+# Beside each moment is when in the mix it comes, and only the next one is counted down to.
 import e2e
 
-e2e.test "All of it is counted from the same time"
+e2e.test "Before anything has come"
   library "Glass Harbour, 120 bpm, 40 seconds", "Night Bus, 120 bpm, 40 seconds"
   perform "mixes/rounds.dj"
   wait 1 second
   expect current line == 9
-  expect no line 6
+  expect line 6 == "0:00"
   expect line 9 == "-0:01"
-  expect line 11 == "-0:01"
-  expect line 12 == "-0:02"
-  expect line 14 == "-0:09"
+  expect line 11 == "0:02"
+  expect line 14 == "0:10"
 
-e2e.test "What is repeated is counted to its next round"
+e2e.test "What is repeated has the time of its next round, and what is over keeps its own"
   wait 3 seconds
   expect current line == 11
-  expect no line 9
+  expect line 9 == "0:02"
   expect line 11 == "-0:00"
-  expect line 12 == "-0:01"
-  expect line 14 == "-0:06"
-  expect line 16 == "-0:10"
+  expect line 12 == "0:05"
+  expect line 14 == "0:10"
   shot "rounds" of music tab, scrollbar
-  wait 2 seconds
-  expect line 12 == "-0:01"
-  expect line 14 == "-0:04"
 
-e2e.test "Paused, no time goes by"
+e2e.test "Paused, nothing is counted down to"
   click play everything
   wait 0.5 seconds
-  expect line 14 == "-0:04"
-  wait 2 seconds
-  expect line 14 == "-0:04"
+  expect current line == 11
+  expect line 11 == "0:04"
+  expect line 14 == "0:10"
+  shot "paused" of music tab, scrollbar
   click play everything
-
-e2e.test "Once the rounds are over, so is their count"
-  wait 9 seconds
-  expect current line == 19
-  expect no line 11
-  expect no line 14
-  expect line 19 == "-0:03"
+  wait 0.1 seconds
+  expect line 11 == "-0:00"

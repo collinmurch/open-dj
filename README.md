@@ -157,8 +157,9 @@ at steppa.groove
     steppa.high to +5db over 1 bar
 ```
 
-Beside each moment is how long until it comes. Songs are written in the colour of their deck, what is over
-is dimmed, and the text keeps up by itself until you scroll away from it.
+Beside each moment is when in the mix it comes, and beside the next one, while the mix plays, how long is
+left until then. Songs are written in the colour of their deck, what is over is dimmed, and the text keeps up
+by itself until you scroll away from it.
 
 There is one way to write everything. A mix that is written otherwise, or could not go as written, such
 as one that waits for a song that is not playing, says which line is wrong, and what to write there, before

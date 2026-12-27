@@ -10,10 +10,10 @@ e2e.test "With one song playing"
   wait 0.2 seconds
   expect play everything == "Play"
   expect media state == "paused"
-  expect line 12 == "-0:01"
+  expect line 12 == "0:03"
   wait 5 seconds
   expect current line == 12
-  expect line 12 == "-0:01"
+  expect line 12 == "0:03"
   expect peak on main == 0%
   expect redrawing == off
   click play everything
@@ -69,7 +69,7 @@ e2e.test "Paused, any line can be gone to, as often as one likes, and it waits t
   wait 0.5 seconds
   expect peak on main == 0%
   expect current line == 23
-  expect line 23 == "-0:04"
+  expect line 23 == "0:09"
   expect play on deck a == off
   expect position on deck a == 0:06.8 within 0.1
   wait 1.2 seconds
