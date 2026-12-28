@@ -146,7 +146,7 @@ const LAYERS: [(&str, &[&str]); 9] = [
     (
         "cli",
         &[
-            "desk stage fixture facts e2e expect raster film compare",
+            "desk stage reach fixture facts e2e expect raster film compare",
             "session script fuzz bench",
         ],
     ),

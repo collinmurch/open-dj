@@ -292,15 +292,6 @@ impl Control {
         Some(Step::Deck(id, command))
     }
 
-    /// Whether one deck can trade this for the other's: the same EQ band or fader, on both.
-    pub fn trades_with(self, other: Self) -> bool {
-        use DeckControl::{Eq, Fader};
-        matches!(
-            (self, other),
-            (Self::Deck(a, one @ (Eq(_) | Fader)), Self::Deck(b, two)) if a != b && one == two
-        )
-    }
-
     /// A slider's value, short enough to fit under it.
     pub fn value(self, state: &Snapshot) -> Option<String> {
         let (id, control) = match self {

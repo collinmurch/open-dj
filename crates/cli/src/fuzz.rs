@@ -1,4 +1,7 @@
-use crate::Script;
+use crate::{
+    Script,
+    reach::{ARROWS, can_hold},
+};
 use anyhow::{Context as _, ensure};
 use app::{CHORDS, Control, DeckControl, Edge, KEYMAP};
 use engine::DeckId;
@@ -63,6 +66,7 @@ fn check(script: &Script) -> anyhow::Result<()> {
     let state = session.read(|view| *view.snapshot())?;
     for deck in &state.decks {
         ensure!(deck.position.is_finite(), "lost the playhead");
+        ensure!(!deck.held, "a track is still held, with nothing down");
         ensure!(deck.position <= deck.duration, "played past the end");
         ensure!(
             (0.01..10.0).contains(&deck.tempo),
@@ -150,20 +154,34 @@ impl Random {
             }
             3 if on_screen(row) => format!("grab {row}\nhover {panel}\nrelease"),
             4 => RARE[self.below(RARE.len())].into(),
-            6 => {
+            6 if !ARROWS.contains(&key) => {
                 let up = self.below(801) as i64 - 400;
                 let swipe = format!("swipe right {distance} up {up} over {long}");
                 format!("press \"{key}\"\n{swipe}\nlift \"{key}\"")
             }
             7 => {
                 let (held, key, _) = CHORDS[self.below(CHORDS.len())];
-                format!("press \"{held}\"\nkey \"{key}\"\nlift \"{held}\"")
+                let shift = if self.below(2) == 0 {
+                    " with shift"
+                } else {
+                    ""
+                };
+                let swipe = format!("swipe right {distance} up {distance} over {long}{shift}");
+                // Let go of in either order.
+                let (first, last) = if self.below(2) == 0 {
+                    (held, key)
+                } else {
+                    (key, held)
+                };
+                format!(
+                    "press \"{held}\"\npress \"{key}\"\n{swipe}\nlift \"{first}\"\nlift \"{last}\""
+                )
             }
             9 if on_screen(edge) => {
                 let up = self.below(801) as i64 - 400;
                 format!("grab {edge}\nmove right {distance} up {up} over {long}\nrelease")
             }
-            8 => format!("key \"shift-{key}\""),
+            8 if can_hold(&["shift", key]) => format!("key \"shift-{key}\""),
             5 => format!("hold \"{key}\" for {long}"),
             _ => format!("key \"{key}\""),
         }

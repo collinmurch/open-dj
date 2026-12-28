@@ -25,6 +25,7 @@ pub const LIFT: &str = "lift TEXT";
 pub const HOLD: &str = "hold TEXT for DURATION";
 pub const SWIPE: &str = "swipe right NUMBER up NUMBER over DURATION";
 pub const SWIPE_SHIFT: &str = "swipe right NUMBER up NUMBER over DURATION with shift";
+pub const SWIPE_STAY: &str = "swipe right NUMBER up NUMBER over DURATION and stay";
 pub const MOVE: &str = "move right NUMBER up NUMBER over DURATION";
 pub const HOVER: &str = "hover CONTROL";
 pub const CLICK: &str = "click CONTROL";
@@ -68,7 +69,7 @@ const fn check(pattern: &'static str, example: &'static str, about: &'static str
     }
 }
 
-const FORMS: [Form; 43] = [
+const FORMS: [Form; 44] = [
     Form {
         places: &[Place::Left],
         ..form(
@@ -127,9 +128,14 @@ const FORMS: [Form; 43] = [
     form(
         KEY,
         "key \"shift-5\"",
-        "tap a key; `dj map` lists them. shift- and alt- hold that too",
+        "tap a key; `dj map` lists them. shift- and alt- hold that too. Whatever is held, a left \
+         hand must be able to hold it",
     ),
-    form(PRESS, "press \"space\"", "press a key, and keep it down"),
+    form(
+        PRESS,
+        "press \"space\"",
+        "press a key, and keep it down. shift and alt are keys too",
+    ),
     form(LIFT, "lift \"space\"", "let that key up"),
     form(
         HOLD,
@@ -145,6 +151,11 @@ const FORMS: [Form; 43] = [
         SWIPE_SHIFT,
         "swipe right 40 up 0 over 2 seconds with shift",
         "the same with the shift key down",
+    ),
+    form(
+        SWIPE_STAY,
+        "swipe right 40 up 0 over 0.1 seconds and stay",
+        "the same, but leave the fingers on the trackpad until the end of another swipe",
     ),
     form(
         MOVE,

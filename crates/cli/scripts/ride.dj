@@ -74,9 +74,12 @@ e2e.test "The library scrolls as ever, but not while a control is held"
   expect no track 0
 
 e2e.test "Two taps ease a control back to rest, which is heard and seen on the way"
+  press "d"
+  swipe right 0 up 50 over 0.2 seconds
+  lift "d"
   key "d"
   wait 0.1 seconds
-  expect low on deck b == off
+  expect low on deck b == -22db
   key "d"
   wait 0.1 seconds
   expect low on deck b > -22.8db
@@ -142,17 +145,17 @@ e2e.test "So does one tapped twice while another is held and slides"
 
 e2e.test "Fingers take over from where it has got to"
   press "r"
-  swipe right 0 up -500 over 0.1 seconds
-  expect fader on deck a == off
+  swipe right 0 up -396 over 0.1 seconds
+  expect fader on deck a == 1%
   lift "r"
   key "r"
   press "r"
   wait 0.1 seconds
   swipe right 0 up -4 over 0.1 seconds
   expect fader on deck a > 10%
-  expect fader on deck a < 60%
+  expect fader on deck a < 65%
   wait 1 second
-  expect fader on deck a < 60%
+  expect fader on deck a < 65%
   lift "r"
 
 e2e.test "Different controls held together move together"

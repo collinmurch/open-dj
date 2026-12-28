@@ -1,7 +1,8 @@
 //! The parts that everything is built from, one of each kind.
 
 use crate::{
-    Control, DeckControl, DjView, keys,
+    Control, DeckControl, DjView,
+    keys::{self, Shortcut},
     motion::{Glow, PATIENCE},
     pointer::Grip,
     theme,
@@ -78,7 +79,7 @@ impl DjView {
             .role(role)
             .aria_label(control.title())
             .when_some(keys::key_for(control, None), |area, key| {
-                area.aria_keyshortcuts(key)
+                area.aria_keyshortcuts(key.spoken())
             })
             .tooltip(move |_: &mut Window, cx: &mut App| -> AnyView {
                 cx.new(|_| Tip(control)).into()
@@ -218,7 +219,7 @@ impl DjView {
         control: Control,
         is_lit: bool,
         accent: Hsla,
-        key: Option<&'static str>,
+        key: Option<Shortcut>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let faint = theme::selected().blend(accent.opacity(0.2));
@@ -308,13 +309,13 @@ pub fn floating() -> Div {
         .bg(theme::raised())
 }
 
-pub fn key_hint(key: &'static str, color: Hsla) -> Div {
+pub fn key_hint(shortcut: Shortcut, color: Hsla) -> Div {
     let hint = div()
         .text_size(theme::CAPTION)
         .line_height(theme::CAPTION)
         .font_family(theme::CODE_FONT)
         .text_color(color);
-    match key {
+    match shortcut.key {
         // Drawn as on a keyboard, since the word would not fit.
         "space" => hint
             .w(px(8.0))
@@ -328,8 +329,8 @@ pub fn key_hint(key: &'static str, color: Hsla) -> Div {
             .text_size(theme::BODY)
             .line_height(theme::BODY)
             .pt(px(6.0))
-            .child(key),
-        _ => hint.child(key),
+            .child("`"),
+        _ => hint.child(shortcut.label()),
     }
 }
 

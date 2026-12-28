@@ -1,0 +1,250 @@
+import e2e
+
+e2e.test "Every style of mixing, with the left hand on the keys and the right on the trackpad"
+  library "house, 120 bpm, 90 seconds", "techno, 120 bpm, 90 seconds"
+  press "tab"
+  key "q"
+  swipe right 0 up -30 over 0.2 seconds
+  key "a"
+  lift "tab"
+  key "2"
+  wait 1 second
+  key "c"
+  key "x"
+  wait 1 second
+  expect phase error == 0 within 0.001
+
+e2e.test "A long blend: one deck's fader opens as the other's closes"
+  key "f"
+  key "f"
+  expect fader on deck b == off
+  press "r"
+  press "f"
+  swipe right 200 up 0 over 2 seconds
+  expect fader on deck a == 50%
+  expect fader on deck b == 50%
+  swipe right -400 up 0 over 1 second
+  expect fader on deck a == full
+  expect fader on deck b == off
+  lift "r"
+  lift "f"
+  key "f"
+  key "f"
+  expect fader on deck b == full
+
+e2e.test "The bass is swapped on the beat, by tapping both twice"
+  key "d"
+  key "d"
+  expect low on deck b == off
+  wait 0.5 seconds
+  key "e"
+  key "d"
+  wait 0.1 seconds
+  key "e"
+  key "d"
+  expect low on deck a == off
+  expect low on deck b == flat
+  wait 0.5 seconds
+  key "e"
+  key "e"
+  expect low on deck a == flat
+
+e2e.test "A third tap is not another pair"
+  key "w"
+  key "w"
+  key "w"
+  expect mid on deck a == off
+  wait 0.5 seconds
+  key "w"
+  key "w"
+  expect mid on deck a == flat
+
+e2e.test "A band is killed for as long as shift and its key are held, then is as it was"
+  press "e"
+  swipe right 0 up -100 over 0.2 seconds
+  lift "e"
+  press "shift"
+  press "e"
+  expect low on deck a == off
+  wait 0.5 seconds
+  lift "shift"
+  expect low on deck a == off
+  lift "e"
+  expect low on deck a == -8db
+  key "e"
+  key "e"
+  wait 0.6 seconds
+  expect low on deck a == flat
+
+e2e.test "The filter opens as the fader falls, on one deck"
+  press "r"
+  press "t"
+  swipe right 160 up 0 over 1 second
+  expect fader on deck a == 60%
+  expect filter on deck a == +80%
+  swipe right -160 up 0 over 0.5 seconds
+  expect fader on deck a == full
+  expect filter on deck a == center within 1
+  lift "r"
+  lift "t"
+
+e2e.test "One slide echoes a song out, and option need not stay down"
+  key "x"
+  press "alt"
+  press "t"
+  lift "alt"
+  press "r"
+  swipe right 300 up 0 over 0.5 seconds
+  expect echo on deck a == 75%
+  expect fader on deck a == 25%
+  expect trim on deck a == 0db
+  swipe right 100 up 0 over 0.1 seconds
+  expect fader on deck a == off
+  wait 0.4 seconds
+  expect peak on main > 10%
+  lift "t"
+  lift "r"
+  key "alt-t"
+  key "alt-t"
+  key "r"
+  key "r"
+  wait 0.6 seconds
+  expect echo on deck a == off
+  expect fader on deck a == full
+
+e2e.test "An echo is thrown on for a moment"
+  press "shift"
+  press "alt"
+  press "t"
+  expect echo on deck a == 70%
+  wait 0.5 seconds
+  lift "t"
+  lift "alt"
+  lift "shift"
+  expect echo on deck a == off
+
+e2e.test "The fader is chopped in time, however fast, and ends where it was"
+  press "r"
+  swipe right 0 up -80 over 0.2 seconds
+  lift "r"
+  press "shift"
+  hold "r" for 0.07 seconds
+  expect fader on deck a == 80%
+  hold "r" for 0.07 seconds
+  key "r"
+  key "r"
+  expect fader on deck a == 80%
+  press "r"
+  wait 0.1 seconds
+  wait 0.3 seconds
+  expect fader on deck a == off
+  expect peak on main < 0.1%
+  lift "r"
+  wait 0.5 seconds
+  expect peak on main > 10%
+
+e2e.test "With its fader closed, the same key opens it for a moment"
+  lift "shift"
+  press "r"
+  swipe right 0 up -500 over 0.1 seconds
+  lift "r"
+  press "shift-r"
+  expect fader on deck a == full
+  lift "shift-r"
+  expect fader on deck a == off
+  key "r"
+  key "r"
+  expect fader on deck a == full
+
+e2e.test "A playing track is scratched like a record, and stands still under resting fingers"
+  press "shift"
+  press "4"
+  swipe right 200 up 0 over 0.2 seconds and stay
+  expect held on deck a == on
+  expect peak on main > 5%
+  wait 0.2 seconds
+  wait 0.2 seconds
+  expect peak on main < 0.1%
+
+e2e.test "Its fader is cut between strokes by the same hand"
+  press "r"
+  wait 0.1 seconds
+  swipe right -200 up 0 over 0.2 seconds and stay
+  expect peak on main < 1%
+  lift "r"
+  wait 0.1 seconds
+  swipe right 200 up 0 over 0.2 seconds and stay
+  expect peak on main > 5%
+
+e2e.test "Let go of, it plays on"
+  swipe right -200 up 0 over 0.2 seconds
+  expect held on deck a == off
+  lift "4"
+  lift "shift"
+  expect play on deck a == on
+  wait 0.5 seconds
+  expect peak on main > 10%
+
+e2e.test "Deck b is scratched the same way"
+  key "x"
+  press "shift"
+  press "v"
+  swipe right 200 up 0 over 0.2 seconds and stay
+  expect held on deck b == on
+  press "f"
+  expect fader on deck b == off
+  swipe right -200 up 0 over 0.2 seconds
+  lift "f"
+  lift "v"
+  lift "shift"
+  expect fader on deck b == full
+  expect play on deck b == on
+
+e2e.test "A jump is as long as the loop, so a whole phrase takes one tap"
+  key "1"
+  key "2"
+  press "alt"
+  press "5"
+  swipe right 160 up 0 over 0.2 seconds
+  lift "5"
+  lift "alt"
+  expect loop length on deck a == 8 bars
+  expect loop on deck a == off
+  key "4"
+  expect position on deck a == 0:16.4 within 0.4
+  key "shift-4"
+  expect position on deck a == 0:00.4 within 0.4
+
+e2e.test "But never less than a bar"
+  press "alt-5"
+  swipe right -400 up 0 over 0.2 seconds
+  lift "alt-5"
+  expect loop length on deck a < 1 beat
+  key "4"
+  expect position on deck a == 0:03 within 0.4
+
+e2e.test "The left hand goes on playing while the right is mid-slide"
+  press "t"
+  swipe right 0 up 40 over 0.2 seconds and stay
+  key "z"
+  expect play on deck b == off
+  key "x"
+  expect play on deck b == on
+  swipe right 0 up 40 over 0.2 seconds
+  expect filter on deck a == +40%
+  lift "t"
+  press "alt"
+  press "4"
+  key "x"
+  expect play on deck b == off
+  lift "4"
+  lift "alt"
+
+e2e.test "A quick cut to one deck is not taken for two taps on space"
+  press "space"
+  key "q"
+  lift "space"
+  press "space"
+  lift "space"
+  wait 0.6 seconds
+  expect crossfader == a

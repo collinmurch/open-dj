@@ -30,44 +30,44 @@ e2e.test "Let go and taken up again, it is as long as it was left, and the other
   click loop on deck a
   expect loop on deck a == off
   expect loop length on deck a == 1 beat
-  key "6"
+  key "5"
   expect loop on deck a == 1 beat
   expect loop length on deck b == 1 bar
 
 e2e.test "With its key held, sliding two fingers right or up makes it longer, and left or down shorter"
-  key "6"
-  press "6"
+  key "5"
+  press "5"
   expect loop on deck a == 1 beat
   swipe right 110 up 0 over 0.3 seconds
   expect loop on deck a == 1 bar
   swipe right 0 up -170 over 0.3 seconds
   expect loop on deck a == 1/2 beat
-  lift "6"
+  lift "5"
   expect loop on deck a == 1/2 beat
-  key "6"
-  press "n"
+  key "5"
+  press "b"
   swipe right 0 up 60 over 0.2 seconds
-  lift "n"
+  lift "b"
   expect loop on deck b == 2 bars
   click shorter loop on deck b
   expect loop on deck b == 1 bar
   click longer loop on deck b
-  key "n"
+  key "b"
   expect loop on deck b == off
 
 e2e.test "So does a roll, which leaves the loop's own length alone"
-  press "shift-6"
+  press "shift-5"
   expect loop on deck a == 1/2 beat
   swipe right -60 up 0 over 0.2 seconds
   expect loop on deck a == 1/4 beat
-  lift "shift-6"
+  lift "shift-5"
   expect loop on deck a == off
   expect loop length on deck a == 1/2 beat
 
 e2e.test "So do the arrow keys, for a loop held by its key or its button, or for a roll"
   # Otherwise they go through the library, and leave loops alone.
-  key "6"
-  press "6"
+  key "5"
+  press "5"
   expect loop on deck a == off
   key "right"
   expect loop length on deck a == 1 beat
@@ -77,7 +77,7 @@ e2e.test "So do the arrow keys, for a loop held by its key or its button, or for
   key "up"
   expect loop length on deck a == 1/2 beat
   expect selected title == "house"
-  lift "6"
+  lift "5"
   key "right"
   expect loop length on deck a == 1/2 beat
   key "down"
@@ -94,47 +94,47 @@ e2e.test "So do the arrow keys, for a loop held by its key or its button, or for
   key "left"
   key "left"
   release
-  press "shift-6"
+  press "shift-5"
   key "left"
   expect loop on deck a == 1/4 beat
-  lift "shift-6"
+  lift "shift-5"
   expect loop on deck a == off
   expect loop length on deck a == 1/2 beat
 
 e2e.test "Two held together change together"
-  press "6"
-  press "n"
+  press "5"
+  press "b"
   key "right"
   expect loop length on deck a == 1 beat
   expect loop length on deck b == 4 bars
   key "left"
-  lift "n"
-  lift "6"
-  key "6"
-  key "n"
+  lift "b"
+  lift "5"
+  key "5"
+  key "b"
 
 e2e.test "With option, its key changes how long it is and never starts it or lets it go"
   # A tap does nothing.
-  press "alt-6"
+  press "alt-5"
   key "alt-right"
   expect loop on deck a == off
   expect loop length on deck a == 1 beat
   swipe right 110 up 0 over 0.3 seconds
   expect loop on deck a == off
   expect loop length on deck a == 1 bar
-  lift "alt-6"
-  key "alt-6"
+  lift "alt-5"
+  key "alt-5"
   expect loop on deck a == off
-  key "6"
+  key "5"
   expect loop on deck a == 1 bar
-  press "alt-6"
+  press "alt-5"
   key "alt-left"
   expect loop on deck a == 2 beats
   swipe right 0 up -110 over 0.3 seconds
   expect loop on deck a == 1/2 beat
-  lift "alt-6"
+  lift "alt-5"
   expect loop on deck a == 1/2 beat
-  key "6"
+  key "5"
   expect loop on deck a == off
 
 e2e.test "There is a shortest and a longest"

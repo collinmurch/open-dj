@@ -10,6 +10,7 @@ mod film;
 mod fixture;
 mod fuzz;
 mod raster;
+pub mod reach;
 mod script;
 mod session;
 mod stage;

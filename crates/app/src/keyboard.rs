@@ -2,12 +2,13 @@
 
 use crate::{
     Control, DeckControl, DjView,
-    keys::{self, KeyAction},
+    hands::Down,
+    keys::{self, KeyAction, OPTION},
 };
 use engine::{DeckCommand, DeckId};
 use gpui::{Context, KeyDownEvent, KeyUpEvent, Window};
 
-const JUMP_BEATS: f64 = 4.0;
+const LEAST_JUMP_BEATS: f64 = 4.0;
 const ROLL_BEATS: f64 = 0.5;
 
 impl DjView {
@@ -25,39 +26,74 @@ impl DjView {
             return;
         }
         let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
-        let Some(mut action) = keys::action_for(key, self.hands.chord) else {
+        let chord = match stroke.modifiers.alt {
+            true => Some(OPTION),
+            false => self.hands.chord,
+        };
+        let Some(mut action) = keys::action_for(key, chord) else {
             return;
         };
         if DeckId::ALL.into_iter().any(|id| self.is_loop_held(id)) {
             action = action.with_loop_held();
         }
-        if stroke.modifiers.alt && !action.heeds_option() {
-            return;
-        }
         if event.is_held && !matches!(action, KeyAction::MoveSelection(_)) {
             return;
         }
-        self.hands.chord = keys::chord_of(key).or(self.hands.chord);
+        // Its release may have gone unreported.
+        if let Some(down) = self.hands.take_up(key) {
+            self.finish(&down, false, cx);
+        }
+        if keys::chord_of(key).is_some() {
+            self.hands.chord = keys::chord_of(key);
+        } else {
+            // Used with another, it was not tapped.
+            self.hands.forget_chord_taps();
+        }
+        let shift = shift && self.heeds_shift(action);
+        let back = self.act(action, shift, cx);
+        self.hands.put_down(Down {
+            key: key.to_owned(),
+            action,
+            shift,
+            back,
+        });
+    }
+
+    /// Whether shift changes what a key does. If not, it slows the fingers.
+    fn heeds_shift(&self, action: KeyAction) -> bool {
         match action {
-            // Acts at once, unless option is held. While down, fingers and arrow keys resize the
-            // loop.
+            KeyAction::Press(Control::Deck(_, DeckControl::Loop)) | KeyAction::Track(_) => true,
+            KeyAction::Ride(control) => self.can_flip(control),
+            _ => false,
+        }
+    }
+
+    /// Does what a key does on its way down. Returns where to put a control when it comes up, if
+    /// it is flipped only until then.
+    fn act(&mut self, action: KeyAction, shift: bool, cx: &mut Context<Self>) -> Option<f32> {
+        match action {
+            // Acts at once. While down, fingers and arrow keys resize the loop.
             KeyAction::Press(control @ Control::Deck(id, DeckControl::Loop)) => {
                 if shift {
                     self.roll(id, ROLL_BEATS, cx);
-                } else if !stroke.modifiers.alt {
+                } else {
                     self.press(control, cx);
                 }
                 self.ride(control, cx);
             }
             KeyAction::Press(control) => self.press(control, cx),
+            KeyAction::Ride(control) if shift => {
+                return self.flip_for_now(control, cx);
+            }
             KeyAction::Ride(control) => {
                 self.ride(control, cx);
                 if self.is_double_tap(control, cx) {
-                    self.rest(control, cx);
+                    self.flip(control, cx);
                 }
             }
-            KeyAction::PressOrRide(_, control) => self.ride(control, cx),
-            KeyAction::Track(id) => self.ride(Control::Deck(id, DeckControl::Waveform), cx),
+            KeyAction::Track(id) => {
+                self.ride(Control::Deck(id, DeckControl::Waveform), cx);
+            }
             KeyAction::Browse => self.hands.browse(true),
             KeyAction::Crossfade(position) => {
                 self.slide(Control::Crossfader, position, cx);
@@ -72,36 +108,40 @@ impl DjView {
                 }
             }
         }
+        None
     }
 
     pub(crate) fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let stroke = &event.keystroke;
-        let (key, shift) = keys::without_shift(&stroke.key, stroke.modifiers.shift);
+        let (key, _) = keys::without_shift(&event.keystroke.key, false);
         if self.hands.chord == Some(key) {
             self.hands.chord = None;
             cx.notify();
         }
-        // Whatever the key did on the way down, only these need ending.
-        match keys::action_for(key, None) {
-            Some(KeyAction::Press(control)) => {
+        if let Some(down) = self.hands.take_up(key) {
+            self.finish(&down, true, cx);
+        }
+    }
+
+    /// Ends what a key began, whatever else has been pressed or released since.
+    pub(crate) fn finish(&mut self, down: &Down, may_be_tap: bool, cx: &mut Context<Self>) {
+        match down.action {
+            KeyAction::Press(control) => {
                 self.end_ride(control, cx);
                 self.lift(control, cx);
             }
-            Some(KeyAction::Ride(control)) => self.end_ride(control, cx),
-            Some(KeyAction::PressOrRide(pressed, ridden)) => {
-                match (self.end_tap(ridden, cx), shift) {
-                    (true, true) => self.rest(ridden, cx),
-                    (true, false) => self.press(pressed, cx),
-                    (false, _) => {}
-                }
-            }
-            Some(KeyAction::Track(id)) => {
-                if self.end_tap(Control::Deck(id, DeckControl::Waveform), cx) {
-                    let beats = if shift { -JUMP_BEATS } else { JUMP_BEATS };
+            KeyAction::Ride(control) => match down.back {
+                Some(back) => self.flip_back(control, back, cx),
+                None => self.end_ride(control, cx),
+            },
+            KeyAction::Track(id) => {
+                let was_tapped = self.end_tap(Control::Deck(id, DeckControl::Waveform), cx);
+                if was_tapped && may_be_tap {
+                    let beats = self.loop_beats(id).max(LEAST_JUMP_BEATS);
+                    let beats = if down.shift { -beats } else { beats };
                     self.send_deck(id, DeckCommand::JumpBeats(beats), cx);
                 }
             }
-            Some(KeyAction::Browse) => self.hands.browse(false),
+            KeyAction::Browse => self.hands.browse(false),
             _ => {}
         }
     }

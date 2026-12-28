@@ -14,11 +14,15 @@ e2e.test "Listening to a deck in private, wherever the system was sending sound"
   lift "space"
 
 e2e.test "Asked for before there are any headphones, the choice of them opens, and choosing is enough"
-  key "v"
+  press "`"
+  key "a"
+  lift "`"
   expect message == "Choose a headphone output to hear this deck in"
   expect menu item 0 == "No headphones"
   shot "asking"
-  key "v"
+  press "`"
+  key "a"
+  lift "`"
   expect no menu item 0
   click monitor on deck b
   click menu item 2
@@ -29,12 +33,16 @@ e2e.test "Asked for before there are any headphones, the choice of them opens, a
   expect peak on main < 0.1%
 
 e2e.test "Each deck has its own switch, so both can be heard together before the room hears either"
-  key "4"
+  press "`"
+  key "q"
+  lift "`"
   key "2"
   wait 1 second
   expect monitor on deck a == on
   expect monitor on deck b == on
-  key "v"
+  press "`"
+  key "a"
+  lift "`"
   expect monitor on deck a == on
   expect monitor on deck b == off
 

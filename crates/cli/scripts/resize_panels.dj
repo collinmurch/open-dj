@@ -139,9 +139,9 @@ e2e.test "A closed waveform can still be pulled, as far as an open one would be"
   wait 0.2 seconds
   expect waveforms edge == 0px
   expect no waveform on deck a
-  press "5"
+  press "4"
   swipe right -320 up 0 over 0.5 seconds
-  lift "5"
+  lift "4"
   expect position on deck a == 0:02 within 0.05
   shot "waveforms_closed"
 
@@ -203,5 +203,7 @@ e2e.test "Every panel closed, on a big screen"
   move right 0 up -900 over 0.2 seconds
   release
   wait 0.2 seconds
-  key "4"
+  press "`"
+  key "q"
+  lift "`"
   shot "all_closed"
