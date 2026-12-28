@@ -98,6 +98,36 @@ fn a_loud_off_beat_is_not_the_beat() {
 }
 
 #[test]
+fn a_loud_sixteenth_is_not_the_beat() {
+    let (bpm, beat) = (125.0, 60.0 / 125.0);
+    let mut audio = house(bpm, 0.5, 120.0, None);
+    for (index, frame) in audio.frames.iter_mut().enumerate() {
+        let since = (index as f64 / RATE - 0.5 - beat * 0.75).rem_euclid(beat);
+        let stab = 0.8 * (-since * 15.0).exp() * (TAU * 330.0 * since).sin();
+        *frame = [frame[0] + stab as f32; 2];
+    }
+    let error = worst_error(&audio, bpm, 0.5);
+    assert!(error < 5.0, "{error:.1} ms out");
+}
+
+#[test]
+fn a_shuffled_passage_does_not_change_the_tempo() {
+    // Its hits come later in each beat, bar by bar, as though it were slower.
+    let (bpm, beat) = (130.0, 60.0 / 130.0);
+    let mut audio = house(bpm, 0.5, 240.0, None);
+    for (index, frame) in audio.frames.iter_mut().enumerate() {
+        let time = index as f64 / RATE - 90.0;
+        if (0.0..40.0).contains(&time) {
+            let since = time.rem_euclid(beat * 1.003);
+            let stab = 1.5 * (-since * 15.0).exp() * (TAU * 330.0 * since).sin();
+            *frame = [stab as f32; 2];
+        }
+    }
+    let error = worst_error(&audio, bpm, 0.5);
+    assert!(error < 5.0, "{error:.1} ms out");
+}
+
+#[test]
 fn a_drone_has_no_beats() {
     let frames = (0..441_000).map(|index| [(f64::from(index) * 0.01).sin() as f32; 2]);
     let audio = Audio {
