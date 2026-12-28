@@ -124,6 +124,7 @@ impl Script {
             (e2e::HOVER, [Value::Control(name)]) => session.hover(name.parse()?),
             (e2e::CLICK, [Value::Control(name)]) => session.click(name.parse()?, 1),
             (e2e::DOUBLE_CLICK, [Value::Control(name)]) => session.click(name.parse()?, 2),
+            (e2e::RIGHT_CLICK, [Value::Control(name)]) => session.right_click(name.parse()?),
             (e2e::GRAB, [Value::Control(name)]) => session.grab(name.parse()?),
             (e2e::RELEASE, []) => session.release(),
             (e2e::DRAG, [Value::Control(name), Value::Level(level)]) => {
@@ -194,7 +195,11 @@ impl Script {
                 );
                 session.resize(*width as f32, *height as f32, scale)
             }
-            (e2e::PERFORM, [Value::Text(path)]) => session.play_mix(&self.folder.join(path)),
+            (e2e::PERFORM, [Value::Text(path)]) => {
+                let copy = session.copy_mix(&self.folder.join(path))?;
+                session.play_mix(&copy)
+            }
+            (e2e::EDIT, [Value::Text(words), Value::Text(others)]) => session.edit(words, others),
             (e2e::WAIT, [long]) => session.wait(session.seconds(long)?),
             (e2e::STATE, []) => {
                 for (name, shown) in session.facts()? {

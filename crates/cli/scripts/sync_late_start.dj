@@ -9,7 +9,7 @@ e2e.test "Two tracks at different speeds, started a few seconds apart, line up w
 
 e2e.test "Listen to A in the room and B in the headphones, to compare what is really heard"
   click headphone output
-  click output choice 2
+  click menu item 2
   click monitor on deck b
   drag crossfader to a
 

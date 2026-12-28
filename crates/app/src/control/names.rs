@@ -42,7 +42,7 @@ impl fmt::Display for Control {
                     _ => write!(formatter, "{} on {deck}", control.name()),
                 };
             }
-            Self::Choice(index) => return write!(formatter, "output choice {index}"),
+            Self::MenuItem(index) => return write!(formatter, "menu item {index}"),
             Self::Row(index) => return write!(formatter, "track {index}"),
             Self::Mix(index) => return write!(formatter, "mix {index}"),
             Self::Line(number) => return write!(formatter, "line {number}"),
@@ -55,6 +55,7 @@ impl fmt::Display for Control {
             Self::PlayMix => "play mix",
             Self::EditMix => "edit mix",
             Self::Follow => "scroll to now",
+            Self::LoadChanges => "load changes",
             Self::ResetMix => "reset to mix",
             Self::Scrollbar => "scrollbar",
             Self::Edge(edge) => edge.name(),
@@ -77,7 +78,7 @@ impl FromStr for Control {
                 "track" => return Ok(Self::Row(number)),
                 "mix" => return Ok(Self::Mix(number)),
                 "line" => return Ok(Self::Line(number)),
-                "output choice" => return Ok(Self::Choice(number)),
+                "menu item" => return Ok(Self::MenuItem(number)),
                 _ => {}
             }
         }
@@ -89,7 +90,7 @@ impl FromStr for Control {
 
 impl Control {
     /// Controls that there can be any number of, where `N` is which.
-    pub const NUMBERED: [&str; 4] = ["track N", "mix N", "line N", "output choice N"];
+    pub const NUMBERED: [&str; 4] = ["track N", "mix N", "line N", "menu item N"];
 
     pub(crate) fn on(deck: DeckId, name: &str) -> Option<Self> {
         let mut controls = DeckControl::ALL.into_iter();

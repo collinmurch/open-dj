@@ -87,7 +87,13 @@ still work for closed panes.
 A mix can be written as text, and the app performs it. In the Mixes tab (`⌘2`), double click a mix or drag
 it to the decks to load it, or press Play to load and play it. Edit opens it in your text editor. You can also
 use File › Load Mix, drop a file on the window, or run `make release MIX=mixes/tech-house.dj`. The eject button at
-the top left stops the mix and puts it away.
+the top left stops the mix and puts it away. Right click a song, a mix, or the open
+mix's tab for a menu, which can also reveal the file in the Finder.
+
+Save an open mix, and the app follows. Edits to what is still to come are applied without a sound, even during
+playback. If you edit a part that has already played, the music goes on as it was. Press Load Changes to continue
+from the same place in the new version. The app does so by itself if nothing is playing, or when you go to another
+line. A mistake in the file is shown in the title bar, and changes nothing.
 
 ```
 section "Trade the bass"

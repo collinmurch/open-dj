@@ -3,14 +3,10 @@
 use crate::{
     Bus, Control, DjView,
     layout::{BAR, Pane},
-    motion::Glow,
-    theme::{self, HAIRLINE},
-    widgets::{Face, floating, icon},
+    theme,
+    widgets::{Face, icon},
 };
-use gpui::{
-    Anchor, Context, Div, MouseButton, MouseDownEvent, Role, SharedString, Window, anchored,
-    deferred, div, prelude::*, px,
-};
+use gpui::{Context, MouseButton, MouseDownEvent, SharedString, Window, div, prelude::*, px};
 
 /// Room for the system's window buttons, except in full screen.
 const SYSTEM_BUTTONS: f32 = 80.0;
@@ -63,7 +59,7 @@ impl DjView {
             .items_center()
             .gap_2()
             .bg(theme::bar())
-            .border_b(px(HAIRLINE))
+            .border_b(px(theme::HAIRLINE))
             .border_color(theme::hairline())
             .child(
                 div()
@@ -112,97 +108,17 @@ impl DjView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let control = Control::Output(bus);
-        let is_open = self.outputs.menu() == Some(bus);
-        let glow = self.motion.glow(control, Glow::Open, is_open);
+        let is_open = self.popup.of() == Some(control);
         let button = self
             .plain_button(control, Face::Both(name, self.outputs.current(bus)), cx)
             .child(icon("chevron", 10.0, theme::muted()))
             .aria_expanded(is_open)
             .when(is_open, |button| button.bg(theme::hovered()))
-            .on_click(cx.listener(move |view, _, _, cx| {
-                match view.outputs.menu() == Some(bus) {
-                    true => _ = view.outputs.close_menu(),
-                    false => view.outputs.open_menu(bus),
-                }
-                cx.notify();
-            }));
-        let menu = (glow > 0.0).then(|| {
-            let menu = self.choices(bus, is_open, cx).opacity(glow);
-            deferred(
-                anchored()
-                    .anchor(Anchor::TopRight)
-                    .snap_to_window_with_margin(px(8.0))
-                    .child(menu),
-            )
-            .with_priority(1)
-        });
+            .on_click(cx.listener(move |view, _, _, cx| view.toggle_menu_under(control, cx)));
+        let corner = div().absolute().bottom_0().right_0();
         div()
             .relative()
             .child(button)
-            .child(div().absolute().bottom_0().right_0().children(menu))
-    }
-
-    /// The outputs for a bus. Once closed, the menu can be seen as it fades, but not used.
-    fn choices(&self, bus: Bus, is_open: bool, cx: &mut Context<Self>) -> Div {
-        let choices = self.outputs.choices(bus).into_iter().enumerate();
-        let rows = choices.map(|(index, choice)| {
-            let mark = match choice.is_chosen {
-                true => icon("check", 12.0, theme::text()).into_any_element(),
-                false => div().w(px(12.0)).into_any_element(),
-            };
-            let row = div()
-                .h(theme::BUTTON)
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded(theme::SLIGHTLY_ROUND)
-                .child(mark)
-                .child(div().truncate().child(choice.label));
-            if !is_open {
-                return row.into_any_element();
-            }
-            let control = Control::Choice(index);
-            let outlet = choice.outlet;
-            self.area(control, cx)
-                .role(Role::MenuItem)
-                .rounded(theme::SLIGHTLY_ROUND)
-                // Without a fade, so that two rows never look chosen.
-                .when(self.pointer.is_on(control), |area| area.bg(theme::handle()))
-                .child(row)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.outputs.close_menu();
-                    view.choose_output(bus, outlet.clone(), cx);
-                }))
-                .into_any_element()
-        });
-        let rows = rows.collect::<Vec<_>>();
-        let volume = (bus == Bus::Headphones && self.outputs.has_headphones()).then(|| {
-            let volume = self.slider(Control::HeadphoneVolume, "Volume", theme::muted(), cx);
-            div()
-                .px_2()
-                .pt_2()
-                .pb_1()
-                .mb_1()
-                .border_b(px(HAIRLINE))
-                .border_color(theme::handle())
-                .child(volume)
-        });
-        floating()
-            .mt_1()
-            .p_1()
-            .w(px(280.0))
-            .children(volume)
-            .children(rows)
-            .when(is_open, |menu| {
-                menu.occlude()
-                    .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
-                        // Its own button closes it too, and must not find it already closed.
-                        if view.pointer.over() != Some(Control::Output(bus)) {
-                            view.outputs.close_menu();
-                            cx.notify();
-                        }
-                    }))
-            })
+            .child(corner.children(self.popup_under(control, cx)))
     }
 }

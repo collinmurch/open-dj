@@ -7,7 +7,7 @@ e2e.test "A track whose intro has no kick still syncs kick to kick, not to whate
   expect deck a == "plain"
   expect deck b == "with intro"
   click headphone output
-  click output choice 2
+  click menu item 2
   click monitor on deck b
   drag crossfader to a
   click play on deck a

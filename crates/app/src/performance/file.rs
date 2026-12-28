@@ -1,0 +1,116 @@
+//! Opens the file of a mix, and follows its changes while the mix is performed.
+
+use crate::{DjView, Mix, page::Page};
+use anyhow::Context as _;
+use futures_channel::mpsc;
+use gpui::{AppContext as _, Context, Task};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// The file of the mix being performed.
+pub(crate) struct File {
+    path: PathBuf,
+    _following: Task<()>,
+}
+
+fn read(path: &Path) -> anyhow::Result<String> {
+    #[expect(clippy::disallowed_methods, reason = "it is in the background")]
+    let text = fs::read_to_string(path);
+    text.with_context(|| name(path))
+}
+
+fn parse(path: &Path, text: &str) -> anyhow::Result<Mix> {
+    Mix::parse(text).with_context(|| name(path))
+}
+
+fn name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+impl DjView {
+    /// Loads a mix, ready to be played from its start.
+    pub fn load_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_mix(path, true, cx);
+    }
+
+    pub fn play_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_mix(path, false, cx);
+    }
+
+    fn open_mix(&mut self, path: PathBuf, waits: bool, cx: &mut Context<Self>) {
+        cx.add_recent_document(&path);
+        let read = cx.background_spawn(async move {
+            let text = read(&path)?;
+            let mix = parse(&path, &text)?;
+            anyhow::Ok((path, text, mix))
+        });
+        cx.spawn(async move |view, cx| {
+            let mix = read.await;
+            view.update(cx, |view, cx| match mix {
+                Ok((path, text, mix)) => {
+                    let title = path.file_stem().unwrap_or_default().to_string_lossy();
+                    let page = Page::new(title.into_owned().into(), &mix);
+                    let file = File {
+                        _following: view.follow_file(path.clone(), text, cx),
+                        path,
+                    };
+                    view.start_performing(Some((page, file)), mix.lines, waits, cx);
+                }
+                Err(error) => view.report(error, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// `text` is what was last read from it.
+    fn follow_file(&self, path: PathBuf, mut text: String, cx: &mut Context<Self>) -> Task<()> {
+        let (sender, mut news) = mpsc::unbounded();
+        let desktop = self.system.desktop.clone();
+        let watch = cx.background_spawn({
+            let path = path.clone();
+            async move {
+                let changed = move || _ = sender.unbounded_send(());
+                desktop.watch(&path, Box::new(changed))
+            }
+        });
+        cx.spawn(async move |view, cx| {
+            let _watch = match watch.await {
+                Ok(watch) => watch,
+                Err(error) => {
+                    view.update(cx, |view, cx| view.report(error, cx)).ok();
+                    return;
+                }
+            };
+            // Read at once, since it may have changed before it was watched.
+            loop {
+                let path = path.clone();
+                let reading = cx.background_spawn(async move {
+                    // If it is missing, an editor may be about to replace it.
+                    let new = read(&path).ok().filter(|new| *new != text);
+                    let mix = new.as_ref().map(|new| parse(&path, new));
+                    (new.unwrap_or(text), mix)
+                });
+                let mix;
+                (text, mix) = reading.await;
+                if let Some(mix) = mix
+                    && view.update(cx, |view, cx| view.revise(mix, cx)).is_err()
+                {
+                    return;
+                }
+                if news.recv().await.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// The file of the mix being performed.
+    pub(crate) fn mix_file(&self) -> Option<&Path> {
+        let file = self.performance.as_ref()?.file.as_ref()?;
+        Some(&file.path)
+    }
+}

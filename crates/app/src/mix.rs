@@ -29,7 +29,7 @@ pub struct Line {
     pub(crate) is_moment: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     /// Loads the track with this title.
     Load(DeckId, String),
@@ -53,6 +53,12 @@ impl Act {
 impl Line {
     pub(crate) fn waits(&self) -> bool {
         matches!(self.act, Act::Step(Step::Wait(_)))
+    }
+
+    /// Whether both lines do the same, wherever they are in the text.
+    pub(crate) fn does_as(&self, other: &Self) -> bool {
+        let does = |line: &Self| (line.pace, line.is_moment);
+        self.act == other.act && self.shows == other.shows && does(self) == does(other)
     }
 }
 

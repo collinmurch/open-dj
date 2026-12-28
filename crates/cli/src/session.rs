@@ -1,10 +1,10 @@
+mod files;
 mod hands;
 
 use crate::{
     desk::Desk,
     facts::{self, Facts, Heard},
     film::Film,
-    fixture::Fixture,
     raster::SoftwareRenderer,
     stage::Stage,
 };
@@ -12,7 +12,7 @@ use anyhow::{Context as _, bail, ensure};
 use app::{Assets, Control, DjView, Line, Parts};
 use engine::{Frame, Output};
 use gpui::{
-    App, AppContext as _, Bounds, Empty, HeadlessAppContext, OwnedMenuItem, Pixels, Point, Size,
+    App, AppContext as _, Bounds, HeadlessAppContext, OwnedMenuItem, Pixels, Point, Size,
     WindowHandle, px, size,
 };
 use gpui_platform_apple::AppleTextSystem;
@@ -24,7 +24,6 @@ use std::{
     fs,
     path::{self, Path, PathBuf},
     sync::Arc,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -33,7 +32,6 @@ const FRAMES_PER_SECOND: u32 = 60;
 const AUDIO_PER_FRAME: usize = (SAMPLE_RATE / FRAMES_PER_SECOND) as usize;
 const WINDOW: Size<Pixels> = size(px(1280.0), px(800.0));
 const MUSIC: &str = "music";
-const ELSEWHERE: &str = "elsewhere";
 const SETTINGS: &str = "settings.toml";
 
 /// The real interface and engine, with time that moves only when told to.
@@ -107,33 +105,6 @@ impl Session {
         self.settle()
     }
 
-    /// Replaces the library with synthetic tracks, using real files and a real scan.
-    pub fn make_library(&mut self, fixtures: &[Fixture<'_>]) -> anyhow::Result<()> {
-        let folder = self.output.join(MUSIC);
-        if folder.exists() {
-            fs::remove_dir_all(&folder)?;
-        }
-        fs::create_dir_all(&folder)?;
-        thread::scope(|scope| {
-            let folder = &folder;
-            let writers = fixtures
-                .iter()
-                .map(|fixture| scope.spawn(move || fixture.write(folder)))
-                .collect::<Vec<_>>();
-            writers
-                .into_iter()
-                .try_for_each(|writer| writer.join().expect("a writer panicked").map(drop))
-        })?;
-        self.open_folder(&folder)
-    }
-
-    /// Makes a synthetic track that is not in the library.
-    pub fn make_track(&self, fixture: &Fixture<'_>) -> anyhow::Result<PathBuf> {
-        let folder = self.output.join(ELSEWHERE);
-        fs::create_dir_all(&folder)?;
-        fixture.write(&folder)
-    }
-
     pub fn open_folder(&mut self, folder: &Path) -> anyhow::Result<()> {
         ensure!(folder.is_dir(), "{} is not a folder", folder.display());
         self.window.update(&mut self.cx, |view, _, cx| {
@@ -146,19 +117,6 @@ impl Session {
         self.window.update(&mut self.cx, |view, _, cx| {
             view.play_mix(path.to_owned(), cx);
         })?;
-        self.settle()
-    }
-
-    /// Saves new settings from another app, then returns to this one.
-    pub fn change_settings(&mut self, text: &str) -> anyhow::Result<()> {
-        fs::write(self.output.join(SETTINGS), text)?;
-        let elsewhere = self.cx.open_window(WINDOW, |_, cx| cx.new(|_| Empty))?;
-        for window in [elsewhere.into(), self.window.into()] {
-            self.cx
-                .update_window(window, |_, window, _| window.activate_window())?;
-            self.cx.run_until_parked();
-        }
-        elsewhere.update(&mut self.cx, |_, window, _| window.remove_window())?;
         self.settle()
     }
 
@@ -311,8 +269,8 @@ impl Session {
     pub fn facts(&self) -> anyhow::Result<Facts> {
         let heard = self.heard();
         let mut facts = self.read(|view| facts::gather(view, &heard, self.is_redrawing))?;
-        let edited = self.desk.edited();
-        let edited = edited.as_ref().and_then(|path| path.file_name()?.to_str());
+        let name = |file: Option<PathBuf>| Some(file?.file_name()?.to_str()?.to_owned());
+        let (edited, revealed) = (name(self.desk.edited()), name(self.desk.revealed()));
         let playing = self.desk.playing();
         let state = playing.as_ref().map(|playing| match playing.is_paused {
             true => "paused",
@@ -320,7 +278,8 @@ impl Session {
         });
         let title = playing.as_ref().map(|playing| playing.title.as_str());
         let about = [
-            ("edited file", edited),
+            ("edited file", edited.as_deref()),
+            ("revealed file", revealed.as_deref()),
             ("media state", state),
             ("media title", title),
         ];
@@ -370,16 +329,6 @@ impl Session {
         if let Some(film) = self.film.take() {
             let film = film.end(&self.output.join("main.wav"))?;
             println!("{}", film.display());
-        }
-        Ok(())
-    }
-
-    /// Deletes the synthetic tracks, which are most of the output's size.
-    pub fn delete_tracks(&self) -> anyhow::Result<()> {
-        for folder in [MUSIC, ELSEWHERE].map(|name| self.output.join(name)) {
-            if folder.exists() {
-                fs::remove_dir_all(folder)?;
-            }
         }
         Ok(())
     }

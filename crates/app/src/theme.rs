@@ -31,6 +31,8 @@ pub const SLIGHTLY_ROUND: Pixels = px(4.0);
 
 /// Height of a button in the title bar, and of anything else that is not played.
 pub const BUTTON: Pixels = px(26.0);
+/// Height of a notification, with room for a button in it.
+pub const NOTIFICATION: Pixels = px(36.0);
 /// Height of a button that is played.
 pub const PAD: Pixels = px(34.0);
 

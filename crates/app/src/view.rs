@@ -1,17 +1,22 @@
 use crate::{
     Bus, Control, DeckControl,
-    actions::{OpenFolder, OpenMix, OpenSettings, PlayOrPause, ShowMixes, ShowMusic},
+    actions::{
+        EditFile, EjectMix, LoadTrack, OpenFolder, OpenMix, OpenSettings, PlayMix, PlayOrPause,
+        RevealFile, ShowMixes, ShowMusic,
+    },
     deck::{Look, cue_label},
     hands::Hands,
     layout::{Edge, Pane},
     loops::Loops,
     mixes::Mixes,
     motion::{Glow, Motion},
+    notifications::Notifications,
     outputs::Outputs,
     panes::Arrangement,
     performance::Performance,
     playback::System,
     pointer::{Grip, Pointer},
+    popup::Popup,
     reading::Music,
     settings_store::SettingsStore,
     state::{Memory, State},
@@ -61,6 +66,8 @@ pub struct DjView {
     pub(crate) looks: [Look; 2],
     pub(crate) loops: Loops,
     pub(crate) pointer: Pointer,
+    pub(crate) popup: Popup,
+    pub(crate) notifications: Notifications,
     pub(crate) hands: Hands,
     pub(crate) status: Status,
     pub(crate) bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
@@ -93,15 +100,10 @@ impl DjView {
                 Some(cue_label(self.snapshot.deck(id).cue_action).into())
             }
             Control::Output(bus) => Some(self.outputs.current(bus)),
-            Control::Choice(index) => {
-                let choice = self
-                    .outputs
-                    .choices(self.outputs.menu()?)
-                    .into_iter()
-                    .nth(index);
-                choice.map(|choice| choice.label)
+            Control::MenuItem(index) => self.menu_label(index),
+            Control::Follow | Control::LoadChanges | Control::ResetMix => {
+                Some(control.title().into())
             }
-            Control::Follow | Control::ResetMix => Some(control.title().into()),
             Control::PlayAll => Some(self.play_or_pause_label()),
             Control::Tab(tab) => Some(self.tab_label(tab)),
             Control::Mix(index) => self.mixes.list.name(index),
@@ -149,9 +151,7 @@ impl DjView {
             // It is at the side of the list.
             Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),
-            Control::ResetMix => {
-                is_list_closed || self.tab() != Tab::Performance || !self.has_strayed()
-            }
+            Control::LoadChanges | Control::ResetMix => !self.is_offered(control),
             Control::Scrollbar => !self.has_scrollbar(),
             Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
             Control::Mix(_) | Control::PlayMix | Control::EditMix => {
@@ -162,7 +162,8 @@ impl DjView {
             }
             Control::Deck(_, DeckControl::Waveform) => is_closed(Pane::Waveforms),
             Control::HeadphoneVolume => {
-                self.outputs.menu() != Some(Bus::Headphones) || !self.outputs.has_headphones()
+                let menu = Control::Output(Bus::Headphones);
+                self.popup.of() != Some(menu) || !self.outputs.has_headphones()
             }
             Control::Crossfader
             | Control::HeadphoneMix
@@ -215,6 +216,8 @@ impl DjView {
             motion,
             loops: Loops::default(),
             pointer: Pointer::default(),
+            popup: Popup::default(),
+            notifications: Notifications::default(),
             hands: Hands::default(),
             status: Status::new(),
             bounds: Rc::default(),
@@ -244,6 +247,18 @@ impl DjView {
         Self::obey(cx, |view, _: &OpenSettings, cx| view.edit_settings(cx));
         Self::obey(cx, |view, _: &OpenFolder, cx| view.choose_folder(cx));
         Self::obey(cx, |view, _: &OpenMix, cx| view.choose_mix(cx));
+        Self::obey(cx, |view, EditFile(file), cx| view.edit(file.clone(), cx));
+        Self::obey(cx, |view, RevealFile(file), cx| {
+            view.reveal(file.clone(), cx)
+        });
+        Self::obey(cx, |view, PlayMix(file), cx| {
+            view.play_mix(file.clone(), cx)
+        });
+        Self::obey(cx, |view, LoadTrack(deck, entry), cx| {
+            view.load(*deck, entry.clone(), cx)
+        });
+        Self::obey(cx, |view, _: &EjectMix, cx| view.eject_mix(cx));
+        Self::obey(cx, Self::play_through);
         Self::obey(cx, |view, _: &PlayOrPause, cx| view.play_or_pause(cx));
         Self::obey(cx, |view, _: &ShowMusic, cx| view.show_tab(Tab::Music, cx));
         Self::obey(cx, |view, _: &ShowMixes, cx| view.show_tab(Tab::Mixes, cx));
@@ -277,13 +292,13 @@ impl DjView {
             Control::Deck(id, DeckControl::Sync) => self.send_deck(id, DeckCommand::ToggleSync, cx),
             Control::Deck(id, DeckControl::Monitor) => {
                 if !self.snapshot.deck(id).monitor && !self.outputs.has_headphones() {
-                    self.outputs.open_menu(Bus::Headphones);
+                    self.popup.open_under(Control::Output(Bus::Headphones));
                     self.report(
                         anyhow::anyhow!("Choose a headphone output to hear this deck in"),
                         cx,
                     );
                 } else {
-                    self.outputs.close_menu();
+                    self.popup.close();
                 }
                 self.send_deck(id, DeckCommand::ToggleMonitor, cx);
             }
@@ -361,6 +376,7 @@ impl Render for DjView {
         let mut drawn = self.bounds.borrow_mut();
         self.pointer
             .begin(|control| drawn.contains_key(&control), cx.has_active_drag());
+        self.popup.begin(|control| drawn.contains_key(&control));
         drawn.clear();
         drop(drawn);
         self.tell_desktop();
@@ -406,6 +422,8 @@ impl Render for DjView {
             .child(self.title_bar(window, cx))
             .child(self.board(cx))
             .child(self.library(has_moved, cx))
+            .child(self.notification_stack(cx))
+            .children(self.popups_at_pointer(cx))
             .child(keep_moving.absolute().size_0())
     }
 }

@@ -15,7 +15,7 @@ pub(crate) const AHEAD: usize = 256;
 /// The least to stop before a line, so that it still happens. Too short to notice.
 const JUST_BEFORE_SECONDS: f64 = 0.01;
 /// A track needed sooner than this may not be read in time if left until the mix continues.
-const SOON_SECONDS: f64 = 2.0;
+pub(crate) const SOON_SECONDS: f64 = 2.0;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Load {

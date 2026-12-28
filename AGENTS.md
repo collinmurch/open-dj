@@ -10,8 +10,8 @@ A native DJ app for macOS, written in Rust with GPUI. `make help` lists every co
 - **language** parses mixes: what each line says and when it happens, but not what a move does.
 - **settings** reads the user's settings file.
 - **host** talks to sound devices.
-- **desktop** talks to the rest of macOS: the text editor and media keys. Its `mac.swift` is the only Swift,
-  called only through `mac.rs`.
+- **desktop** talks to the rest of macOS: the text editor, media keys and file changes. Its `mac.swift` is the
+  only Swift, called only through `mac.rs`.
 - **app** is the interface. `view.rs` is the window: it holds each part's state, and draws them.
 - **cli** drives the real app without a window, for testing.
 
@@ -23,6 +23,9 @@ mixes (`mixes/*.dj`) and the engine performs them, so timing never depends on th
 The engine also keeps the mix as `written`, unaffected by hands. Moments are timed from it, straying is
 measured against it, and a reset restores it. The engine's `Timeline` finds the way to any line, and must stay
 small however long the mix.
+
+When a mix's file changes, `performance/revising.rs` decides how to apply the edit. An edit is never heard unless
+the user asks for it.
 
 Never do slow work, such as reading files, while drawing or playing sound.
 
@@ -44,6 +47,10 @@ It should feel like part of macOS, and respond at once. Each decision is made in
   `list_row`, `separator`, `floating` and `ring`. **`sliders.rs`** has the `slider`.
 - A white ring means a mix is moving a control. A ring in a deck's colour means something can be dropped there,
   and a white one around the board means a mix can. Selected is always brighter than hovered.
+- **`popup.rs`** has the one open menu. To give a control a right click menu, add it to `menu_for`. Each item
+  names an action.
+- **`notifications.rs`** shows notifications at the bottom right. Call `notify` to show one for a while. Add one
+  that lasts while something is true to `lasting`.
 - **`list.rs`** draws lists with a selected row, for both music and mixes. **`scroll.rs`** scrolls every list.
 - **`layout.rs`** sizes each `Pane`, from one table of their differences. **`panes.rs`** draws them.
 - **`tabs.rs`** decides which bottom tab is shown, and **`sidebar.rs`** draws them. To add one, start from `Tab`.

@@ -41,6 +41,12 @@ impl Session {
         Ok(())
     }
 
+    pub fn right_click(&mut self, control: Control) -> anyhow::Result<()> {
+        self.hover(control)?;
+        self.input(self.mouse_down(MouseButton::Right, 1))?;
+        self.input(self.mouse_up(MouseButton::Right, 1))
+    }
+
     /// Presses the mouse button on a control without releasing it.
     pub fn grab(&mut self, control: Control) -> anyhow::Result<()> {
         self.hover(control)?;
@@ -152,23 +158,31 @@ impl Session {
 
     fn press(&mut self, click_count: usize) -> anyhow::Result<()> {
         self.pressed = true;
-        self.input(PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
-            position: self.pointer,
-            modifiers: Modifiers::default(),
-            click_count,
-            first_mouse: false,
-        }))
+        self.input(self.mouse_down(MouseButton::Left, click_count))
     }
 
     fn lift(&mut self, click_count: usize) -> anyhow::Result<()> {
         self.pressed = false;
-        self.input(PlatformInput::MouseUp(MouseUpEvent {
-            button: MouseButton::Left,
+        self.input(self.mouse_up(MouseButton::Left, click_count))
+    }
+
+    fn mouse_down(&self, button: MouseButton, click_count: usize) -> PlatformInput {
+        PlatformInput::MouseDown(MouseDownEvent {
+            button,
             position: self.pointer,
             modifiers: Modifiers::default(),
             click_count,
-        }))
+            first_mouse: false,
+        })
+    }
+
+    fn mouse_up(&self, button: MouseButton, click_count: usize) -> PlatformInput {
+        PlatformInput::MouseUp(MouseUpEvent {
+            button,
+            position: self.pointer,
+            modifiers: Modifiers::default(),
+            click_count,
+        })
     }
 
     fn input(&mut self, event: PlatformInput) -> anyhow::Result<()> {

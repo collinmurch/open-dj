@@ -1,0 +1,65 @@
+import e2e
+
+e2e.test "A song has a menu to load it on either deck, or to find its file"
+  library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds"
+  settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
+  hover track 0
+  expect load on deck a
+  shot "pointed" of track 0
+  right click track 1
+  # Selected, to show which song it is about.
+  expect selected title == "Night Bus"
+  expect menu item 0 == "Load on Deck A"
+  expect menu item 1 == "Load on Deck B"
+  expect menu item 2 == "Reveal in Finder"
+  expect no menu item 3
+  hover menu item 0
+  # Its buttons would only say the same.
+  expect no load on deck a
+  shot "track"
+  click menu item 0
+  wait 0.5 seconds
+  expect deck a == "Night Bus"
+  expect no menu item 0
+  right click track 0
+  click menu item 1
+  wait 0.5 seconds
+  expect deck b == "Glass Harbour"
+  expect deck a == "Night Bus"
+  right click track 0
+  click menu item 2
+  expect revealed file == "Glass Harbour.wav"
+
+e2e.test "A mix has one to play or edit it, or to find its file"
+  click mixes tab
+  right click mix 3
+  expect menu item 0 == "Play Mix"
+  expect menu item 1 == "Open in Text Editor"
+  expect menu item 2 == "Reveal in Finder"
+  expect no menu item 3
+  hover menu item 0
+  expect no play mix
+  shot "mix"
+  click menu item 1
+  expect edited file == "long_opening.dj"
+  right click mix 1
+  click menu item 2
+  expect revealed file == "cuts.dj"
+  expect performing == off
+  right click mix 0
+  click menu item 0
+  wait 1 second
+  expect performing == on
+  expect performance tab == "bass_swap"
+  expect play on deck a == on
+  click eject mix
+
+e2e.test "A menu stays about the song that it was opened on, whatever takes its row"
+  click music tab
+  right click track 0
+  library "Amber, 120 bpm, 40 seconds"
+  expect track 0 == "Amber"
+  expect menu item 2 == "Reveal in Finder"
+  click menu item 2
+  expect message != ""
+  expect revealed file == "cuts.dj"

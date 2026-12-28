@@ -1,0 +1,17 @@
+prepare "Glass Harbour" as glass on deck a
+  mark 0:06 as two
+  mark 0:12 as three
+  mark 0:20 as four
+at start
+  # glass.mid to -3db
+  glass.play
+
+# One thing at a time.
+at glass.two
+  glass.high to -6db
+
+# Near the end.
+at glass.three
+  glass.trim to -2db
+at glass.four
+  glass.low to -6db

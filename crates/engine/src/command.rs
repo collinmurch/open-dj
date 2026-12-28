@@ -52,6 +52,9 @@ pub enum Command {
     HeadphoneVolume(f32, Pace),
     /// Appends to the score, which the engine performs in time with the music.
     Later(Step),
+    /// Drops the steps from this one on, counted like `Snapshot::performed`. Others follow in their place. Steps
+    /// already performed are unaffected.
+    Rewrite(u64),
     /// Clears the score. Moves in progress finish.
     DropScore,
     /// Stops every move in progress where it is.
@@ -68,7 +71,7 @@ pub enum Command {
 }
 
 /// One step of a score. Moves are instant; only waits take time.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Deck(DeckId, DeckCommand),
     Crossfader(f32, Pace),
@@ -122,7 +125,7 @@ impl Pace {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum DeckCommand {
     /// The sender must keep its own `Arc` until the engine has let go, so the engine never frees.
     Load(Arc<Track>),

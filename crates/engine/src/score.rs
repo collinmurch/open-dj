@@ -8,6 +8,8 @@ pub struct Score {
     pub seconds: f64,
     pub beats: f64,
     pub performed: u64,
+    /// More steps are coming, so time counts even with none waiting.
+    is_unfinished: bool,
     /// Paused: no steps are performed and no time passes.
     pub is_held: bool,
 }
@@ -19,6 +21,7 @@ impl Default for Score {
             seconds: 0.0,
             beats: 0.0,
             performed: 0,
+            is_unfinished: false,
             is_held: false,
         }
     }
@@ -40,6 +43,7 @@ impl Score {
     pub fn add(&mut self, step: Step) {
         if !self.is_full() {
             self.steps.push_back(step);
+            self.is_unfinished = false;
         }
     }
 
@@ -51,8 +55,16 @@ impl Score {
         }
     }
 
+    /// Drops the steps from this one on, counted from the start of the score. Others follow in their place.
+    pub fn rewrite(&mut self, from: u64) {
+        self.steps
+            .truncate(from.saturating_sub(self.performed) as usize);
+        self.is_unfinished = true;
+    }
+
     pub fn clear(&mut self) {
         self.steps.clear();
+        self.is_unfinished = false;
         (self.seconds, self.beats) = (0.0, 0.0);
         self.performed = 0;
         self.is_held = false;
@@ -82,8 +94,8 @@ impl Score {
     }
 
     pub fn advance(&mut self, seconds: f64, beat: f64) {
-        // Time only counts while a step is waiting.
-        if self.is_held || self.steps.is_empty() {
+        // Time only counts while a step is waiting, or on its way.
+        if self.is_held || self.steps.is_empty() && !self.is_unfinished {
             return;
         }
         self.seconds += seconds;

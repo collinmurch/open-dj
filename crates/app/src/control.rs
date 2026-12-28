@@ -25,6 +25,8 @@ pub enum Control {
     EditMix,
     /// Scrolls back to where the mix is.
     Follow,
+    /// Applies the edits to the mix's file.
+    LoadChanges,
     /// Undoes what hands have changed.
     ResetMix,
     /// Beside the library, or a mix's text.
@@ -32,8 +34,8 @@ pub enum Control {
     Edge(Edge),
     Tab(Tab),
     Output(Bus),
-    /// A row in that menu, counted from its top.
-    Choice(usize),
+    /// An item in the open menu, counted from its top.
+    MenuItem(usize),
     /// A library row, counted from the top of the list.
     Row(usize),
     Mix(usize),
@@ -134,6 +136,7 @@ impl Control {
                 Self::PlayMix,
                 Self::EditMix,
                 Self::Follow,
+                Self::LoadChanges,
                 Self::ResetMix,
                 Self::Scrollbar,
                 Self::Output(Bus::Main),
@@ -159,12 +162,13 @@ impl Control {
             Self::PlayMix => "Play",
             Self::EditMix => "Edit",
             Self::Follow => "Scroll to Now",
+            Self::LoadChanges => "Load Changes",
             Self::ResetMix => "Reset to Mix",
             Self::Scrollbar => "Scroll",
             Self::Edge(_) => "Drag to resize; double click to put back",
             Self::Output(Bus::Main) => "Speakers",
             Self::Output(Bus::Headphones) => "Headphones",
-            Self::Choice(_) => "Output",
+            Self::MenuItem(_) => "Menu Item",
             Self::Tab(tab) => tab.title(),
             Self::Row(_) => "Track",
             Self::Mix(_) => "Mix",

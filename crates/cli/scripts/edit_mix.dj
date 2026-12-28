@@ -1,0 +1,108 @@
+import e2e
+
+e2e.test "What is still to come can be edited while a mix plays, and nobody hears it happen"
+  library "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds"
+  perform "mixes/bass_swap.dj"
+  wait 2 seconds
+  right click performance tab
+  click menu item 0
+  expect no notification
+  # It is there on its own beat even so.
+  edit "0:06 as middle" to "0:08 as middle"
+  edit "0:09.9 as trade" to "0:40 as trade"
+  wait 0.1 seconds
+  expect notification == "Changes loaded"
+  expect no load changes
+  shot "loaded" of music tab, scrollbar
+  wait 2.5 seconds
+  expect gap on main < 5ms
+  expect play on deck b == off
+  expect current line == 12
+  wait 1.8 seconds
+  expect no notification
+  expect play on deck b == on
+  expect phase error == 0 within 0.0001
+  expect no reset to mix
+
+e2e.test "What is only to be read changes at once"
+  edit "Close the filter" to "Slowly close the filter"
+  wait 0.1 seconds
+  expect notification == "Changes loaded"
+  expect gap on main < 5ms
+
+e2e.test "What has been already is left for the user to load, and the music goes on"
+  edit "cue at 0:02" to "cue at 0:03"
+  wait 0.5 seconds
+  expect notification == "File has changed"
+  expect load changes == "Load Changes"
+  expect gap on main < 5ms
+  expect position on deck a == 0:09.4 within 0.3
+  drag crossfader to 40%
+  expect notification == "File has changed, Board has changed"
+  shot "both" of music tab, scrollbar
+  double click crossfader
+
+e2e.test "Undone in the file, there is nothing left to load"
+  edit "cue at 0:03" to "cue at 0:02"
+  wait 0.1 seconds
+  expect notification == "Changes loaded"
+
+e2e.test "Loaded, the mix is where it was, as it is written now"
+  edit "night.fader to full over 2 bars" to "night.fader to 50% over 2 bars"
+  wait 0.1 seconds
+  expect notification == "File has changed"
+  expect position on deck a == 0:09.8 within 0.1
+  click load changes
+  wait 1 second
+  expect notification == "Changes loaded"
+  expect position on deck a == 0:10.8 within 0.1
+  expect phase error == 0 within 0.0001
+  expect gap on main < 5ms
+  expect fader on deck b < 51%
+  expect no reset to mix
+
+e2e.test "A mistake is pointed out, and the mix goes on as it was"
+  edit "glass.loop 1 beat" to "glass.lop 1 beat"
+  expect message != ""
+  expect no notification
+  wait 0.5 seconds
+  expect performing == on
+  expect gap on main < 5ms
+  edit "glass.lop 1 beat" to "glass.loop 2 beats"
+  wait 0.1 seconds
+  expect message == ""
+  expect notification == "Changes loaded"
+
+e2e.test "While all is silent, any of it is loaded at once, and waits where it was"
+  click play everything
+  wait 0.5 seconds
+  edit "night.fader to 50% over 2 bars" to "night.fader to 30% over 2 bars"
+  wait 0.3 seconds
+  expect notification == "Changes loaded"
+  expect fader on deck b < 31%
+  expect play everything == "Play"
+  wait 0.5 seconds
+  expect peak on main == 0%
+  click play everything
+  wait 0.5 seconds
+  expect peak on main > 10%
+  expect phase error == 0 within 0.0001
+
+e2e.test "Unless a hand has changed something, which would be lost"
+  click play everything
+  drag crossfader to 40%
+  edit "night.fader to 30% over 2 bars" to "night.fader to 60% over 2 bars"
+  wait 0.3 seconds
+  expect notification == "File has changed, Board has changed"
+  expect crossfader == 40%
+  click load changes
+  wait 0.3 seconds
+  expect notification == "Changes loaded"
+  expect crossfader == center
+
+e2e.test "Put away, its file is nobody's business"
+  click eject mix
+  edit "night.fader to 60% over 2 bars" to "night.fader to 70% over 2 bars"
+  wait 0.3 seconds
+  expect performing == off
+  expect no notification

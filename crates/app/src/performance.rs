@@ -1,22 +1,28 @@
 //! Performs a mix: hands it to the engine slightly ahead of time, and goes to any line of it.
 
 mod beside;
+mod difference;
+mod file;
 mod going;
+mod notifications;
+mod revising;
 
 use crate::{
     Control, DjView,
-    mix::{Act, Line, Mix},
+    mix::{Act, Line},
     page::Page,
     rehearsal::{AHEAD, Load, Rehearsal},
     tabs::Tab,
 };
-use anyhow::Context as _;
-use engine::{Command, DeckCommand, Pace, Step, Track};
-use gpui::{AppContext as _, Context, Task};
+use engine::{Command, DeckCommand, Pace, Snapshot, Step, Track};
+use file::File;
+use going::Going;
+use gpui::{Context, Task};
+use notifications::MIX_FILE;
+use revising::Revision;
 use std::{
     collections::HashSet,
-    fs, mem,
-    path::PathBuf,
+    mem,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -29,6 +35,7 @@ const LEAST_SHOWN: Duration = Duration::from_millis(1_200);
 pub(crate) struct Performance {
     /// The text of the mix. `None` for a few lines given to `dj`.
     pub(crate) page: Option<Page>,
+    file: Option<File>,
     pub(crate) lines: Arc<[Line]>,
     /// Lines that load tracks. `None` until the library has been scanned.
     loads: Option<Arc<[Load]>>,
@@ -39,10 +46,16 @@ pub(crate) struct Performance {
     waited: f64,
     /// The engine's reports are about this score, not the previous one.
     pub(crate) is_ready: bool,
+    /// The engine is dropping some of the steps that it was sent.
+    is_rewriting: bool,
     next: Next,
+    /// The latest version of the file, until it is applied.
+    revision: Option<Revision>,
+    /// An edit removed the rest of the mix. The next edit may put it back.
+    is_cut_short: bool,
     /// The line last asked for, slightly after where the mix resumes.
     target: usize,
-    going: Option<Task<()>>,
+    going: Option<Going>,
     /// Paused, but to be played once there.
     plays_there: bool,
     /// Stays paused once open.
@@ -72,7 +85,7 @@ enum Next {
 impl Performance {
     /// The line to mark: the one asked for until it has happened, then the one waited for.
     pub(crate) fn marked(&self) -> usize {
-        match self.is_going() {
+        match self.is_elsewhere() {
             true => self.target,
             false => self.target.max(self.performed),
         }
@@ -84,6 +97,31 @@ impl Performance {
 
     pub(crate) fn is_going(&self) -> bool {
         self.going.is_some()
+    }
+
+    /// The mix is on its way to a line that the user asked for.
+    fn is_elsewhere(&self) -> bool {
+        self.going
+            .as_ref()
+            .is_some_and(|going| going.lead.is_some())
+    }
+
+    /// The mix's place, as a line and the seconds before it. While going to a line, that is its place. `None`
+    /// until the timeline is known.
+    fn place(&self) -> Option<(usize, f64)> {
+        match self.going.as_ref().and_then(|going| going.lead) {
+            Some(lead) => Some((self.target, lead)),
+            None => Some((self.marked(), self.until(self.marked())?)),
+        }
+    }
+
+    /// The mix has ended, and no edit can continue it.
+    fn is_over(&self, snapshot: &Snapshot) -> bool {
+        // Show the last move to its end.
+        let is_still = self.page.is_none() || !snapshot.easing;
+        let is_waited_for = self.is_cut_short && snapshot.decks.iter().any(|deck| deck.playing);
+        let is_done = self.performed == self.lines.len();
+        is_done && is_still && !is_waited_for && !snapshot.paused && !self.is_going()
     }
 
     /// The way to the start is still being worked out. Until then the engine is as it was.
@@ -115,39 +153,6 @@ impl Performance {
 }
 
 impl DjView {
-    /// Loads a mix, ready to be played from its start.
-    pub fn load_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.open_mix(path, true, cx);
-    }
-
-    pub fn play_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.open_mix(path, false, cx);
-    }
-
-    fn open_mix(&mut self, path: PathBuf, waits: bool, cx: &mut Context<Self>) {
-        cx.add_recent_document(&path);
-        let read = cx.background_spawn(async move {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            #[expect(clippy::disallowed_methods, reason = "it is in the background")]
-            let text = fs::read_to_string(&path).with_context(|| format!("{name}"))?;
-            let mix = Mix::parse(&text).with_context(|| format!("{name}"))?;
-            let title = path.file_stem().unwrap_or_default().to_string_lossy();
-            anyhow::Ok((title.into_owned(), mix))
-        });
-        cx.spawn(async move |view, cx| {
-            let mix = read.await;
-            view.update(cx, |view, cx| match mix {
-                Ok((title, mix)) => {
-                    let page = Page::new(title.into(), &mix);
-                    view.start_performing(Some(page), mix.lines, waits, cx);
-                }
-                Err(error) => view.report(error, cx),
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// Performs lines on the decks as they are, without showing the lines.
     pub fn perform(&mut self, lines: Vec<Line>, cx: &mut Context<Self>) {
         self.start_performing(None, lines, false, cx);
@@ -156,7 +161,7 @@ impl DjView {
     /// Begins once the library is known, or only gets ready if it `waits`.
     fn start_performing(
         &mut self,
-        page: Option<Page>,
+        written: Option<(Page, File)>,
         lines: Vec<Line>,
         waits: bool,
         cx: &mut Context<Self>,
@@ -164,7 +169,7 @@ impl DjView {
         self.put_mix_away(cx);
         self.send(Command::DropScore, cx);
         self.status.clear();
-        if page.is_some() {
+        if written.is_some() {
             self.choose_tab(Tab::Performance, cx);
         }
         let ticking = cx.spawn(async move |view, cx| {
@@ -179,15 +184,20 @@ impl DjView {
                 }
             }
         });
+        let (page, file) = written.unzip();
         self.performance = Some(Performance {
             page,
+            file,
             lines: lines.into(),
             loads: None,
             sent: 0,
             performed: 0,
             waited: 0.0,
             is_ready: false,
+            is_rewriting: false,
             next: Next::Unread,
+            revision: None,
+            is_cut_short: false,
             target: 0,
             going: None,
             plays_there: false,
@@ -211,6 +221,7 @@ impl DjView {
     /// Leaves the music playing.
     fn put_mix_away(&mut self, cx: &mut Context<Self>) {
         if self.performance.take().is_some() {
+            self.dismiss(MIX_FILE, cx);
             self.drop_score(cx);
         }
     }
@@ -290,10 +301,11 @@ impl DjView {
             performance.loads = Some(Load::find_all(&performance.lines, &self.music.list.items)?);
             // Go to the start, however the decks were left.
             if performance.page.is_some() {
-                self.go_to(performance, 0, cx);
+                self.go_to(performance, 0, self.lead(), cx);
             }
         }
         if performance.is_opening() {
+            self.see_to_revision(performance, cx);
             return Ok(false);
         }
         // Until then, the engine's reports may be about the previous score.
@@ -303,6 +315,9 @@ impl DjView {
         }
         self.snapshot = self.remote.snapshot();
         self.show_performed(performance, cx);
+        if self.see_to_revision(performance, cx) {
+            return Ok(false);
+        }
         // The library is reading new tracks anyway, and reading them twice would take longer.
         if self.music.unread() == 0
             && let (Some(page), Some(loads)) = (&mut performance.page, &performance.loads)
@@ -326,10 +341,7 @@ impl DjView {
             self.send(Command::Later(step), cx);
             performance.sent += 1;
         }
-        // Show the last move to its end.
-        let is_still = performance.page.is_none() || !self.snapshot.easing;
-        let is_over = performance.performed == lines.len();
-        Ok(is_over && is_still && !self.snapshot.paused && performance.going.is_none())
+        Ok(performance.is_over(&self.snapshot))
     }
 
     fn show_performed(&mut self, performance: &mut Performance, cx: &mut Context<Self>) {
@@ -340,6 +352,10 @@ impl DjView {
             for (_, until) in &mut performance.shown {
                 *until += since;
             }
+        }
+        if mem::take(&mut performance.is_rewriting) {
+            performance.sent = self.snapshot.performed as usize + self.snapshot.to_perform;
+            performance.next = Next::Unread;
         }
         let before = performance.performed;
         performance.performed = (self.snapshot.performed as usize).min(performance.sent);

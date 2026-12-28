@@ -12,10 +12,10 @@ e2e.test "Choosing where sound plays, as devices come and go"
   expect peak on main > 10%
   expect peak on headphones == 0%
   click main output
-  expect output choice 0 == "System output (Speakers)"
+  expect menu item 0 == "System output (Speakers)"
   click headphone output
-  shot "menu" of main output, output choice 2
-  click output choice 2
+  shot "menu" of main output, menu item 2
+  click menu item 2
   wait 1 second
   expect headphone output == "Headset"
   expect peak on headphones > 10%
@@ -40,12 +40,12 @@ e2e.test "An interface with four outputs can do both"
   plug "Mixer" with 4 outputs
   wait 3 seconds
   click main output
-  click output choice 3
+  click menu item 3
   wait 1 second
   expect main output == "Mixer 1/2"
   expect headphone output == "Headset"
   click headphone output
-  click output choice 4
+  click menu item 4
   wait 1 second
   expect headphone output == "Mixer 3/4"
 
@@ -61,9 +61,9 @@ e2e.test "Without it, everything falls back to the system's output"
 e2e.test "A menu closes on a second click, on a click elsewhere, or when another opens"
   click main output
   click main output
-  expect no output choice 0
+  expect no menu item 0
   click main output
   click headphone output
-  expect output choice 0 == "No headphones"
+  expect menu item 0 == "No headphones"
   click cue on deck a
-  expect no output choice 0
+  expect no menu item 0

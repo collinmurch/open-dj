@@ -3,7 +3,7 @@ import e2e
 e2e.test "What was learned and chosen is still there next time"
   library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
   click headphone output
-  click output choice 2
+  click menu item 2
   wait 0.2 seconds
   restart
   wait 0.2 seconds

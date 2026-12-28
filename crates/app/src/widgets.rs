@@ -1,7 +1,7 @@
 //! The parts that everything is built from, one of each kind.
 
 use crate::{
-    Control, DjView, keys,
+    Control, DeckControl, DjView, keys,
     motion::{Glow, PATIENCE},
     pointer::Grip,
     theme,
@@ -54,13 +54,17 @@ impl DjView {
             .child(locate.absolute().top_0().left_0().size_full())
     }
 
-    /// A `place` that also knows when it is pointed at.
+    /// A `place` that also knows when it is pointed at, and opens its menu.
     pub(crate) fn area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         self.place(control)
             .on_hover(cx.listener(move |view, inside, _, cx| {
                 view.pointer.cross(control, *inside);
                 cx.notify();
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |view, event, _, cx| view.right_click(control, event, cx)),
+            )
     }
 
     /// An `area` that can be used, with a tooltip and a name for screen readers.
@@ -194,8 +198,12 @@ impl DjView {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
 
-    /// Whether a row shows its buttons: the one pointed at, or else the one selected.
+    /// Whether a row shows its buttons: the one pointed at, or else the one selected. While a row's menu is open,
+    /// none does, since the menu offers the same.
     pub(crate) fn is_row_in_hand(&self, row: Control, is_selected: bool) -> bool {
+        if let Some(Control::Row(_) | Control::Mix(_)) = self.popup.of() {
+            return false;
+        }
         match self.pointer.row() {
             // A tab is not in the list.
             Some(Control::Tab(_)) | None => is_selected,
@@ -217,6 +225,10 @@ impl DjView {
         let background = self.shade(control, if is_lit { accent } else { faint }, accent);
         let ink = if is_lit { theme::ink() } else { accent };
         let ink = self.shade(control, ink, theme::ink());
+        let (mark, title) = match control {
+            Control::Deck(id, DeckControl::Load) => (Some("record"), ["A", "B"][id as usize]),
+            _ => (None, control.title()),
+        };
         self.worked(control, Role::Button, cx)
             .h(px(20.0))
             .px_2()
@@ -228,7 +240,8 @@ impl DjView {
             .font_weight(FontWeight::SEMIBOLD)
             .bg(background)
             .text_color(ink)
-            .child(control.title())
+            .children(mark.map(|mark| icon(mark, 12.0, ink)))
+            .child(title)
             .children(key.map(|key| key_hint(key, ink)))
             .on_mouse_down(
                 MouseButton::Left,

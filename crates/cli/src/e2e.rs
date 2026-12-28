@@ -10,6 +10,7 @@ pub const TEST: &str = "test TEXT";
 pub const LIBRARY: &str = "library TEXT, ...";
 pub const FOLDER: &str = "folder TEXT";
 pub const PERFORM: &str = "perform TEXT";
+pub const EDIT: &str = "edit TEXT to TEXT";
 pub const SETTINGS: &str = "settings TEXT, ...";
 pub const PLUG: &str = "plug TEXT";
 pub const PLUG_WITH: &str = "plug TEXT with NUMBER outputs";
@@ -27,6 +28,7 @@ pub const SWIPE_SHIFT: &str = "swipe right NUMBER up NUMBER over DURATION with s
 pub const MOVE: &str = "move right NUMBER up NUMBER over DURATION";
 pub const HOVER: &str = "hover CONTROL";
 pub const CLICK: &str = "click CONTROL";
+pub const RIGHT_CLICK: &str = "right click CONTROL";
 pub const DOUBLE_CLICK: &str = "double click CONTROL";
 pub const GRAB: &str = "grab CONTROL";
 pub const RELEASE: &str = "release";
@@ -66,7 +68,7 @@ const fn check(pattern: &'static str, example: &'static str, about: &'static str
     }
 }
 
-const FORMS: [Form; 41] = [
+const FORMS: [Form; 43] = [
     Form {
         places: &[Place::Left],
         ..form(
@@ -89,7 +91,13 @@ const FORMS: [Form; 41] = [
     form(
         PERFORM,
         "perform \"mixes/cuts.dj\"",
-        "open a mix, as from the menu, and go on while it plays. It is found from where the script is",
+        "open a mix, as from the menu, and go on while it plays. It is found from where the script is, \
+         and copied, so that it can be edited",
+    ),
+    form(
+        EDIT,
+        "edit \"over 1 bar\" to \"over 2 bars\"",
+        "change these words, which are there once, in the file last opened in the text editor, and save it",
     ),
     form(
         SETTINGS,
@@ -145,6 +153,11 @@ const FORMS: [Form; 41] = [
     ),
     form(HOVER, "hover track 2", "point at a control"),
     form(CLICK, "click play on deck a", "click a control"),
+    form(
+        RIGHT_CLICK,
+        "right click performance tab",
+        "click a control with the other mouse button",
+    ),
     form(
         DOUBLE_CLICK,
         "double click track 0",

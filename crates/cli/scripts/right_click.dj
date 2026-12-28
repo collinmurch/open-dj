@@ -1,0 +1,62 @@
+import e2e
+
+e2e.test "The tab of a mix has a menu, where it is clicked with the other button"
+  library "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds"
+  perform "mixes/bass_swap.dj"
+  wait 1 second
+  click music tab
+  right click performance tab
+  # Only the menu opens.
+  expect shown tab == "Music"
+  expect menu item 0 == "Open in Text Editor"
+  expect menu item 1 == "Reveal in Finder"
+  expect menu item 2 == "Eject Mix"
+  expect no menu item 3
+  hover menu item 0
+  shot "menu" of performance tab, menu item 2
+  click menu item 0
+  expect edited file == "bass_swap.dj"
+  expect no menu item 0
+  expect performing == on
+  right click performance tab
+  click menu item 1
+  expect revealed file == "bass_swap.dj"
+  expect performing == on
+
+e2e.test "It closes without doing anything, and there is only ever one"
+  # As it does, whatever was clicked instead still hears of it.
+  right click performance tab
+  click mixes tab
+  expect no menu item 0
+  expect shown tab == "Mixes"
+  right click performance tab
+  click headphone output
+  expect menu item 0 == "No headphones"
+  right click performance tab
+  expect menu item 0 == "Open in Text Editor"
+  right click mixes tab
+  expect no menu item 0
+  expect performing == on
+
+e2e.test "Ejected from there, the music stops"
+  expect play on deck a == on
+  hover performance tab
+  right click eject tab
+  click menu item 2
+  shot "ejected" of music tab, mixes tab
+  expect performing == off
+  expect play on deck a == off
+  expect no performance tab
+  wait 2 seconds
+  wait 0.5 seconds
+  expect peak on main == 0%
+  expect redrawing == off
+
+e2e.test "A menu goes when the mix that it is about ends by itself"
+  perform "mixes/cuts.dj"
+  wait 1 second
+  right click performance tab
+  expect menu item 0 == "Open in Text Editor"
+  wait 11 seconds
+  expect performing == off
+  expect no menu item 0

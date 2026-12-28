@@ -1,0 +1,74 @@
+# A mix that is edited here and there while somebody uses it.
+import e2e
+
+e2e.test "Edited both before and after where it is, a mix still keeps its place"
+  library "Glass Harbour, 120 bpm, 60 seconds", "Night Bus, 120 bpm, 60 seconds"
+  perform "mixes/moments.dj"
+  right click performance tab
+  click menu item 0
+  wait 9 seconds
+  expect current line == 14
+  edit "  # glass.mid to -3db" to "  glass.mid to -3db"
+  edit "glass.low to -6db" to "glass.low to -9db"
+  expect notification == "File has changed"
+  click load changes
+  wait 1 second
+  expect position on deck a == 0:10.2 within 0.3
+  expect current line == 14
+  expect mid on deck a == -3db
+
+e2e.test "What was too late to change by itself is changed on going back to before it"
+  edit "glass.high to -6db" to "glass.high to -9db"
+  expect notification == "File has changed"
+  click line 9
+  wait 0.2 seconds
+  expect notification == "Changes loaded"
+  wait 6 seconds
+  expect high on deck a == -9db
+
+e2e.test "Or as soon as all is silent"
+  edit "glass.high to -9db" to "glass.high to -12db"
+  expect notification == "File has changed"
+  click play everything
+  wait 0.2 seconds
+  expect notification == "Changes loaded"
+  expect high on deck a == -12db
+  click play everything
+  wait 0.2 seconds
+  expect play on deck a == on
+
+e2e.test "What has just happened is told anywhere, and what there is to decide only beside the mix"
+  click music tab
+  edit "# Near the end" to "# Nearly the end"
+  wait 0.1 seconds
+  expect notification == "Changes loaded"
+  shot "browsing"
+  edit "glass.mid to -3db" to "glass.mid to -4db"
+  wait 0.1 seconds
+  expect no notification
+  click performance tab
+  expect notification == "File has changed"
+
+e2e.test "So close to a moment that it could be heard, it stays as it was"
+  click line 14
+  wait 4.8 seconds
+  edit "glass.trim to -2db" to "glass.trim to -4db"
+  wait 0.5 seconds
+  expect trim on deck a == -2db
+  expect notification == "File has changed"
+
+e2e.test "With its end taken away, it goes on being followed for as long as there is something to hear"
+  click load changes
+  wait 1 second
+  edit "at glass.four" to "# at glass.four"
+  edit "  glass.low to -9db" to "  # glass.low to -9db"
+  wait 1 second
+  expect performing == on
+  expect play on deck a == on
+  edit "# at glass.four" to "at glass.four"
+  edit "  # glass.low to -9db" to "  glass.low to -9db"
+  wait 0.2 seconds
+  expect current line == 16
+  wait 10 seconds
+  expect low on deck a == -9db
+  expect performing == off

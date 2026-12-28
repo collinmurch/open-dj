@@ -1,7 +1,7 @@
 //! Chooses where sound goes, and follows devices as they come and go.
 
-use crate::{Bus, DjView};
-use gpui::{AppContext as _, Context, SharedString, Task};
+use crate::{Bus, DjView, popup::Item};
+use gpui::{Action, AppContext as _, Context, SharedString, Task};
 use host::{Audio, Outlet, Output, Route};
 use std::{sync::Arc, time::Duration};
 
@@ -13,13 +13,14 @@ pub struct Outputs {
     wanted: Route,
     playing: Option<Route>,
     watch: Task<()>,
-    menu: Option<Bus>,
 }
 
-pub struct Choice {
-    pub label: SharedString,
-    pub outlet: Option<Outlet>,
-    pub is_chosen: bool,
+/// Chooses where a bus plays. No outlet means the system's choice, or off.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = open_dj, no_json)]
+pub(crate) struct PlayThrough {
+    bus: Bus,
+    outlet: Option<Outlet>,
 }
 
 impl Outputs {
@@ -30,21 +31,7 @@ impl Outputs {
             wanted,
             playing: None,
             watch: Task::ready(()),
-            menu: None,
         }
-    }
-
-    pub fn menu(&self) -> Option<Bus> {
-        self.menu
-    }
-
-    pub fn open_menu(&mut self, bus: Bus) {
-        self.menu = Some(bus);
-    }
-
-    /// Returns whether one was open.
-    pub fn close_menu(&mut self) -> bool {
-        self.menu.take().is_some()
     }
 
     pub fn wanted(&self) -> &Route {
@@ -57,7 +44,7 @@ impl Outputs {
     }
 
     /// The outlets a bus can use. The first means the system's choice, or off.
-    pub fn choices(&self, bus: Bus) -> Vec<Choice> {
+    pub(crate) fn menu(&self, bus: Bus) -> Vec<Item> {
         let available = self.wanted.available(&self.connected);
         let default = self.connected.iter().find(|output| output.is_default);
         let (chosen, unchosen) = match bus {
@@ -74,17 +61,19 @@ impl Outputs {
             (Bus::Headphones, [_]) => &[],
             (_, connected) => connected,
         };
-        let first = Choice {
-            label: unchosen,
-            outlet: None,
-            is_chosen: chosen.is_none(),
+        let item = |label, outlet: Option<&Outlet>| Item {
+            icon: (chosen == outlet).then_some("check"),
+            label,
+            action: Box::new(PlayThrough {
+                bus,
+                outlet: outlet.cloned(),
+            }),
         };
-        let rest = offered.iter().map(|output| Choice {
-            label: output.name.clone().into(),
-            outlet: Some(output.outlet.clone()),
-            is_chosen: chosen == Some(&output.outlet),
-        });
-        std::iter::once(first).chain(rest).collect()
+        let offered = offered.iter();
+        let offered = offered.map(|output| item(output.name.clone().into(), Some(&output.outlet)));
+        std::iter::once(item(unchosen, None))
+            .chain(offered)
+            .collect()
     }
 
     fn choose(&mut self, bus: Bus, outlet: Option<Outlet>) {
@@ -139,13 +128,8 @@ impl Outputs {
 }
 
 impl DjView {
-    pub(crate) fn choose_output(
-        &mut self,
-        bus: Bus,
-        outlet: Option<Outlet>,
-        cx: &mut Context<Self>,
-    ) {
-        self.outputs.choose(bus, outlet);
+    pub(crate) fn play_through(&mut self, chosen: &PlayThrough, cx: &mut Context<Self>) {
+        self.outputs.choose(chosen.bus, chosen.outlet.clone());
         self.save_state(cx);
         self.watch_outputs(cx);
     }

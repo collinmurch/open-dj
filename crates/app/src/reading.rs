@@ -3,6 +3,7 @@
 use crate::{DjView, list::List, settings_store::SettingsStore, tabs::Tab, waveform::Drawn};
 use analysis::Waveform;
 use anyhow::Context as _;
+use desktop::Desktop;
 use engine::{Command, DeckCommand, DeckId, Track, TrackId};
 use gpui::{Context, PathPromptOptions, SharedString, Task, prelude::*};
 use library::{Entry, Library, Summary};
@@ -128,10 +129,22 @@ impl DjView {
     }
 
     pub(crate) fn edit(&self, file: PathBuf, cx: &mut Context<Self>) {
+        self.ask_desktop(move |desktop| desktop.edit(&file), cx);
+    }
+
+    pub(crate) fn reveal(&self, file: PathBuf, cx: &mut Context<Self>) {
+        self.ask_desktop(move |desktop| desktop.reveal(&file), cx);
+    }
+
+    fn ask_desktop(
+        &self,
+        ask: impl FnOnce(&dyn Desktop) -> anyhow::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let desktop = self.system.desktop.clone();
-        let edit = cx.background_spawn(async move { desktop.edit(&file) });
+        let asked = cx.background_spawn(async move { ask(&*desktop) });
         cx.spawn(async move |view, cx| {
-            if let Err(error) = edit.await {
+            if let Err(error) = asked.await {
                 view.update(cx, |view, cx| view.report(error, cx)).ok();
             }
         })

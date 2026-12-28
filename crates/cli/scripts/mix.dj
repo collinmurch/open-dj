@@ -26,7 +26,7 @@ e2e.test "Load two tracks, match them in the headphones, and blend from one to t
 
 e2e.test "The incoming track is heard in the headphones only"
   click headphone output
-  click output choice 2
+  click menu item 2
   key "v"
   key "c"
   key "x"

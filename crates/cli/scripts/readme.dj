@@ -5,7 +5,7 @@ e2e.test "The picture in the README"
   library "Afterglow, 122 bpm, 312 seconds", "Concrete Garden, 126 bpm, 287 seconds", "Glass Harbour, 124 bpm, 341 seconds", "Low Tide, 120 bpm, 298 seconds", "Night Bus, 128 bpm, 264 seconds", "Paper Lanterns, 125 bpm, 356 seconds", "Second Sun, 130 bpm, 277 seconds", "Slow Machine, 118 bpm, 329 seconds"
   resize 1280 by 800 at scale 2
   click headphone output
-  click output choice 2
+  click menu item 2
 
   double click track 2
   click play on deck a

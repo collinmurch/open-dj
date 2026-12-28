@@ -113,6 +113,15 @@ impl Page {
         }
     }
 
+    /// Replaces the text with that of `other`, but stays scrolled where it is. The timeline is kept if the text
+    /// `is_timed_alike`.
+    pub(crate) fn revise(&mut self, other: Self, is_timed_alike: bool) {
+        (self.rows, self.outline) = (other.rows, other.outline);
+        if !is_timed_alike {
+            (self.timeline, self.timing) = (None, None);
+        }
+    }
+
     /// Keeps the current row in sight, unless the user is looking elsewhere. Call before drawing.
     /// Returns whether the text has moved.
     pub(crate) fn follow(&mut self, row: Option<usize>, height: f32, motion: &Motion) -> bool {
