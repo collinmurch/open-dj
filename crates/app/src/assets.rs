@@ -18,6 +18,7 @@ icons!(
     "speaker",
     "eject",
     "edit",
+    "folder",
     "reload",
     "chevron",
     "up",

@@ -35,6 +35,9 @@ pub trait Desktop: Send + Sync {
     /// Opens a file in the user's text editor. May be slow, so call it in the background.
     fn edit(&self, file: &Path) -> anyhow::Result<()>;
 
+    /// Shows a file in the Finder.
+    fn reveal(&self, file: &Path) -> anyhow::Result<()>;
+
     /// Reports every change to a file, even when a text editor saves by replacing it. May report too often.
     /// Slow to start, so call it in the background.
     fn watch(&self, file: &Path, changed: Changed) -> anyhow::Result<Watch>;

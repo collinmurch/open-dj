@@ -1,7 +1,8 @@
 use crate::{
     Bus, Control, DeckControl,
     actions::{
-        EditMix, EjectMix, OpenFolder, OpenMix, OpenSettings, PlayOrPause, ShowMixes, ShowMusic,
+        EditFile, EjectMix, LoadTrack, OpenFolder, OpenMix, OpenSettings, PlayMix, PlayOrPause,
+        RevealFile, ShowMixes, ShowMusic,
     },
     deck::{Look, cue_label},
     hands::Hands,
@@ -246,7 +247,16 @@ impl DjView {
         Self::obey(cx, |view, _: &OpenSettings, cx| view.edit_settings(cx));
         Self::obey(cx, |view, _: &OpenFolder, cx| view.choose_folder(cx));
         Self::obey(cx, |view, _: &OpenMix, cx| view.choose_mix(cx));
-        Self::obey(cx, |view, _: &EditMix, cx| view.edit_mix(cx));
+        Self::obey(cx, |view, EditFile(file), cx| view.edit(file.clone(), cx));
+        Self::obey(cx, |view, RevealFile(file), cx| {
+            view.reveal(file.clone(), cx)
+        });
+        Self::obey(cx, |view, PlayMix(file), cx| {
+            view.play_mix(file.clone(), cx)
+        });
+        Self::obey(cx, |view, LoadTrack(deck, entry), cx| {
+            view.load(*deck, entry.clone(), cx)
+        });
         Self::obey(cx, |view, _: &EjectMix, cx| view.eject_mix(cx));
         Self::obey(cx, Self::play_through);
         Self::obey(cx, |view, _: &PlayOrPause, cx| view.play_or_pause(cx));

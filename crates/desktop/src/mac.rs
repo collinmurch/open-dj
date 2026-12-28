@@ -17,6 +17,7 @@ unsafe extern "C" {
     fn desktop_app_for(file: *const c_char, app: *mut c_char, size: isize) -> bool;
     safe fn desktop_hear_keys(heard: extern "C" fn(u8));
     fn desktop_show(title: *const c_char, is_paused: bool);
+    fn desktop_reveal(file: *const c_char);
     fn desktop_watch(
         file: *const c_char,
         changed: extern "C" fn(*const c_void),
@@ -103,6 +104,15 @@ impl Desktop for Mac {
         let output = open.arg(file).output().context("opening a text editor")?;
         let problem = String::from_utf8_lossy(&output.stderr);
         ensure!(output.status.success(), "{}", problem.trim());
+        Ok(())
+    }
+
+    fn reveal(&self, file: &Path) -> anyhow::Result<()> {
+        // The Finder would ignore a missing file without a word.
+        ensure!(file.exists(), "{} does not exist", file.display());
+        let file = CString::new(file.as_os_str().as_bytes())?;
+        // SAFETY: the path ends with a zero, and Swift copies it.
+        unsafe { desktop_reveal(file.as_ptr()) };
         Ok(())
     }
 

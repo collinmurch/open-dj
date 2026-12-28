@@ -1,7 +1,10 @@
 //! Every named action, for menus and shortcuts. The view handles those about music, and this module
 //! those about the app and its window.
 
-use gpui::{App, PromptLevel, Window, actions};
+use engine::DeckId;
+use gpui::{Action, App, PromptLevel, Window, actions};
+use library::Entry;
+use std::path::PathBuf;
 
 actions!(
     open_dj,
@@ -14,8 +17,6 @@ actions!(
         Quit,
         OpenFolder,
         OpenMix,
-        /// Opens the mix being performed in the text editor.
-        EditMix,
         EjectMix,
         /// Plays or pauses the mix, or else the decks.
         PlayOrPause,
@@ -27,6 +28,24 @@ actions!(
         FullScreen
     ]
 );
+
+/// Opens a file in the text editor.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = open_dj, no_json)]
+pub(crate) struct EditFile(pub(crate) PathBuf);
+
+/// Shows a file in the Finder.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = open_dj, no_json)]
+pub(crate) struct RevealFile(pub(crate) PathBuf);
+
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = open_dj, no_json)]
+pub(crate) struct PlayMix(pub(crate) PathBuf);
+
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = open_dj, no_json)]
+pub(crate) struct LoadTrack(pub(crate) DeckId, pub(crate) Entry);
 
 pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());

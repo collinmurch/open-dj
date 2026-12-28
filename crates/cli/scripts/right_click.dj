@@ -9,13 +9,18 @@ e2e.test "The tab of a mix has a menu, where it is clicked with the other button
   # Only the menu opens.
   expect shown tab == "Music"
   expect menu item 0 == "Open in Text Editor"
-  expect menu item 1 == "Eject Mix"
-  expect no menu item 2
+  expect menu item 1 == "Reveal in Finder"
+  expect menu item 2 == "Eject Mix"
+  expect no menu item 3
   hover menu item 0
-  shot "menu" of performance tab, menu item 1
+  shot "menu" of performance tab, menu item 2
   click menu item 0
   expect edited file == "bass_swap.dj"
   expect no menu item 0
+  expect performing == on
+  right click performance tab
+  click menu item 1
+  expect revealed file == "bass_swap.dj"
   expect performing == on
 
 e2e.test "It closes without doing anything, and there is only ever one"
@@ -37,7 +42,7 @@ e2e.test "Ejected from there, the music stops"
   expect play on deck a == on
   hover performance tab
   right click eject tab
-  click menu item 1
+  click menu item 2
   shot "ejected" of music tab, mixes tab
   expect performing == off
   expect play on deck a == off

@@ -115,15 +115,9 @@ impl DjView {
         })
     }
 
-    fn file_mut(&mut self) -> Option<&mut File> {
-        self.performance.as_mut()?.file.as_mut()
-    }
-
-    /// Opens the mix being performed in the text editor.
-    pub(crate) fn edit_mix(&mut self, cx: &mut Context<Self>) {
-        if let Some(file) = self.file_mut() {
-            let path = file.path.clone();
-            self.edit(path, cx);
-        }
+    /// The file of the mix being performed.
+    pub(crate) fn mix_file(&self) -> Option<&Path> {
+        let file = self.performance.as_ref()?.file.as_ref()?;
+        Some(&file.path)
     }
 }

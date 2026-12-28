@@ -269,8 +269,8 @@ impl Session {
     pub fn facts(&self) -> anyhow::Result<Facts> {
         let heard = self.heard();
         let mut facts = self.read(|view| facts::gather(view, &heard, self.is_redrawing))?;
-        let edited = self.desk.edited();
-        let edited = edited.as_ref().and_then(|path| path.file_name()?.to_str());
+        let name = |file: Option<PathBuf>| Some(file?.file_name()?.to_str()?.to_owned());
+        let (edited, revealed) = (name(self.desk.edited()), name(self.desk.revealed()));
         let playing = self.desk.playing();
         let state = playing.as_ref().map(|playing| match playing.is_paused {
             true => "paused",
@@ -278,7 +278,8 @@ impl Session {
         });
         let title = playing.as_ref().map(|playing| playing.title.as_str());
         let about = [
-            ("edited file", edited),
+            ("edited file", edited.as_deref()),
+            ("revealed file", revealed.as_deref()),
             ("media state", state),
             ("media title", title),
         ];

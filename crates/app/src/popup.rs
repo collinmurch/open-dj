@@ -5,16 +5,18 @@
 
 use crate::{
     Bus, Control, DjView,
-    actions::{EditMix, EjectMix},
+    actions::{EditFile, EjectMix, LoadTrack, PlayMix, RevealFile},
     motion::Glow,
     tabs::Tab,
     theme::{self, HAIRLINE},
     widgets::{floating, icon},
 };
+use engine::DeckId;
 use gpui::{
     Action, Anchor, Anchored, AnyElement, Context, Deferred, Div, MouseDownEvent, Pixels, Point,
     Role, SharedString, anchored, deferred, div, prelude::*, px,
 };
+use std::{path::Path, rc::Rc};
 
 const ICON: f32 = 12.0;
 const LEAST_WIDTH: f32 = 180.0;
@@ -39,14 +41,21 @@ impl Item {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 struct Menu {
     of: Control,
-    /// Where it was right clicked. `None` if it is under its button.
-    at: Option<Point<Pixels>>,
+    place: Place,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone)]
+enum Place {
+    /// Its items follow what can be chosen by now.
+    UnderButton,
+    /// Its items stay as they were when it opened, even if another item is on the clicked row by now.
+    AtPointer(Point<Pixels>, Rc<[Item]>),
+}
+
+#[derive(Default)]
 pub(crate) struct Popup {
     open: Option<Menu>,
     /// The previous menu, while it fades.
@@ -63,28 +72,30 @@ impl Popup {
 
     /// The control whose menu is open.
     pub(crate) fn of(&self) -> Option<Control> {
-        self.open.map(|menu| menu.of)
+        self.open.as_ref().map(|menu| menu.of)
     }
 
     pub(crate) fn open_under(&mut self, control: Control) {
-        self.open(control, None);
+        self.open(control, Place::UnderButton);
     }
 
-    fn open(&mut self, of: Control, at: Option<Point<Pixels>>) {
+    fn open(&mut self, of: Control, place: Place) {
         self.close();
-        self.open = Some(Menu { of, at });
+        self.open = Some(Menu { of, place });
         self.closed.take_if(|closed| closed.of == of);
     }
 
     /// Returns whether one was open.
     pub(crate) fn close(&mut self) -> bool {
-        let menu = self.open.take();
-        self.closed = menu.or(self.closed);
-        menu.is_some()
+        let was_open = self.open.is_some();
+        if was_open {
+            self.closed = self.open.take();
+        }
+        was_open
     }
 
-    fn seen(&self) -> impl Iterator<Item = Menu> + use<> {
-        self.closed.into_iter().chain(self.open)
+    fn seen(&self) -> impl Iterator<Item = &Menu> {
+        self.closed.iter().chain(&self.open)
     }
 }
 
@@ -93,11 +104,38 @@ impl DjView {
     pub(crate) fn menu_for(&self, control: Control) -> Vec<Item> {
         match control {
             Control::Output(bus) => self.outputs.menu(bus),
-            Control::Tab(Tab::Performance) => vec![
-                Item::new("edit", "Open in Text Editor", EditMix),
-                Item::new("eject", "Eject Mix", EjectMix),
-            ],
+            Control::Tab(Tab::Performance) => {
+                let mut items = self.mix_file().map(mix_file_items).unwrap_or_default();
+                items.push(Item::new("eject", "Eject Mix", EjectMix));
+                items
+            }
+            Control::Mix(index) => {
+                let Some(mix) = self.mixes.list.items.get(index) else {
+                    return Vec::new();
+                };
+                let mut items = vec![Item::new("play", "Play Mix", PlayMix(mix.path.clone()))];
+                items.extend(mix_file_items(&mix.path));
+                items
+            }
+            Control::Row(index) => {
+                let Some(track) = self.music.list.items.get(index) else {
+                    return Vec::new();
+                };
+                let load = |label, deck| Item::new("down", label, LoadTrack(deck, track.clone()));
+                vec![
+                    load("Load on Deck A", DeckId::A),
+                    load("Load on Deck B", DeckId::B),
+                    reveal(&track.path),
+                ]
+            }
             _ => Vec::new(),
+        }
+    }
+
+    fn items(&self, menu: &Menu) -> Rc<[Item]> {
+        match &menu.place {
+            Place::UnderButton => self.menu_for(menu.of).into(),
+            Place::AtPointer(_, items) => items.clone(),
         }
     }
 
@@ -120,8 +158,8 @@ impl DjView {
 
     /// The label of an item in the open menu.
     pub(crate) fn menu_label(&self, index: usize) -> Option<SharedString> {
-        let items = self.menu_for(self.popup.of()?);
-        items.into_iter().nth(index).map(|item| item.label)
+        let items = self.items(self.popup.open.as_ref()?);
+        items.get(index).map(|item| item.label.clone())
     }
 
     pub(crate) fn toggle_menu_under(&mut self, control: Control, cx: &mut Context<Self>) {
@@ -139,8 +177,14 @@ impl DjView {
         event: &MouseDownEvent,
         cx: &mut Context<Self>,
     ) {
-        if !self.menu_for(control).is_empty() {
-            self.popup.open(control, Some(event.position));
+        let items = self.menu_for(control);
+        if !items.is_empty() {
+            if let Control::Row(_) | Control::Mix(_) = control {
+                // Selected, to show what the menu is about.
+                self.press(control, cx);
+            }
+            let place = Place::AtPointer(event.position, items.into());
+            self.popup.open(control, place);
             cx.stop_propagation();
             cx.notify();
         }
@@ -149,7 +193,8 @@ impl DjView {
     /// Drawn by the button, at its lower right corner.
     pub(crate) fn popup_under(&self, control: Control, cx: &mut Context<Self>) -> Option<Deferred> {
         let mut seen = self.popup.seen();
-        let menu = seen.find(|menu| menu.of == control && menu.at.is_none())?;
+        let menu =
+            seen.find(|menu| menu.of == control && matches!(menu.place, Place::UnderButton))?;
         let list = self.menu(menu, cx)?.mt_1().w(px(WIDTH_UNDER));
         Some(over_all(anchored().anchor(Anchor::TopRight).child(list)))
     }
@@ -157,32 +202,37 @@ impl DjView {
     /// Drawn by the window, so that they fade even if their control is gone.
     pub(crate) fn popups_at_pointer(&self, cx: &mut Context<Self>) -> Vec<Deferred> {
         let popups = self.popup.seen().filter_map(|menu| {
-            let at = menu.at?;
+            let Place::AtPointer(at, _) = &menu.place else {
+                return None;
+            };
             let list = self.menu(menu, cx)?.min_w(px(LEAST_WIDTH));
-            Some(over_all(anchored().position(at).child(list)))
+            Some(over_all(anchored().position(*at).child(list)))
         });
         popups.collect()
     }
 
     /// Once closed, the menu can be seen as it fades, but not used.
-    fn menu(&self, menu: Menu, cx: &mut Context<Self>) -> Option<Div> {
-        let is_open = self.popup.of() == Some(menu.of);
-        let glow = self.motion.glow(menu.of, Glow::Open, is_open);
+    fn menu(&self, menu: &Menu, cx: &mut Context<Self>) -> Option<Div> {
+        let of = menu.of;
+        let is_open = self.popup.of() == Some(of);
+        let glow = self.motion.glow(of, Glow::Open, is_open);
         if glow <= 0.0 {
             return None;
         }
-        let items = self.menu_for(menu.of).into_iter().enumerate();
+        let is_under = matches!(menu.place, Place::UnderButton);
+        let items = self.items(menu);
+        let items = items.iter().enumerate();
         let items = items.map(|(index, item)| self.menu_item(index, item, is_open, cx));
         let items = items.collect::<Vec<_>>();
         let list = floating()
             .p_1()
-            .children(self.menu_head(menu.of, cx))
+            .children(self.menu_head(of, cx))
             .children(items)
             .when(is_open, |list| {
                 list.occlude()
                     .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
                         // Its own button closes it too, and must not find it already closed.
-                        if menu.at.is_some() || view.pointer.over() != Some(menu.of) {
+                        if !is_under || view.pointer.over() != Some(of) {
                             view.popup.close();
                             cx.notify();
                         }
@@ -194,7 +244,7 @@ impl DjView {
     fn menu_item(
         &self,
         index: usize,
-        item: Item,
+        item: &Item,
         is_open: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -210,11 +260,12 @@ impl DjView {
             .gap_2()
             .rounded(theme::SLIGHTLY_ROUND)
             .child(mark)
-            .child(div().truncate().child(item.label));
+            .child(div().truncate().child(item.label.clone()));
         if !is_open {
             return row.into_any_element();
         }
         let control = Control::MenuItem(index);
+        let action = item.action.boxed_clone();
         self.area(control, cx)
             .role(Role::MenuItem)
             .rounded(theme::SLIGHTLY_ROUND)
@@ -223,11 +274,20 @@ impl DjView {
             .child(row)
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.popup.close();
-                window.dispatch_action(item.action.boxed_clone(), cx);
+                window.dispatch_action(action.boxed_clone(), cx);
                 cx.notify();
             }))
             .into_any_element()
     }
+}
+
+fn mix_file_items(file: &Path) -> Vec<Item> {
+    let edit = Item::new("edit", "Open in Text Editor", EditFile(file.to_owned()));
+    vec![edit, reveal(file)]
+}
+
+fn reveal(file: &Path) -> Item {
+    Item::new("folder", "Reveal in Finder", RevealFile(file.to_owned()))
 }
 
 /// Drawn above everything else, and kept inside the window.

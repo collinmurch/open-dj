@@ -62,7 +62,7 @@ const ON_A_DECK: [(&str, Holds); 5] = [
     ("loop length", Holds::Length),
 ];
 
-const OF_ALL: [(&str, Holds); 18] = [
+const OF_ALL: [(&str, Holds); 19] = [
     ("phase error", Holds::Amount(&PHASE)),
     ("selected title", Holds::Text),
     ("shown tab", Holds::Text),
@@ -79,6 +79,7 @@ const OF_ALL: [(&str, Holds); 18] = [
     ("delay on headphones", Holds::Amount(&MILLISECONDS)),
     ("redrawing", Holds::Switch),
     ("edited file", Holds::Text),
+    ("revealed file", Holds::Text),
     ("media state", Holds::Text),
     ("media title", Holds::Text),
 ];

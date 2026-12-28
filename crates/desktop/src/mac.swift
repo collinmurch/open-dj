@@ -13,6 +13,15 @@ public func appFor(file: UnsafePointer<CChar>, app: UnsafeMutablePointer<CChar>,
     return found.path.withCString { strlcpy(app, $0, size) < size }
 }
 
+/// Selects `file` in a Finder window.
+@_cdecl("desktop_reveal")
+public func reveal(file: UnsafePointer<CChar>) {
+    let file = URL(fileURLWithPath: String(cString: file))
+    DispatchQueue.main.async {
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+    }
+}
+
 /// Calls `heard` with the number of each media key pressed.
 @_cdecl("desktop_hear_keys")
 public func hearKeys(heard: @escaping @convention(c) (UInt8) -> Void) {

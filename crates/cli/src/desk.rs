@@ -9,6 +9,7 @@ use std::{
 #[derive(Default)]
 pub struct Desk {
     edited: Mutex<Option<PathBuf>>,
+    revealed: Mutex<Option<PathBuf>>,
     heard: Mutex<Option<Heard>>,
     playing: Mutex<Option<NowPlaying>>,
     /// Watched files, and who to tell. Dropping a watch ends it.
@@ -18,6 +19,10 @@ pub struct Desk {
 impl Desk {
     pub fn edited(&self) -> Option<PathBuf> {
         get(&self.edited)
+    }
+
+    pub fn revealed(&self) -> Option<PathBuf> {
+        get(&self.revealed)
     }
 
     pub fn playing(&self) -> Option<NowPlaying> {
@@ -46,6 +51,12 @@ impl Desktop for Desk {
     fn edit(&self, file: &Path) -> anyhow::Result<()> {
         ensure!(file.exists(), "{} does not exist", file.display());
         set(&self.edited, Some(file.to_owned()));
+        Ok(())
+    }
+
+    fn reveal(&self, file: &Path) -> anyhow::Result<()> {
+        ensure!(file.exists(), "{} does not exist", file.display());
+        set(&self.revealed, Some(file.to_owned()));
         Ok(())
     }
 
