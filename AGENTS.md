@@ -77,9 +77,11 @@ It should feel like part of macOS, and respond at once. Each decision is made in
   changing it, and update that in the same commit. Ask before bending one of its principles.
 - Words are declared as data: those of mixes in the app's `mixing.rs`, those of scripts in the cli's `e2e.rs`. A
   new control works in both once the app defines it, its scale and what it shows.
-- To match a mix to a recording, change it and repeat `make mix` until they agree.
+- To match a mix to a recording, change it and repeat `make mix` until they agree. It cannot see a slip of a
+  whole beat, but the `recreate` skill says how to.
 - Write docs and comments in plain, short sentences. Name things instead of hinting at them, and leave out what
   the code or the interface already shows.
 - Finish with `make check`. After changing drawing, mixing or loading, compare `make bench` too.
 
-The `tag` skill in `.agents/skills` takes a piece of work all the way to a pull request.
+The `tag` skill in `.agents/skills` takes a piece of work all the way to a pull request. The `recreate` skill
+turns a DJ set on YouTube into a mix.

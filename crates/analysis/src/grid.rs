@@ -1,6 +1,6 @@
 use crate::Audio;
 use engine::BeatGrid;
-use std::f64::consts::TAU;
+use std::{f64::consts::TAU, thread};
 
 /// Onset-strength samples per second.
 const RATE: f64 = 400.0;
@@ -12,16 +12,24 @@ const KICK_HZ: f64 = 100.0;
 
 /// Fits one steady tempo to the whole track. `None` when nothing repeats.
 pub fn find_beats(audio: &Audio) -> Option<BeatGrid> {
-    let onsets = onsets(audio);
-    let coarse = coarse_period(&onsets)?;
-    let (mut first, mut period) = fit(&onsets, coarse, clearest_beat(&onsets, coarse));
+    let (onsets, kicks, hats) = thread::scope(|scope| {
+        let kicks = scope.spawn(|| onsets_of_kicks(audio));
+        let hats = scope.spawn(|| onsets_of_hats(audio));
+        Some((onsets(audio), kicks.join().ok()?, hats.join().ok()?))
+    })?;
+    let period = steady_period(&onsets, coarse_period(&onsets)?);
+    let clearest = clearest_beat(&onsets, period);
 
-    // The loudest sounds may fall between beats, but kicks fall on them.
-    let kicks = onsets_of_kicks(audio);
-    let off_beat = first + period / 2.0;
-    if strength(&kicks, period, off_beat) > strength(&kicks, period, first) {
-        (first, period) = fit(&onsets, period, off_beat);
-    }
+    // The loudest sounds may fall between beats, but kicks fall on them, and hats halfway.
+    let (_, first, period) = (0..4)
+        .map(|sixteenth| {
+            let near = clearest + f64::from(sixteenth) * period / 4.0;
+            let (first, period) = fit(&onsets, period, near);
+            let halfway = first + period / 2.0;
+            let heard = strength(&kicks, period, first) + strength(&hats, period, halfway);
+            (heard, first, period)
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
 
     let frames_per_onset = audio.sample_rate / RATE;
     let first = first - (first / period).floor() * period;
@@ -49,6 +57,22 @@ fn onsets_of_kicks(audio: &Audio) -> Vec<f32> {
     let frames = frames.collect();
     onsets(&Audio {
         sample_rate,
+        frames,
+    })
+}
+
+fn onsets_of_hats(audio: &Audio) -> Vec<f32> {
+    let mut last = [0.0f32; 3];
+    let frames = audio.frames.iter().map(|frame| {
+        let sample = (frame[0] + frame[1]) / 2.0;
+        // The third difference: only the brightest sounds are left.
+        let bright = sample - 3.0 * last[0] + 3.0 * last[1] - last[2];
+        last = [sample, last[0], last[1]];
+        [bright; 2]
+    });
+    let frames = frames.collect();
+    onsets(&Audio {
+        sample_rate: audio.sample_rate,
         frames,
     })
 }
@@ -104,6 +128,60 @@ fn coarse_period(onsets: &[f32]) -> Option<f64> {
     (near(best) > 0.1 * by_lag[0]).then_some(best as f64)
 }
 
+/// The period near `coarse` that the whole track repeats at. A single passage can mislead by enough
+/// to be a beat out by the end.
+fn steady_period(onsets: &[f32], coarse: f64) -> f64 {
+    /// Beats, half beats and sixteenths. The shorter, the more exact.
+    const PARTS: [f64; 3] = [1.0, 2.0, 4.0];
+    /// Onsets summed together. No period tried drifts noticeably within them.
+    const BLOCK: usize = 512;
+    /// How far to look either side, as a part of the period.
+    const REACH: f64 = 0.01;
+
+    let blocks = PARTS.map(|part| {
+        let turn = TAU * part / coarse;
+        let sum = |(index, block): (usize, &[f32])| {
+            let start = (index * BLOCK) as f64;
+            block
+                .iter()
+                .zip(0..)
+                .fold((0.0, 0.0), |(x, y), (&onset, offset)| {
+                    let (sin, cos) = (turn * (start + f64::from(offset))).sin_cos();
+                    (x + f64::from(onset) * cos, y + f64::from(onset) * sin)
+                })
+        };
+        onsets
+            .chunks(BLOCK)
+            .enumerate()
+            .map(sum)
+            .collect::<Vec<_>>()
+    });
+    let agreement = |frequency: f64| {
+        let parts = PARTS.iter().zip(&blocks).map(|(part, blocks)| {
+            let turn = TAU * part * (frequency - 1.0 / coarse) * BLOCK as f64;
+            let (x, y) = (0..)
+                .zip(blocks)
+                .fold((0.0, 0.0), |(x, y), (index, block)| {
+                    let (sin, cos) = (turn * (f64::from(index) + 0.5)).sin_cos();
+                    (
+                        x + block.0 * cos - block.1 * sin,
+                        y + block.0 * sin + block.1 * cos,
+                    )
+                });
+            x.hypot(y)
+        });
+        parts.sum::<f64>()
+    };
+    // Fine enough to stay within a thirty-second of a beat from end to end.
+    let step = 1.0 / (32.0 * onsets.len() as f64);
+    let steps = (REACH / coarse / step) as i32;
+    (-steps..=steps)
+        .map(|index| 1.0 / coarse + f64::from(index) * step)
+        .map(|frequency| (agreement(frequency), 1.0 / frequency))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(coarse, |(_, period)| period)
+}
+
 /// Dot product, in lanes so that it vectorises. This is most of the work.
 fn product(a: &[f32], b: &[f32]) -> f64 {
     const LANES: usize = 16;
@@ -131,50 +209,48 @@ fn clearest_beat(onsets: &[f32], period: f64) -> f64 {
     first as f64 + 16.0 * period
 }
 
-/// Least-squares line through the onset nearest each predicted beat. The span grows around the
-/// first guess, so that each length gives a tempo accurate enough to predict the next.
-fn fit(onsets: &[f32], mut period: f64, mut first: f64) -> (f64, f64) {
+/// Least-squares line through the onset nearest each predicted beat.
+fn fit(onsets: &[f32], period: f64, first: f64) -> (f64, f64) {
+    /// Less than half of a sixteenth, so that other sounds are not taken for the beat.
+    const REACH: f64 = 0.06;
+
     let total = onsets.len() as f64;
-    let mut beats = 16;
-    loop {
-        let reach = (period * 0.12) as i64;
-        let points = (-beats..beats)
-            .map(|beat| (f64::from(beat), first + f64::from(beat) * period))
-            .filter(|(_, time)| (0.0..total).contains(time))
-            .filter_map(|(beat, time)| {
-                let around = (time.round() as i64 - reach).max(0) as usize;
-                let window = onsets.get(around..around + 2 * reach as usize)?;
-                let (offset, &strength) = window
-                    .iter()
-                    .enumerate()
-                    .max_by(|(_, a), (_, b)| a.total_cmp(b))?;
-                (strength > 0.0).then_some((beat, (around + offset) as f64, f64::from(strength)))
-            })
-            .collect::<Vec<_>>();
-        let weight = points.iter().map(|point| point.2).sum::<f64>();
-        let mean = |value: fn(&(f64, f64, f64)) -> f64| {
-            points
+    let first = first.rem_euclid(period);
+    let reach = (period * REACH) as i64;
+    let points = (0..)
+        .map(|beat| (f64::from(beat), first + f64::from(beat) * period))
+        .take_while(|(_, time)| *time < total)
+        .filter_map(|(beat, time)| {
+            let around = (time.round() as i64 - reach).max(0) as usize;
+            let window = onsets.get(around..around + 2 * reach as usize)?;
+            let (offset, &strength) = window
                 .iter()
-                .map(|point| value(point) * point.2)
-                .sum::<f64>()
-                / weight
-        };
-        let (mean_beat, mean_time) = (mean(|point| point.0), mean(|point| point.1));
-        let spread = points
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+            (strength > 0.0).then_some((beat, (around + offset) as f64, f64::from(strength)))
+        })
+        .collect::<Vec<_>>();
+    let weight = points.iter().map(|point| point.2).sum::<f64>();
+    let mean = |value: fn(&(f64, f64, f64)) -> f64| {
+        points
             .iter()
-            .map(|(beat, _, weight)| weight * (beat - mean_beat).powi(2))
+            .map(|point| value(point) * point.2)
+            .sum::<f64>()
+            / weight
+    };
+    let (mean_beat, mean_time) = (mean(|point| point.0), mean(|point| point.1));
+    let spread = points
+        .iter()
+        .map(|(beat, _, weight)| weight * (beat - mean_beat).powi(2))
+        .sum::<f64>();
+    if spread > 0.0 {
+        let slope = points
+            .iter()
+            .map(|(beat, time, weight)| weight * (beat - mean_beat) * (time - mean_time))
             .sum::<f64>();
-        if spread > 0.0 {
-            let slope = points
-                .iter()
-                .map(|(beat, time, weight)| weight * (beat - mean_beat) * (time - mean_time))
-                .sum::<f64>();
-            period = slope / spread;
-            first = mean_time - mean_beat * period;
-        }
-        if f64::from(beats) * period >= total {
-            return (first, period);
-        }
-        beats *= 2;
+        let period = slope / spread;
+        (mean_time - mean_beat * period, period)
+    } else {
+        (first, period)
     }
 }

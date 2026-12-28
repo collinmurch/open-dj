@@ -12,15 +12,15 @@ be enough for them to trust it before they read any code. [AGENTS.md](../../../A
    that can be seen, heard or run, and tick it off as you go. Ask only if two readings lead to different
    products, and then ask everything at once. Otherwise choose, and say so in the pull request.
 2. **Work in your own worktree**, on a branch named after the work.
-3. **Write the test first.** Read [verifying.md](verifying.md) to choose how much to test, and see it fail for
+3. **Write the test first.** Read [verifying.md](references/verifying.md) to choose how much to test, and see it fail for
    the right reason.
 4. **Make the change.** If it is awkward, first refactor in a commit that changes no behaviour. When a lint
    stops you, fix the design as its message says. Never raise a limit, or split something only to fit one.
-5. **Verify.** Run it, look at it and listen to it, as [verifying.md](verifying.md) says.
+5. **Verify.** Run it, look at it and listen to it, as [verifying.md](references/verifying.md) says.
 6. **Get a review.** Give a fresh agent the list from step 1, the diff and the pictures, but not your reasons.
    Without one, read the diff yourself from the top. Ask what is missing, what can go, and what the next change
    would trip over. Fix that, and verify again.
-7. **Open a pull request**, as [pull-request.md](pull-request.md) says. Handle replies on the same branch.
+7. **Open a pull request**, as [pull-request.md](references/pull-request.md) says. Handle replies on the same branch.
 
 Open a draft only if you are blocked. Start it with what is in the way and what you tried, then what works.
 Never weaken a check to get past it.

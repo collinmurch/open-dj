@@ -86,7 +86,7 @@ still work for closed panes.
 
 A mix can be written as text, and the app performs it. In the Mixes tab (`⌘2`), double click a mix or drag
 it to the decks to load it, or press Play to load and play it. Edit opens it in your text editor. You can also
-use File › Load Mix, drop a file on the window, or run `make release MIX=mixes/tech-house.dj`. The eject button at
+use File › Load Mix, drop a file on the window, or run `make release MIX=mixes/tech-house-1.dj`. The eject button at
 the top left stops the mix and puts it away. Right click a song, a mix, or the open
 mix's tab for a menu, which can also reveal the file in the Finder.
 
@@ -149,7 +149,8 @@ Click a line to go there, or double click to also play. The mix sounds as if it 
 point. It never changes your headphones.
 
 `cargo run -p cli -- help` describes the language, and [its README](crates/language/README.md) explains the
-design. [mixes/tech-house.dj](mixes/tech-house.dj) is a full example: eight songs in thirteen minutes.
+design. [mixes/tech-house-1.dj](mixes/tech-house-1.dj) is a full example: eight songs in thirteen minutes.
+[mixes/tech-house-2.dj](mixes/tech-house-2.dj) is a busier one: twelve songs in twenty minutes.
 `make mix` renders a mix in seconds, and can compare it with a recording.
 
 ## Development
@@ -175,7 +176,8 @@ e2e.test "A song that comes in late is on the beat"
 Tests are mixes that `import e2e`, a package of hands, devices and checks. `make film` records one as a video.
 
 The [`tag` skill](.agents/skills/tag/SKILL.md), inspired by Claude Tag, has a coding agent take a task to a
-tested pull request.
+tested pull request. The [`recreate` skill](.agents/skills/recreate/SKILL.md) has one turn a DJ set on YouTube into
+a mix.
 
 ## License
 

@@ -7,7 +7,7 @@ check.test "Songs are found by their titles"
 # This song has a beat every half second, from 0:00.25, and a place is the beat nearest it.
 prepare "house" as h on deck a
   cue at 0:10.1
-  mark 0:12 as entry
+  mark 0:12.1 as entry
 prepare "techno" as t on deck b
   cue at 0:05
   mark 0:08 as verse
