@@ -1,10 +1,10 @@
+mod files;
 mod hands;
 
 use crate::{
     desk::Desk,
     facts::{self, Facts, Heard},
     film::Film,
-    fixture::Fixture,
     raster::SoftwareRenderer,
     stage::Stage,
 };
@@ -12,7 +12,7 @@ use anyhow::{Context as _, bail, ensure};
 use app::{Assets, Control, DjView, Line, Parts};
 use engine::{Frame, Output};
 use gpui::{
-    App, AppContext as _, Bounds, Empty, HeadlessAppContext, OwnedMenuItem, Pixels, Point, Size,
+    App, AppContext as _, Bounds, HeadlessAppContext, OwnedMenuItem, Pixels, Point, Size,
     WindowHandle, px, size,
 };
 use gpui_platform_apple::AppleTextSystem;
@@ -24,7 +24,6 @@ use std::{
     fs,
     path::{self, Path, PathBuf},
     sync::Arc,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -33,8 +32,6 @@ const FRAMES_PER_SECOND: u32 = 60;
 const AUDIO_PER_FRAME: usize = (SAMPLE_RATE / FRAMES_PER_SECOND) as usize;
 const WINDOW: Size<Pixels> = size(px(1280.0), px(800.0));
 const MUSIC: &str = "music";
-const MIXES: &str = "mixes";
-const ELSEWHERE: &str = "elsewhere";
 const SETTINGS: &str = "settings.toml";
 
 /// The real interface and engine, with time that moves only when told to.
@@ -110,33 +107,6 @@ impl Session {
         self.settle()
     }
 
-    /// Replaces the library with synthetic tracks, through real files and a real scan.
-    pub fn make_library(&mut self, fixtures: &[Fixture<'_>]) -> anyhow::Result<()> {
-        let folder = self.output.join(MUSIC);
-        if folder.exists() {
-            fs::remove_dir_all(&folder)?;
-        }
-        fs::create_dir_all(&folder)?;
-        thread::scope(|scope| {
-            let folder = &folder;
-            let writers = fixtures
-                .iter()
-                .map(|fixture| scope.spawn(move || fixture.write(folder)))
-                .collect::<Vec<_>>();
-            writers
-                .into_iter()
-                .try_for_each(|writer| writer.join().expect("a writer panicked").map(drop))
-        })?;
-        self.open_folder(&folder)
-    }
-
-    /// Makes a synthetic track that is not in the library.
-    pub fn make_track(&self, fixture: &Fixture<'_>) -> anyhow::Result<PathBuf> {
-        let folder = self.output.join(ELSEWHERE);
-        fs::create_dir_all(&folder)?;
-        fixture.write(&folder)
-    }
-
     pub fn open_folder(&mut self, folder: &Path) -> anyhow::Result<()> {
         ensure!(folder.is_dir(), "{} is not a folder", folder.display());
         self.window.update(&mut self.cx, |view, _, cx| {
@@ -145,53 +115,11 @@ impl Session {
         self.settle()
     }
 
-    /// Makes one that can be edited, and returns where it is.
-    pub fn copy_mix(&self, path: &Path) -> anyhow::Result<PathBuf> {
-        let folder = self.output.join(MIXES);
-        fs::create_dir_all(&folder)?;
-        let copy = folder.join(path.file_name().context("a mix has a name")?);
-        // One that is missing is for the app to find out.
-        if path.exists() {
-            fs::copy(path, &copy)?;
-        }
-        Ok(copy)
-    }
-
-    /// Puts other words in the file last opened in the text editor, and saves it there.
-    pub fn edit(&mut self, words: &str, others: &str) -> anyhow::Result<()> {
-        let file = self.desk.edited();
-        let file = file.context("nothing is open in the text editor")?;
-        ensure!(
-            file.starts_with(&self.output),
-            "{} is not a copy",
-            file.display()
-        );
-        let text = fs::read_to_string(&file)?;
-        let count = text.matches(words).count();
-        ensure!(count == 1, "{words:?} is there {count} times");
-        fs::write(&file, text.replace(words, others))?;
-        self.desk.tell_of(&file);
-        self.settle()
-    }
-
     /// Opens a mix and starts it.
     pub fn play_mix(&mut self, path: &Path) -> anyhow::Result<()> {
         self.window.update(&mut self.cx, |view, _, cx| {
             view.play_mix(path.to_owned(), cx);
         })?;
-        self.settle()
-    }
-
-    /// Saves other settings from another app, then comes back to this one.
-    pub fn change_settings(&mut self, text: &str) -> anyhow::Result<()> {
-        fs::write(self.output.join(SETTINGS), text)?;
-        let elsewhere = self.cx.open_window(WINDOW, |_, cx| cx.new(|_| Empty))?;
-        for window in [elsewhere.into(), self.window.into()] {
-            self.cx
-                .update_window(window, |_, window, _| window.activate_window())?;
-            self.cx.run_until_parked();
-        }
-        elsewhere.update(&mut self.cx, |_, window, _| window.remove_window())?;
         self.settle()
     }
 
@@ -403,16 +331,6 @@ impl Session {
         if let Some(film) = self.film.take() {
             let film = film.end(&self.output.join("main.wav"))?;
             println!("{}", film.display());
-        }
-        Ok(())
-    }
-
-    /// Deletes the tracks that were made up for it, which take far more room than all else that it leaves.
-    pub fn delete_tracks(&self) -> anyhow::Result<()> {
-        for folder in [MUSIC, ELSEWHERE].map(|name| self.output.join(name)) {
-            if folder.exists() {
-                fs::remove_dir_all(folder)?;
-            }
         }
         Ok(())
     }
