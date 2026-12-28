@@ -18,7 +18,7 @@ impl DjView {
         cx: &mut Context<Self>,
     ) {
         let stroke = &event.keystroke;
-        if stroke.key == "escape" && self.outputs.close_menu() {
+        if stroke.key == "escape" && self.popup.close() {
             cx.notify();
         }
         if stroke.modifiers.platform || stroke.modifiers.control {

@@ -8,7 +8,7 @@ e2e.test "Checking a blend in the headphones before the room hears it, and how l
   expect no headphone volume
   shot "without" of trim on deck a, monitor on deck b
   click headphone output
-  click output choice 2
+  click menu item 2
   expect headphone output == "Headset"
   expect no headphone volume
 
@@ -61,7 +61,7 @@ e2e.test "How loud they are is with the choice of them, and changes nothing for 
   expect headphone volume == 100%
   drag headphone volume to 50%
   expect headphone volume == 50%
-  shot "volume" of main output, output choice 2
+  shot "volume" of main output, menu item 2
   wait 1 second
   expect peak on headphones > 2%
   drag headphone volume to 0%
@@ -83,7 +83,7 @@ e2e.test "Next time they are as loud, but play only the decks that are lit"
   expect headphone volume == 100%
 
 e2e.test "There is nothing to turn down once there are none"
-  click output choice 0
+  click menu item 0
   wait 0.2 seconds
   click headphone output
   expect no headphone volume

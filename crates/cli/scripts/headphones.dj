@@ -16,12 +16,12 @@ e2e.test "Listening to a deck in private, wherever the system was sending sound"
 e2e.test "Asked for before there are any headphones, the choice of them opens, and choosing is enough"
   key "v"
   expect message == "Choose a headphone output to hear this deck in"
-  expect output choice 0 == "No headphones"
+  expect menu item 0 == "No headphones"
   shot "asking"
   key "v"
-  expect no output choice 0
+  expect no menu item 0
   click monitor on deck b
-  click output choice 2
+  click menu item 2
   expect headphone output == "Headset"
   key "x"
   wait 1 second
@@ -56,14 +56,14 @@ e2e.test "The system moves its output to headphones as they connect"
 e2e.test "Headphones that were playing the room can be taken from it, if it has somewhere else to play"
   wait 5 seconds
   click main output
-  click output choice 0
+  click menu item 0
   wait 0.2 seconds
   expect main output == "Headset"
   expect headphone output == "No headphones"
   expect track count == 2
   click headphone output
-  expect output choice 1 == "Headset"
-  click output choice 1
+  expect menu item 1 == "Headset"
+  click menu item 1
   wait 0.2 seconds
   expect headphone output == "Headset"
   expect main output == "Speakers"

@@ -23,6 +23,7 @@ mod panes;
 mod performance;
 mod playback;
 mod pointer;
+mod popup;
 mod reading;
 mod rehearsal;
 mod scroll;

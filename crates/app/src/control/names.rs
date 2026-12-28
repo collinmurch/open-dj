@@ -42,7 +42,7 @@ impl fmt::Display for Control {
                     _ => write!(formatter, "{} on {deck}", control.name()),
                 };
             }
-            Self::Choice(index) => return write!(formatter, "output choice {index}"),
+            Self::MenuItem(index) => return write!(formatter, "menu item {index}"),
             Self::Row(index) => return write!(formatter, "track {index}"),
             Self::Mix(index) => return write!(formatter, "mix {index}"),
             Self::Line(number) => return write!(formatter, "line {number}"),
@@ -77,7 +77,7 @@ impl FromStr for Control {
                 "track" => return Ok(Self::Row(number)),
                 "mix" => return Ok(Self::Mix(number)),
                 "line" => return Ok(Self::Line(number)),
-                "output choice" => return Ok(Self::Choice(number)),
+                "menu item" => return Ok(Self::MenuItem(number)),
                 _ => {}
             }
         }
@@ -89,7 +89,7 @@ impl FromStr for Control {
 
 impl Control {
     /// How those of which there are any number are called, with `N` for which of them.
-    pub const NUMBERED: [&str; 4] = ["track N", "mix N", "line N", "output choice N"];
+    pub const NUMBERED: [&str; 4] = ["track N", "mix N", "line N", "menu item N"];
 
     /// On a deck, by the name that it has there.
     pub(crate) fn on(deck: DeckId, name: &str) -> Option<Self> {

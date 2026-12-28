@@ -31,9 +31,9 @@ e2e.test "A panel follows the hand, then closes and opens by itself"
 
 e2e.test "A menu opens at once, and cannot be used once it has begun to close"
   click main output
-  expect output choice 1 == "Speakers"
+  expect menu item 1 == "Speakers"
   click main output
-  expect no output choice 1
+  expect no menu item 1
   expect redrawing == on
   shot "closing"
   wait 0.3 seconds

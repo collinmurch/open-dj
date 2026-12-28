@@ -28,7 +28,7 @@ e2e.test "The buttons are beside the row that is pointed at, without choosing it
   click play on deck b
   click sync on deck b
   click headphone output
-  click output choice 2
+  click menu item 2
   click monitor on deck a
   wait 1 second
   expect play on deck a == on

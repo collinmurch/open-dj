@@ -36,8 +36,8 @@ pub enum Control {
     Tab(Tab),
     /// Opens the list of places a bus can play.
     Output(Bus),
-    /// An entry in that list, counted from its top.
-    Choice(usize),
+    /// In the menu that is open, counted from its top.
+    MenuItem(usize),
     /// A library row, counted from the top of the list.
     Row(usize),
     /// A row in the list of mixes, counted from its top.
@@ -169,7 +169,7 @@ impl Control {
             Self::Edge(_) => "Drag to resize; double click to put back",
             Self::Output(Bus::Main) => "Speakers",
             Self::Output(Bus::Headphones) => "Headphones",
-            Self::Choice(_) => "Output",
+            Self::MenuItem(_) => "Menu Item",
             Self::Tab(tab) => tab.title(),
             Self::Row(_) => "Track",
             Self::Mix(_) => "Mix",
