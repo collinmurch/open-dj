@@ -1,11 +1,11 @@
-//! What each control is called in a script.
+//! What scripts call each control.
 
 use super::{Bus, Control, DeckControl};
 use engine::{Band, DeckId};
 use std::{fmt, str::FromStr};
 
 impl DeckControl {
-    /// By itself, or after the name of a song.
+    /// By itself, or after a song's name.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Panel => "deck",
@@ -88,10 +88,9 @@ impl FromStr for Control {
 }
 
 impl Control {
-    /// How those of which there are any number are called, with `N` for which of them.
+    /// Controls that there can be any number of, where `N` is which.
     pub const NUMBERED: [&str; 4] = ["track N", "mix N", "line N", "output choice N"];
 
-    /// On a deck, by the name that it has there.
     pub(crate) fn on(deck: DeckId, name: &str) -> Option<Self> {
         let mut controls = DeckControl::ALL.into_iter();
         let control = controls.find(|control| control.name() == name)?;

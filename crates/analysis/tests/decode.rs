@@ -5,7 +5,7 @@ const RATE: u32 = 8_000;
 /// Long enough to be decoded in parts.
 const FRAMES: usize = 5 << 19;
 
-/// A mono file that says it has `claimed` frames.
+/// A mono file that claims to have `claimed` frames.
 fn wav(name: &str, samples: &[i16], claimed: usize) -> PathBuf {
     let size = claimed as u32 * 2;
     let mut bytes = Vec::new();
@@ -25,7 +25,7 @@ fn wav(name: &str, samples: &[i16], claimed: usize) -> PathBuf {
 
 #[test]
 fn parts_of_a_long_file_meet_exactly() {
-    // No two places nearby are alike.
+    // No two nearby samples are alike.
     let samples = (0..FRAMES).map(|index| (index * 7_919) as i16);
     let samples = samples.collect::<Vec<_>>();
     let path = wav("whole", &samples, FRAMES);

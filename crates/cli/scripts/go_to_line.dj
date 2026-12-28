@@ -1,8 +1,7 @@
 import e2e
 
 e2e.test "Clicking a line of a mix goes on from five seconds before it, as if it had been played that far"
-  # The line stays marked, with how long until it happens beside it, and then the mix goes on from
-  # there.
+  # The line stays marked, counting down, and the mix goes on from there.
   library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds", "Low Tide, 120 bpm, 40 seconds"
   perform "mixes/bass_swap.dj"
   wait 2 seconds
@@ -20,7 +19,7 @@ e2e.test "Beside every moment is when in the mix it comes"
   expect line 24 == "0:11"
 
 e2e.test "Ahead, to the end of the loop"
-  # What came before has been done, and the beat is kept.
+  # Everything before it has happened, and the beat is kept.
   hover line 25
   shot "pointing" of music tab, scrollbar
   click line 25

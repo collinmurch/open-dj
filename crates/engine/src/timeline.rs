@@ -2,43 +2,41 @@ use crate::{Engine, Step, mixer::CHUNK};
 use alloc::vec::Vec;
 use core::mem;
 
-/// Long enough for filters to be as they would have been, and an echo to have a beat to repeat.
+/// Enough run-up for filters to settle, and an echo to have a beat to repeat.
 const HEARD_SECONDS: f64 = 1.0;
-/// Longer than any song, so what is still waited for will not come.
+/// Longer than any song, so anything still waited for will never come.
 const LONGEST_WAIT_SECONDS: f64 = 3_600.0;
-/// How much an echo fades, as a power of e, before it is too faint to matter.
+/// Decay, as a power of e, after which an echo is inaudible.
 const FAINT: f32 = 7.0;
-/// In how many stages that is counted.
+/// Stages used to count that decay.
 const STAGES: usize = 4;
-/// However long a mix is, it has no more marks than this, only further apart.
+/// The most marks for a mix of any length. Longer mixes space them further apart.
 const MOST_MARKS: usize = 128;
 
-/// What going through a mix once teaches: when everything in it happens, and the way to any place in
-/// it, which is short, as there are marks to set out from.
+/// One pass through a mix: when each step happens, and marks from which any place can be reached
+/// quickly.
 ///
-/// Not for the thread that plays sound: all of this allocates, and takes a while.
+/// Slow, and allocates: keep it off the audio thread.
 #[derive(Debug)]
 pub struct Timeline {
     sample_rate: f64,
-    /// The chunk in which each step is performed, up to the last that is.
+    /// The chunk in which each step is performed, for those that ever are.
     performed: Vec<u32>,
-    /// From each of these chunks on, the one since when an echo may be of what was heard. `None`
-    /// while there is no echo.
+    /// From each chunk on, the earliest chunk that an echo may still repeat. `None` without echo.
     echoes: Vec<(usize, Option<usize>)>,
-    /// Outlines of the engine, every so many chunks from the start.
+    /// Engine outlines, every `spacing` chunks.
     marks: Vec<Engine>,
     spacing: usize,
 }
 
-/// The way to a place in a mix.
 #[derive(Debug)]
 pub struct Way {
     mark: usize,
-    /// How many steps were performed by the mark. Of these, only the last track on each deck matters.
+    /// Steps performed by the mark. Of these, only the last track on each deck matters.
     pub from: usize,
-    /// How many have been by the end.
+    /// Steps performed by the end.
     pub performed: usize,
-    /// How far into the mix that is.
+    /// How far into the mix the end is.
     pub seconds: f64,
     /// The first chunk that needs sound.
     heard: usize,
@@ -57,7 +55,7 @@ impl Timeline {
         let longest = timeline.chunks(LONGEST_WAIT_SECONDS);
         let mut engine = Engine::new(sample_rate).outline();
         let mut later = steps.iter().cloned();
-        // When each of the last stages began, and how far the one under way has got.
+        // When each recent stage began, and the decay within the current one.
         let (mut stages, mut faded) = ([0; STAGES + 1], 0.0);
         for chunk in 0.. {
             engine.score.fill(&mut later);
@@ -107,14 +105,13 @@ impl Timeline {
         (chunk * CHUNK) as f64 / self.sample_rate
     }
 
-    /// How many seconds in a step is performed. `None` if it never is.
+    /// When a step is performed, in seconds. `None` if never.
     pub fn time(&self, step: usize) -> Option<f64> {
         let chunk = *self.performed.get(step)?;
         Some(self.seconds(chunk as usize))
     }
 
-    /// The way to `lead` seconds before the first `count` steps have been performed. `None` if they
-    /// never are.
+    /// The way to `lead` seconds before the first `count` steps are done. `None` if they never are.
     pub fn way(&self, count: usize, lead: f64) -> Option<Way> {
         let done = match count {
             0 => 0,
@@ -139,7 +136,7 @@ impl Timeline {
         })
     }
 
-    /// An engine that is there, and has the rest of `steps` still to do, as many as a score holds.
+    /// An engine at that place, loaded with as many of the remaining `steps` as a score holds.
     pub fn go(&self, way: &Way, steps: &[Step]) -> Engine {
         let (before, later) = steps.split_at(way.from);
         let mut engine = self.marks[way.mark].filled_in(before);

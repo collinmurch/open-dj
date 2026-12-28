@@ -1,4 +1,4 @@
-//! What went wrong lately, or else what is still to be done.
+//! The latest problem, or else the work in progress.
 
 use crate::DjView;
 use gpui::{Context, SharedString, Task};
@@ -26,7 +26,6 @@ impl Status {
 }
 
 impl DjView {
-    /// Tells the user something went wrong, for a while.
     pub(crate) fn report(&mut self, problem: impl Into<anyhow::Error>, cx: &mut Context<Self>) {
         self.status.problem = Some(format!("{:#}", problem.into()).into());
         self.status.timer = cx.spawn(async move |view, cx| {
@@ -41,12 +40,11 @@ impl DjView {
         cx.notify();
     }
 
-    /// What went wrong lately.
     pub fn problem(&self) -> Option<SharedString> {
         self.status.problem.clone()
     }
 
-    /// The line at the top: a problem, or else what is still to be done.
+    /// The line in the title bar: a problem, or else the work in progress.
     pub fn message(&self) -> SharedString {
         if let Some(status) = &self.status.problem {
             return status.clone();

@@ -4,11 +4,9 @@ use crate::{
     read::{Shades, read},
 };
 
-/// A text that has been read.
 #[derive(Debug)]
 pub struct Mix {
     pub songs: Vec<Song>,
-    /// Everything that happens, one after another.
     pub lines: Vec<Line>,
     pub shades: Shades,
 }

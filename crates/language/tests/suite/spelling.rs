@@ -1,10 +1,10 @@
-//! There is one way to write everything: whatever else means the same is told what that is.
+//! There is one way to write everything, and errors give it.
 
 use crate::rig::read;
 
-/// Where a line goes, how it is written, and other ways that someone might try.
+/// Where a line goes, its spelling, and others that someone might try.
 const SPELLINGS: &[(&str, &str, &[&str])] = &[
-    // Lengths are in bars if they are whole, or else in beats, in the lowest terms.
+    // Lengths are in whole bars, or else in beats in lowest terms.
     (
         "move",
         "s.loop 1 bar",
@@ -36,7 +36,7 @@ const SPELLINGS: &[(&str, &str, &[&str])] = &[
         &["s.loop 1.5 beats", "s.loop 3/2 beat"],
     ),
     ("move", "s.loop 1/3 beat", &["s.loop 2/6 beat"]),
-    // What has a name is called that, and a sign is there when it could be the other one.
+    // Named amounts use the name, and others have a sign if they could be negative.
     (
         "move",
         "s.low to flat",
@@ -63,7 +63,7 @@ const SPELLINGS: &[(&str, &str, &[&str])] = &[
         "tempo to 127.5",
         &["tempo to 127.50", "tempo to +127.5", "tempo to 0127.5"],
     ),
-    // Places in a track are as a clock shows them.
+    // Places in a track are written as on a clock.
     (
         "setting",
         "cue at 2:05",
@@ -74,7 +74,7 @@ const SPELLINGS: &[(&str, &str, &[&str])] = &[
         "cue at 0:07.5",
         &["cue at 0:7.5", "cue at 0:07.50"],
     ),
-    // Marks go no finer than anyone could hear.
+    // Marks are no finer than anyone could hear.
     ("setting", "cue at 2:43.7", &["cue at 2:43.7001"]),
     (
         "block",
@@ -122,7 +122,7 @@ fn everything_is_written_one_way() {
     }
 }
 
-/// Every tenth of everything that a control can be at is read, and is written as it was.
+/// Every tenth of each control's range reads back as written.
 #[test]
 fn an_amount_is_what_it_says() {
     for tenth in -260..=60 {
@@ -147,13 +147,13 @@ fn an_amount_is_what_it_says() {
     }
 }
 
-/// Only what goes between words, before them or after a line is up to whoever writes it.
+/// Only spacing and comments are free.
 #[test]
 fn room_and_notes_mean_nothing() {
     let plain = "prepare \"A # b\" as s on deck a\nat start\n  s.play\n  s.low to off";
     let roomy = "\u{feff}# First\r\n\r\nprepare  \"A # b\"   as s on deck a   # A song\r\n   \t\r\n\
                  at start\r\n# Not indented\r\n       s.play# no\r\n       s.low to off  \r\n";
-    // A `#` in a word does not start a note.
+    // A `#` inside a word does not start a comment.
     assert!(read(roomy).is_err());
     let roomy = roomy.replace("s.play# no", "s.play # now");
     let told = |text: &str| crate::rig::told(text);

@@ -1,12 +1,11 @@
-//! The names that a file gives to things. Each is introduced once, and means one thing from there on.
+//! The names in a file. Each is introduced once, and keeps its meaning from there.
 
-/// A song, as it was prepared.
 #[derive(Clone, Debug)]
 pub struct Song {
     pub name: String,
-    /// Part of what its track is called.
+    /// Part of its track's title.
     pub title: String,
-    /// Which deck it is on, from 0.
+    /// Its deck, from 0.
     pub deck: usize,
     pub row: usize,
     /// Places in it, in seconds.
@@ -15,12 +14,11 @@ pub struct Song {
 
 #[derive(Debug, Default)]
 pub(crate) struct Names {
-    /// Which package each is, where it comes from, and what it is called here.
+    /// Each imported package, where it was imported, and its name here.
     packages: Vec<(usize, usize, String)>,
     pub(crate) songs: Vec<Song>,
 }
 
-/// What a name is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Named {
     Package(usize),
@@ -51,14 +49,13 @@ impl Names {
         Ok(())
     }
 
-    /// Returns which song it is.
     pub(crate) fn prepare(&mut self, song: Song) -> Result<usize, String> {
         self.check_is_new(&song.name)?;
         self.songs.push(song);
         Ok(self.songs.len() - 1)
     }
 
-    /// Of a song that is on its deck.
+    /// The song must be on its deck.
     pub(crate) fn mark(&mut self, song: usize, name: &str, time: f64) -> Result<(), String> {
         let song = &mut self.songs[song];
         if song.marks.iter().any(|(own, _)| own == name) {
@@ -68,7 +65,7 @@ impl Names {
         Ok(())
     }
 
-    /// What has this name, if it is still there.
+    /// What this name refers to, if it is still there.
     pub(crate) fn find(&self, name: &str) -> Result<Named, String> {
         let mut packages = self.packages.iter();
         if let Some((package, ..)) = packages.find(|(.., own)| own == name) {
@@ -90,7 +87,7 @@ impl Names {
         }
     }
 
-    /// Everything that can be named now.
+    /// Every name that can be used now.
     fn all(&self) -> String {
         let packages = self.packages.iter().map(|(.., name)| name.as_str());
         let songs = self.songs.iter().map(|song| song.name.as_str());
@@ -98,7 +95,7 @@ impl Names {
         names.collect::<Vec<_>>().join(", ")
     }
 
-    /// A song that is on its deck, and where a mark in it is.
+    /// A song that is on its deck, and the time of a mark in it.
     pub(crate) fn place(&self, song: &str, mark: &str) -> Result<(usize, f64), String> {
         match self.find(song)? {
             Named::Package(_) => Err(format!("{song} is a package, not a song")),

@@ -10,7 +10,7 @@ use anyhow::Context as _;
 use engine::{Track, TrackId};
 use std::path::Path;
 
-/// Everything a deck needs to play a file. What is `known` of it from before is not found again.
+/// Everything a deck needs to play a file. Reuses what is `known`.
 pub fn read(id: TrackId, path: &Path, known: Option<Track>) -> anyhow::Result<Track> {
     let audio = decode(path).with_context(|| {
         let name = path.file_name().unwrap_or_default().to_string_lossy();

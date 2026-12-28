@@ -1,16 +1,15 @@
 use crate::{Pace, dsp::EASE_SECONDS, range};
 
-/// How far it eases in `EASE_SECONDS`: from one end of its slider to the other.
+/// Change over `EASE_SECONDS`: the slider's full range.
 const EASE: f64 = 0.2;
 
-/// How fast a deck plays, against how its track was recorded.
+/// How fast a deck plays relative to its recording.
 #[derive(Clone, Copy, Debug)]
 pub struct Tempo {
     pub now: f64,
-    /// Where it is going, and how many seconds that still takes. Sync may put `now` elsewhere meanwhile,
-    /// but it gets there when it should.
+    /// Target, and seconds left to reach it. Sync may override `now` meanwhile, but it still
+    /// arrives on time.
     goal: Option<(f64, f64)>,
-    /// Paused on its way there.
     is_held: bool,
 }
 
@@ -23,13 +22,13 @@ impl Tempo {
         }
     }
 
-    /// At once, wherever it was going.
+    /// Sets it at once, cancelling any move.
     pub fn set(&mut self, tempo: f64) {
         self.now = tempo;
         self.goal = None;
     }
 
-    /// `beat` is how many seconds one lasts, for a pace measured in them.
+    /// `beat` is its length in seconds, for paces given in beats.
     pub fn go(&mut self, tempo: f64, pace: Pace, beat: f64) {
         let goal = tempo.clamp(*range::TEMPO.start(), *range::TEMPO.end());
         if pace == Pace::AT_ONCE {
@@ -40,7 +39,7 @@ impl Tempo {
         self.is_held = false;
     }
 
-    /// Where it is going, and at which pace from here.
+    /// The target, and the pace needed from here.
     pub fn going(&self) -> Option<(f64, Pace)> {
         self.goal.map(|(goal, left)| (goal, Pace::Seconds(left)))
     }

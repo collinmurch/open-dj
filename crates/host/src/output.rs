@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 /// A stereo pair of channels on a connected device.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Outlet {
-    /// The system's lasting name for the device, not its display name.
+    /// The system's persistent ID, not the display name.
     pub device: String,
     pub pair: u16,
 }
@@ -12,21 +12,21 @@ pub struct Outlet {
 pub struct Output {
     pub outlet: Outlet,
     pub name: String,
-    /// Where the system sends sound when nothing is chosen.
+    /// The system's default output.
     pub is_default: bool,
 }
 
 /// Where each bus plays.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
-    /// `None` follows the system's default, even as it changes.
+    /// `None` follows the system default as it changes.
     pub main: Option<Outlet>,
     pub headphones: Option<Outlet>,
 }
 
 impl Route {
-    /// As much of this route as is connected. Headphones never share the main outlet, which would
-    /// play the track being prepared to the room.
+    /// The part of this route that is connected. Headphones never share the main outlet, which
+    /// would play the track being prepared to the room.
     pub fn available(&self, outputs: &[Output]) -> Self {
         let connected = |outlet: &&Outlet| outputs.iter().any(|output| output.outlet == **outlet);
         let main = self.main.as_ref().filter(connected).cloned();
@@ -40,7 +40,7 @@ impl Route {
         Self { main, headphones }
     }
 
-    /// Where the main bus really plays.
+    /// Where the main bus actually plays.
     pub fn room(&self, outputs: &[Output]) -> Option<Outlet> {
         let chosen = |output: &&Output| Some(&output.outlet) == self.main.as_ref();
         let mut outputs = outputs.iter();
@@ -50,12 +50,11 @@ impl Route {
     }
 }
 
-/// The sound devices of this machine, or of a pretend one. Calls may be slow, so make them away
-/// from the interface.
+/// This machine's sound devices, or fake ones. Calls may be slow, so make them in the background.
 pub trait Audio: Send + Sync {
     fn outputs(&self) -> anyhow::Result<Vec<Output>>;
 
-    /// Plays through `route` until told otherwise. The mix carries on through a change.
+    /// Plays through `route` until told otherwise, without interrupting the mix.
     fn play(&self, route: &Route) -> anyhow::Result<()>;
 
     /// False once a device has failed and `play` is needed again.

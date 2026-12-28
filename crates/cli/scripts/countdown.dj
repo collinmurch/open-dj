@@ -1,4 +1,4 @@
-# Beside each moment is when in the mix it comes, and only the next one is counted down to.
+# Each moment shows its time in the mix, and only the next one counts down.
 import e2e
 
 e2e.test "Before anything has come"

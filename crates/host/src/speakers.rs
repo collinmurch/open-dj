@@ -15,14 +15,14 @@ use std::{
 
 const LARGEST_RENDER: usize = 1024;
 
-/// The machine's real sound devices, rendering one engine.
+/// This machine's sound devices, rendering one engine.
 pub struct Speakers {
     source: Arc<Mutex<Source>>,
     playing: Mutex<Playing>,
 }
 
-/// What the main device's callback plays. The callback only ever tries this lock: it is held
-/// elsewhere just long enough to swap a field, and missing it costs one silent block.
+/// What the main device's callback plays. The callback only tries this lock, which is otherwise
+/// held just long enough to swap a field. Missing it costs one silent block.
 struct Source {
     renderer: Renderer,
     headphones: Headphones,
@@ -32,7 +32,7 @@ enum Headphones {
     Off,
     /// Another pair of channels on the main device.
     Pair(usize),
-    /// A device of their own.
+    /// A separate device.
     Bridge(Feed),
 }
 
@@ -185,8 +185,8 @@ fn drained(mut drain: Drain, pair: usize) -> impl FnMut(&mut [f32], usize) + Sen
     }
 }
 
-/// Starts a stream. `fill` is given the sample rate and returns the callback, which is given
-/// interleaved samples and how many channels they have.
+/// Starts a stream. `fill` takes the sample rate and returns the callback, which takes interleaved
+/// samples and the number of channels.
 fn open<F: FnMut(&mut [f32], usize) + Send + 'static>(
     outlet: Option<&Outlet>,
     fill: impl FnOnce(f64) -> F,

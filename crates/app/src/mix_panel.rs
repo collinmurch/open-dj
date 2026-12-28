@@ -15,7 +15,7 @@ use gpui::{
 };
 use std::ops::Range;
 
-/// As wide as the times get.
+/// Fits the longest time.
 const TIME: Pixels = px(40.0);
 /// Between the times and the text.
 const GAP: Pixels = px(12.0);
@@ -29,7 +29,7 @@ impl DjView {
         self.performance.as_mut()?.page.as_mut()
     }
 
-    /// Whether the text of the mix is somewhere else than the mix.
+    /// Whether the user has scrolled away from where the mix is.
     pub(crate) fn is_looking_elsewhere(&self) -> bool {
         self.page().is_some_and(|page| page.is_elsewhere)
     }
@@ -107,7 +107,7 @@ impl DjView {
             )
     }
 
-    /// `letter` is how wide each is.
+    /// `letter` is the width of each.
     fn mix_row(
         &self,
         row: usize,
@@ -169,8 +169,8 @@ impl DjView {
             .children(guides.into_iter().flatten())
             .on_mouse_down(
                 MouseButton::Left,
-                // The text may have moved since the first of two clicks, and the second is still about
-                // that line.
+                // The text may have moved since the first click, and the second is still for that
+                // line.
                 cx.listener(
                     move |view, event: &MouseDownEvent, _, cx| match event.click_count {
                         2 => view.play_from_there(cx),
@@ -181,7 +181,6 @@ impl DjView {
     }
 }
 
-/// What a row says.
 fn written(row: &Row, letter: Pixels, is_cancelled: bool) -> impl IntoElement + use<> {
     let highlights = match is_cancelled {
         true => vec![(row.code.clone(), theme::cancelled())],
@@ -192,7 +191,7 @@ fn written(row: &Row, letter: Pixels, is_cancelled: bool) -> impl IntoElement + 
         .truncate()
         .map(|written| match row.kind {
             Kind::Title => written.font_weight(FontWeight::SEMIBOLD),
-            // Its own letters are not as wide as those that it is lined up with.
+            // Its font is narrower than the code it lines up with.
             Kind::Note => written
                 .pl(letter * row.column.unwrap_or(0) as f32)
                 .text_color(theme::muted()),
@@ -201,7 +200,7 @@ fn written(row: &Row, letter: Pixels, is_cancelled: bool) -> impl IntoElement + 
         .child(StyledText::new(row.text.clone()).with_highlights(highlights))
 }
 
-/// The lines beside a row, down the blocks that it is in.
+/// The lines beside a row, one for each block that it is in.
 fn guides(row: &Row, letter: Pixels) -> impl Iterator<Item = impl IntoElement + use<>> {
     let start = px(theme::INSET) + TIME + GAP;
     row.guides.iter().map(move |column| {
@@ -214,7 +213,6 @@ fn guides(row: &Row, letter: Pixels) -> impl Iterator<Item = impl IntoElement + 
     })
 }
 
-/// How wide each letter of a mix is, all being the same.
 fn letter(window: &Window) -> Pixels {
     let text = window.text_system();
     let code = text.resolve_font(&font(theme::CODE_FONT));

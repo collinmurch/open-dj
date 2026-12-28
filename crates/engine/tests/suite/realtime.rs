@@ -103,7 +103,7 @@ fn rendering_never_touches_the_heap() {
     assert_eq!(rig.engine.snapshot().to_perform, 1);
     let paused = [Command::Pause, Command::Resume, Command::DropScore];
     render(&mut rig, &mut paused.into_iter());
-    // One with a mix that hands stray from, and then with that put away while the last is still fading.
+    // A mix that hands stray from, then ejected while the last engine is still fading.
     let strayed = [
         Command::Deck(A, TogglePlay),
         Command::Deck(B, Load(tracks[0].clone())),
@@ -121,7 +121,7 @@ fn rendering_never_touches_the_heap() {
     drop(tracks);
 }
 
-/// Twelve hours, with as much going on as in a busy mix.
+/// Twelve hours, as busy as a real mix.
 #[test]
 fn the_timeline_of_the_longest_mix_is_small() {
     let song = track(48_000.0, 400.0, steady(124.0, 0.1, 400.0), |_| [0.0; 2]);

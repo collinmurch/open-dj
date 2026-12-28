@@ -1,4 +1,4 @@
-//! What the app asks of the system besides sound: the user's text editor, and the media keys.
+//! What the app asks of macOS besides sound: the user's text editor, and the media keys.
 
 mod mac;
 
@@ -11,7 +11,7 @@ use std::path::Path;
 pub enum MediaKey {
     Play,
     Pause,
-    /// Whichever of the two it is time for.
+    /// Play if paused, or pause if playing.
     PlayPause,
 }
 
@@ -24,15 +24,15 @@ pub struct NowPlaying {
 /// Called for every media key, on any thread.
 pub type Heard = Box<dyn Fn(MediaKey) + Send + Sync>;
 
-/// The system of this machine, or a pretend one.
+/// This machine's system, or a fake one.
 pub trait Desktop: Send + Sync {
-    /// Opens a file in the user's text editor. It may take a while, so ask away from the interface.
+    /// Opens a file in the user's text editor. May be slow, so call it in the background.
     fn edit(&self, file: &Path) -> anyhow::Result<()>;
 
-    /// From now on, and instead of whatever heard them before.
+    /// Replaces any previous listener.
     fn hear_keys(&self, heard: Heard);
 
-    /// Says what is playing, or that nothing is. The system gives the media keys to whichever app last
-    /// said that it is playing something.
+    /// Reports what is playing, if anything. macOS sends media keys to the app that last reported
+    /// playing.
     fn show(&self, playing: Option<&NowPlaying>);
 }

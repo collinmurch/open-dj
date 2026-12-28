@@ -19,7 +19,7 @@ fn rescanning_keeps_analysis_until_a_file_changes_or_goes() {
     assert_eq!(titles(&library), ["one", "two"]);
 
     let [first, second] = <[_; 2]>::try_from(library.entries().unwrap()).unwrap();
-    // One has beats that are not steady, and the other has none.
+    // One has unsteady beats, and the other has none.
     let grid = BeatGrid::new([0.1, 0.6, 1.3]);
     let track = Track::new(first.id, 2.0, [[0.0; 2]; 6], grid);
     library.record(&track).unwrap();
@@ -84,9 +84,9 @@ fn folders_are_looked_through_to_the_bottom() {
         fs::write(deep.join(name), "").unwrap();
     }
     fs::write(folder.join("opening.dj"), "").unwrap();
-    // Back to the top, which would never end.
+    // A loop, back to the top.
     std::os::unix::fs::symlink(&folder, deep.join("again")).unwrap();
-    // What cannot be read does not hide the rest.
+    // An unreadable folder does not hide the rest.
     fs::set_permissions(&private, fs::Permissions::from_mode(0o000)).unwrap();
 
     let [song] = <[_; 1]>::try_from(find(&folder).unwrap()).unwrap();

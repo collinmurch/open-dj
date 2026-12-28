@@ -6,8 +6,8 @@ use crate::{DeckId, deck::Deck, snapshot::octave};
 pub struct Sync {
     follower: DeckId,
     lock: Option<Lock>,
-    /// The deck the user moved last. It gives way when the beats are next lined up, so the one
-    /// the audience is hearing never jumps.
+    /// The deck the user moved last. It gives way when lining up, so that the deck the audience
+    /// hears never jumps.
     moved: DeckId,
 }
 
@@ -37,8 +37,8 @@ impl Sync {
         self.moved = deck;
     }
 
-    /// A loop on `deck` went back by this many beats, or a roll forward if negative, which is not a
-    /// change of place in the music.
+    /// Keeps the lock when a loop on `deck` goes back this many beats, or a roll goes forward if
+    /// negative.
     pub fn went_round(&mut self, deck: DeckId, beats: f64) {
         if let Some(lock) = &mut self.lock {
             lock.lead += match deck == self.follower {

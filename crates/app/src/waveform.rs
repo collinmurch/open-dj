@@ -6,7 +6,6 @@ use std::{ops::Range, sync::Arc};
 
 const VISIBLE_SECONDS: f64 = 8.0;
 
-/// How to draw a track.
 #[derive(Clone)]
 pub(crate) struct Drawn {
     /// Without its sound.
@@ -98,7 +97,7 @@ pub(crate) fn overview(
     .size_full()
 }
 
-/// Shades what is repeating, however little it is.
+/// Shades the loop, however short.
 fn paint_loop(
     looping: LoopSnapshot,
     x: impl Fn(f64) -> Pixels,
@@ -114,7 +113,7 @@ fn paint_loop(
     window.paint_quad(fill(stretch.intersect(&bounds), color));
 }
 
-/// A flag, edged in black to stand out from a waveform of its own colour.
+/// A flag, edged in black to stand out from a waveform of the same colour.
 fn paint_cue(x: Pixels, id: DeckId, bounds: Bounds<Pixels>, window: &mut Window) {
     const FLAG: Pixels = px(8.0);
     let mut flag = bounds;
@@ -141,9 +140,9 @@ fn paint_marker(
     ));
 }
 
-/// Each band is as tall as the EQ leaves it. Bars are a device pixel wide and sit at fixed track
-/// times so they do not shimmer as they scroll. None is painted that a brighter one would cover,
-/// and neighbours of the same height are painted as one, since each thing painted takes time.
+/// Each band is as tall as the EQ leaves it. Bars are a device pixel wide and at fixed track times,
+/// so that they do not shimmer as they scroll. Since each thing painted takes time, hidden bars are
+/// skipped and equal neighbours are painted as one.
 fn paint_bands(
     waveform: &Waveform,
     id: DeckId,
@@ -161,7 +160,7 @@ fn paint_bands(
     let scale = window.scale_factor();
     let middle = f32::from(bounds.center().y) * scale;
     let half = f32::from(bounds.size.height) / 2.0 * scale;
-    // For each band, the device pixels whose centres it reaches, as a graphics card would choose.
+    // For each band, the device pixels whose centres it reaches, as on a GPU.
     let bars = smooth_peaks(waveform, first..last, seconds)
         .into_iter()
         .map(|peaks| {
@@ -196,14 +195,14 @@ fn paint_bands(
     }
 }
 
-/// The peaks at the middle of each bar, on a curve (a cubic B-spline) through readings no finer than
-/// the data. It passes near the readings, not through them, which also calms the ripple of a low
-/// note whose every swing is longer than a reading. Zoomed out, a bar is the loudest of many readings,
-/// and smoothing would only hide beats.
+/// The peak at the middle of each bar, from a cubic B-spline through readings no finer than the
+/// data. It passes near the readings, not through them, which also hides the ripple of low notes
+/// with waves longer than a reading. Zoomed out, a bar is the loudest of many readings, since
+/// smoothing would hide beats.
 fn smooth_peaks(waveform: &Waveform, bars: Range<i64>, seconds: f64) -> Vec<[f32; 3]> {
     let step = seconds.max(1.0 / Waveform::BINS_PER_SECOND);
     let peaks = |reading: i64| {
-        // Just inside the reading's edges, so as not to take in its neighbours' data.
+        // Just inside the reading's edges, to leave out its neighbours.
         let from = (reading as f64 + 0.01) * step;
         waveform.peaks(from, from + step * 0.98)
     };

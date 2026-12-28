@@ -1,4 +1,4 @@
-//! Lists that one thing is selected in: the music, and the mixes. They look and work alike.
+//! A list with one item selected, for the music and the mixes.
 
 use crate::{
     Control, DjView,
@@ -17,7 +17,6 @@ use std::{ops::Range, path::Path};
 
 const ROW: Pixels = px(30.0);
 
-/// What a list can be of.
 pub(crate) trait Listed {
     fn name(&self) -> &str;
     fn path(&self) -> &Path;
@@ -78,7 +77,7 @@ impl<T: Listed> List<T> {
         self.selected = index;
     }
 
-    /// Selects one that may be out of sight.
+    /// Selects an item that may be out of sight.
     pub(crate) fn go_to(&mut self, index: usize) {
         self.selected = index;
         self.scroll.reveal(index);
@@ -89,7 +88,7 @@ impl<T: Listed> List<T> {
         self.go_to(self.selected.saturating_add_signed(rows).min(last));
     }
 
-    /// Keeps the same one selected, if it is still there.
+    /// Keeps the same item selected, if it is still there.
     pub(crate) fn replace(&mut self, items: Vec<T>) {
         let selected = self.selected().map(T::path);
         let same = items.iter().position(|item| Some(item.path()) == selected);
@@ -98,14 +97,14 @@ impl<T: Listed> List<T> {
         self.items = items;
     }
 
-    /// To be called before drawing. Returns whether it has scrolled since the last time.
+    /// Call before drawing. Returns whether it has scrolled since the last time.
     pub(crate) fn advance(&mut self, height: f32, motion: &Motion) -> bool {
         self.scroll.advance(self.items.len(), height, motion)
     }
 }
 
 impl DjView {
-    /// Every row of a list, or if it has none, `why`.
+    /// Every row of a list, or `why` if it has none.
     pub(crate) fn list_panel<T>(
         &self,
         name: &'static str,
@@ -134,8 +133,7 @@ impl DjView {
             .into_any_element()
     }
 
-    /// The part of a row that every list has: its name, and beside the selected one, the key that moves
-    /// the selection.
+    /// What every row has: its name, and on the selected one, the key that moves the selection.
     pub(crate) fn item_row<T: Listed>(
         &self,
         control: Control,

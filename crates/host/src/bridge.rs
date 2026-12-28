@@ -1,15 +1,15 @@
 use engine::{Frame, interpolate};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-/// How much sound should be left in the bridge after each `pull`, to ride out uneven callbacks.
+/// Sound to keep in the bridge after each `pull`, to absorb uneven callbacks.
 const RESERVE_SECONDS: f64 = 0.025;
-/// Room for that and for devices that take a lot at once, as wireless ones do.
+/// Room for that, and for devices that take a lot at once, such as wireless ones.
 const CAPACITY_SECONDS: f64 = 1.0;
-/// The most that playback speeds up or slows down to hold that depth. Inaudible as pitch.
+/// The largest speed correction used to hold that depth. Inaudible as pitch.
 const LARGEST_CORRECTION: f64 = 0.004;
 
-/// Carries sound from one device's clock to another's. No two clocks agree, so the receiving
-/// side resamples very slightly to neither run dry nor fall behind.
+/// Carries sound between devices. Their clocks never agree, so the receiving side resamples very
+/// slightly to neither run dry nor fall behind.
 pub fn bridge(from_rate: f64, to_rate: f64) -> (Feed, Drain) {
     let (producer, consumer) = RingBuffer::new((from_rate * CAPACITY_SECONDS) as usize);
     let drain = Drain {
@@ -28,7 +28,7 @@ pub fn bridge(from_rate: f64, to_rate: f64) -> (Feed, Drain) {
 pub struct Feed(Producer<Frame>);
 
 impl Feed {
-    /// Discards what does not fit, which happens only when the other device has stopped.
+    /// Discards what does not fit, which only happens when the other device has stopped.
     pub fn push(&mut self, frames: &[Frame]) {
         for &frame in frames {
             if self.0.push(frame).is_err() {

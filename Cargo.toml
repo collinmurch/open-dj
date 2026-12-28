@@ -52,12 +52,12 @@ todo = "deny"
 too_many_lines = "deny"
 wildcard_imports = "deny"
 
-# Fast enough to mix with, so that running, testing and timing the app all share one build.
+# Fast enough to mix with, so that running, testing and benchmarking share one build.
 [profile.dev]
 opt-level = 2
 debug = "line-tables-only"
 
-# Of what others wrote, only what works while music plays or a script runs is worth the time to optimise.
+# Only optimise dependencies that run while music plays or a script runs.
 [profile.dev.package]
 "*" = { opt-level = 0, debug = false }
 gpui = { opt-level = 2 }

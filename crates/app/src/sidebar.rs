@@ -1,4 +1,4 @@
-//! The tabs beside the list at the bottom, and the list that the chosen one is for.
+//! The tabs beside the list at the bottom, and the chosen one's list.
 
 use crate::{
     Control, DjView,
@@ -12,7 +12,6 @@ use gpui::{Context, MouseButton, Role, SharedString, div, prelude::*, px};
 const ICON: f32 = 14.0;
 
 impl DjView {
-    /// The one that is shown.
     pub fn tab(&self) -> Tab {
         self.tabs.shown(|tab| self.has_tab(tab))
     }
@@ -32,19 +31,19 @@ impl DjView {
         cx.notify();
     }
 
-    /// As `choose_tab`, and opens the pane if it is closed.
+    /// `choose_tab`, opening the pane if it is closed.
     pub(crate) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.open_pane(Pane::Library, cx);
         self.choose_tab(tab, cx);
     }
 
-    /// The words on a tab. A performance goes by the name of its mix.
+    /// The label of a tab. A performance uses the name of its mix.
     pub(crate) fn tab_label(&self, tab: Tab) -> SharedString {
         let page = self.page().filter(|_| tab == Tab::Performance);
         page.map_or(tab.title().into(), |page| page.name.clone())
     }
 
-    /// To be called before drawing. Returns whether the list has scrolled since the last time.
+    /// Call before drawing. Returns whether the list has scrolled since the last time.
     pub(crate) fn advance_list(&mut self, height: f32) -> bool {
         match self.tab() {
             Tab::Music => self.music.list.advance(height, &self.motion),
@@ -53,7 +52,6 @@ impl DjView {
         }
     }
 
-    /// What the chosen tab is for.
     pub(crate) fn list(&self, has_moved: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (list, mark) = match self.tab() {
             Tab::Music => (self.browser_panel(cx), None),
@@ -80,13 +78,13 @@ impl DjView {
         let control = Control::EjectTab;
         self.worked(control, Role::Button, cx)
             .flex_none()
-            // What is on it is as far in as the icon at the other end.
+            // Inset as much as the icon at the other end.
             .m(px(-AROUND))
             .p(px(AROUND))
             .rounded(theme::SLIGHTLY_ROUND)
             .bg(self.shade(control, theme::handle().opacity(0.0), theme::handle()))
             .child(icon("eject", ICON, theme::text()))
-            // It is not the tab that is pressed.
+            // Do not press the tab too.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|view, _, _, cx| view.eject_mix(cx)))
     }
@@ -126,7 +124,7 @@ impl DjView {
             )
     }
 
-    /// The tabs that are always there, and under a line of their own, those that come and go.
+    /// The permanent tabs, then under a separator, those that come and go.
     pub(crate) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tabs = Tab::ALL.into_iter().filter(|tab| self.has_tab(*tab));
         let (passing, lasting) = tabs.partition::<Vec<_>, _>(|tab| tab.is_passing());

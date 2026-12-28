@@ -1,4 +1,4 @@
-# A file that has changed is read again, though what it was is still on a deck.
+# A changed file is read again, even while its old version is on a deck.
 import e2e
 
 e2e.test "A song is put on a deck"

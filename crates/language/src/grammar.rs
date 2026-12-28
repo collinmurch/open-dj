@@ -1,5 +1,5 @@
-//! Which words may follow each other, from what has been declared. `reading` takes a line one word at a
-//! time and never goes back, as `check` has seen to it that there is only ever one way to go on.
+//! Which words may follow each other. `reading` takes a line word by word without going back, which
+//! `check` makes possible by refusing ambiguous declarations.
 
 mod check;
 mod reading;
@@ -10,15 +10,14 @@ use crate::{
     value::Value,
 };
 
-/// The language's own words, and those that need no name before them, as they are about the mix itself.
+/// The language's own words, and those for mixing, which need no name before them.
 pub(crate) const STRUCTURE: usize = 0;
 pub(crate) const MIXING: usize = 1;
 
-/// Everything that can be written.
 #[derive(Debug)]
 pub struct Grammar {
     packages: Vec<Package>,
-    /// The pattern of each form of each package, in parts.
+    /// The parts of each pattern, by package and form.
     parts: Vec<Vec<Vec<Part>>>,
 }
 
@@ -62,13 +61,12 @@ const KINDS: [(&str, Kind, &str); 11] = [
     ("VALUE", Kind::Level, "a value"),
 ];
 
-/// What a line says, as far as its words go. The names in it may not be of anything.
+/// A line's words, parsed. Its names may not exist.
 #[derive(Debug)]
 pub(crate) struct Sentence {
     pub(crate) pattern: &'static str,
     pub(crate) moves: Moves,
     pub(crate) values: Vec<Value>,
-    /// Which of its words are of the pattern.
     pub(crate) fixed: Vec<usize>,
 }
 
@@ -95,16 +93,16 @@ fn parts(pattern: &'static str) -> Result<Vec<Part>, String> {
     Ok(parts)
 }
 
-/// Whether it could be of a pattern, or the name of a thing. A dot is only ever after a name.
+/// Whether it could be in a pattern, or name a thing. Dots only follow names.
 fn is_word(word: &str) -> bool {
     let is_letters = word.bytes().all(|byte| byte.is_ascii_lowercase());
     !word.is_empty() && (is_letters || ["==", "!=", "<", ">"].contains(&word))
 }
 
 impl Grammar {
-    /// `mixing` is what needs no name before it. The others are there once they are imported.
+    /// `mixing` needs no name before its words. The others must be imported.
     ///
-    /// Fails if anything could be read in two ways, or not at all.
+    /// Fails if any line could be read in two ways, or not at all.
     pub fn new(mixing: Package, others: Vec<Package>) -> Result<Self, String> {
         let mut packages = vec![structure::package(), mixing];
         packages.extend(others);
@@ -126,7 +124,6 @@ impl Grammar {
         names.position(|own| own == name).filter(|at| *at > MIXING)
     }
 
-    /// Those that can be imported.
     pub(crate) fn package_names(&self) -> Vec<&'static str> {
         let packages = self.packages[MIXING + 1..].iter();
         packages.map(|package| package.name).collect()
@@ -136,7 +133,7 @@ impl Grammar {
         &self.packages
     }
 
-    /// The forms that go somewhere, by where they are in their package.
+    /// Indices of the forms allowed at `place`.
     fn forms(&self, package: usize, place: Place) -> Vec<usize> {
         let forms = self.packages[package].forms.iter().enumerate();
         let forms = forms.filter(|(_, form)| form.places.contains(&place));
@@ -153,7 +150,6 @@ impl Grammar {
         things.find(|thing| thing.name == name)
     }
 
-    /// Whether a line here can start like this.
     pub(crate) fn starts(&self, package: usize, place: Place, words: &[&str]) -> bool {
         let forms = self.forms(package, place);
         let mut firsts = forms.iter().map(|form| self.parts[package][*form][0]);
@@ -164,7 +160,7 @@ impl Grammar {
         })
     }
 
-    /// Something that could be written there and starts like this, or else anything that could.
+    /// An example that starts like this, or else any.
     pub(crate) fn example(&self, package: usize, place: Place, words: &[&str]) -> &'static str {
         let forms = &self.packages[package].forms;
         let here = self.forms(package, place);
@@ -177,7 +173,7 @@ impl Grammar {
             .map_or("", |form| forms[*form].example)
     }
 
-    /// The thing that these words begin with the name of, that name, and how many of them it is.
+    /// The thing named at the start of these words, its name, and how many words that takes.
     fn control(
         &self,
         package: usize,

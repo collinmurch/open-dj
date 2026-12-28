@@ -1,4 +1,4 @@
-//! Performs a mix: hands it to the engine a little ahead of time, and goes to any line of it.
+//! Performs a mix: hands it to the engine slightly ahead of time, and goes to any line of it.
 
 mod beside;
 mod going;
@@ -21,41 +21,39 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How often to see to a performance while the window is not being drawn.
+/// How often to update while the window is not being drawn.
 const TICK: Duration = Duration::from_millis(100);
-/// Long enough to notice what an instant change was.
+/// Long enough to notice an instant change.
 const LEAST_SHOWN: Duration = Duration::from_millis(1_200);
 
 pub(crate) struct Performance {
-    /// The mix as written, unless it is only a few lines given to `dj`.
+    /// The text of the mix. `None` for a few lines given to `dj`.
     pub(crate) page: Option<Page>,
     pub(crate) lines: Arc<[Line]>,
-    /// The lines that load tracks. `None` until the library has been looked through.
+    /// Lines that load tracks. `None` until the library has been scanned.
     loads: Option<Arc<[Load]>>,
-    /// How many of `lines` the engine has been given.
+    /// How many of `lines` the engine has.
     sent: usize,
-    /// How many of those it has finished.
     pub(crate) performed: usize,
-    /// How many seconds ago the last moment was that it waited for.
+    /// Seconds since the last moment that it waited for.
     waited: f64,
-    /// What the engine reports is about this score, not the one before.
+    /// The engine's reports are about this score, not the previous one.
     pub(crate) is_ready: bool,
     next: Next,
-    /// The line last asked for, which is a little ahead of where the mix goes on from.
+    /// The line last asked for, slightly after where the mix resumes.
     target: usize,
-    /// Finds the way there.
     going: Option<Task<()>>,
-    /// Paused, it is to be played once it is there.
+    /// Paused, but to be played once there.
     plays_there: bool,
-    /// It is not to play as soon as it is open.
+    /// Stays paused once open.
     opens_paused: bool,
-    /// Which decks have another song than the mix put there, when last seen to.
+    /// Decks where a hand has replaced the mix's song, when last checked.
     replaced: [bool; 2],
-    /// The lines that were for a song that was gone, so nothing came of them.
+    /// Lines that did nothing, since their song was gone.
     skipped: HashSet<usize>,
-    /// What the mix has moved lately, and until when to say so.
+    /// What the mix has moved lately, and until when to show it.
     shown: Vec<(Control, Instant)>,
-    /// When that was last seen to.
+    /// When that was last updated.
     seen: Instant,
     _ticking: Task<()>,
 }
@@ -72,7 +70,7 @@ enum Next {
 }
 
 impl Performance {
-    /// The line to look out for: the one asked for until it has happened, then the one being waited on.
+    /// The line to mark: the one asked for until it has happened, then the one waited for.
     pub(crate) fn marked(&self) -> usize {
         match self.is_going() {
             true => self.target,
@@ -80,7 +78,6 @@ impl Performance {
         }
     }
 
-    /// Where in the text that is.
     pub(crate) fn row_now(&self) -> Option<usize> {
         Some(self.lines.get(self.marked())?.row)
     }
@@ -89,13 +86,13 @@ impl Performance {
         self.going.is_some()
     }
 
-    /// The way to the start is still to be found, and until then the engine is where it was.
+    /// The way to the start is still being worked out. Until then the engine is as it was.
     fn is_opening(&self) -> bool {
         self.page.is_some() && self.sent == 0 && (self.loads.is_none() || self.is_going())
     }
 
-    /// Whether nothing comes of a line, as it is about a song that a hand has put another in place of. So
-    /// it goes until the mix loads the next one there.
+    /// Whether a line does nothing because a hand has replaced its song, until the mix loads the
+    /// next one there.
     pub(crate) fn is_cancelled(&self, line: usize) -> bool {
         if line < self.performed {
             return self.skipped.contains(&line);
@@ -107,8 +104,8 @@ impl Performance {
         })
     }
 
-    /// Of the next line to be sent, unless one sent before it has yet to be put on its deck. One
-    /// track ahead is enough to be in time, and each takes a lot of memory.
+    /// The next load, unless one already sent is still pending. One track ahead is enough, and each
+    /// takes a lot of memory.
     fn next_load(&self) -> Option<&Load> {
         let mut loads = self.loads.iter().flat_map(|loads| loads.iter());
         loads
@@ -118,7 +115,7 @@ impl Performance {
 }
 
 impl DjView {
-    /// Gets the mix in a file ready on the decks, to be played from its start.
+    /// Loads a mix, ready to be played from its start.
     pub fn load_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.open_mix(path, true, cx);
     }
@@ -151,12 +148,12 @@ impl DjView {
         .detach();
     }
 
-    /// Performs lines without showing them, on the decks as they are.
+    /// Performs lines on the decks as they are, without showing the lines.
     pub fn perform(&mut self, lines: Vec<Line>, cx: &mut Context<Self>) {
         self.start_performing(None, lines, false, cx);
     }
 
-    /// Begins once the library is known, or if it `waits`, is then only ready to.
+    /// Begins once the library is known, or only gets ready if it `waits`.
     fn start_performing(
         &mut self,
         page: Option<Page>,
@@ -205,13 +202,13 @@ impl DjView {
         cx.notify();
     }
 
-    /// Stops the music, and puts the mix away. The decks can go on from there without it.
+    /// Stops the music and puts the mix away. The decks can continue without it.
     pub(crate) fn eject_mix(&mut self, cx: &mut Context<Self>) {
         self.send(Command::Pause, cx);
         self.put_mix_away(cx);
     }
 
-    /// The music goes on.
+    /// Leaves the music playing.
     fn put_mix_away(&mut self, cx: &mut Context<Self>) {
         if self.performance.take().is_some() {
             self.drop_score(cx);
@@ -223,14 +220,13 @@ impl DjView {
         self.send(Command::Settle, cx);
     }
 
-    /// Whether hands have made anything other than as the mix has it.
     pub(crate) fn has_strayed(&self) -> bool {
         self.page().is_some() && self.snapshot.strays
     }
 
-    /// Makes everything as the mix has it by now, and shows where that is.
+    /// Undoes what hands have changed, and shows where the mix is.
     pub(crate) fn reset_to_mix(&mut self, cx: &mut Context<Self>) {
-        // A song on its way to a deck would only stray again.
+        // A song still loading would only stray again.
         self.music.stop_loading();
         self.send(Command::Restore, cx);
         self.look_back(cx);
@@ -240,18 +236,17 @@ impl DjView {
         self.performance.is_some()
     }
 
-    /// How many lines of what is being performed have been.
     pub fn performed(&self) -> Option<usize> {
         Some(self.performance.as_ref()?.performed)
     }
 
-    /// The line of the mix that is marked, counted from 1.
+    /// The marked line of the mix, counted from 1.
     pub fn line_now(&self) -> Option<usize> {
         let row = self.performance.as_ref()?.row_now()?;
         Some(row + 1)
     }
 
-    /// Whether the mix is moving this control, or has just done so.
+    /// Whether the mix is moving this control, or just has.
     pub(crate) fn is_shown_by_mix(&self, control: Control) -> bool {
         if let Control::Deck(id, _) = control
             && self.snapshot.deck(id).replaced
@@ -264,17 +259,17 @@ impl DjView {
         })
     }
 
-    /// Gives the engine what it has room for, and notices what it has done.
+    /// Gives the engine what it has room for, and follows what it has done.
     pub(crate) fn advance_performance(&mut self, cx: &mut Context<Self>) {
         if self.music.is_scanning() {
             return;
         }
-        // Taken out while it is worked on, as the rest of the view is needed too.
+        // Taken out, since the rest of the view is needed too.
         let Some(mut performance) = self.performance.take() else {
             return;
         };
         match self.advance(&mut performance, cx) {
-            // The decks are no longer the mix's.
+            // The mix no longer controls the decks.
             Ok(true) => self.send(Command::DropScore, cx),
             Ok(false) => self.performance = Some(performance),
             Err(error) => {
@@ -291,9 +286,9 @@ impl DjView {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<bool> {
         if performance.loads.is_none() {
-            // Every track is found before starting, so that a mix does not fail half way.
+            // Find every track first, so that a mix does not fail half way.
             performance.loads = Some(Load::find_all(&performance.lines, &self.music.list.items)?);
-            // However the decks were left, a mix begins as if it were gone back to.
+            // Go to the start, however the decks were left.
             if performance.page.is_some() {
                 self.go_to(performance, 0, cx);
             }
@@ -301,14 +296,14 @@ impl DjView {
         if performance.is_opening() {
             return Ok(false);
         }
-        // Until then, what the engine reports may be about the score before.
+        // Until then, the engine's reports may be about the previous score.
         performance.is_ready |= self.remote.is_settled();
         if !performance.is_ready {
             return Ok(false);
         }
         self.snapshot = self.remote.snapshot();
         self.show_performed(performance, cx);
-        // The library reads new tracks by itself, and reading them twice would only take longer.
+        // The library is reading new tracks anyway, and reading them twice would take longer.
         if self.music.unread() == 0
             && let (Some(page), Some(loads)) = (&mut performance.page, &performance.loads)
             && page.timing.is_none()
@@ -331,7 +326,7 @@ impl DjView {
             self.send(Command::Later(step), cx);
             performance.sent += 1;
         }
-        // Someone following along sees the last move to its end.
+        // Show the last move to its end.
         let is_still = performance.page.is_none() || !self.snapshot.easing;
         let is_over = performance.performed == lines.len();
         Ok(is_over && is_still && !self.snapshot.paused && performance.going.is_none())
@@ -341,7 +336,7 @@ impl DjView {
         let now = cx.background_executor().now();
         let since = now - mem::replace(&mut performance.seen, now);
         if self.snapshot.paused {
-            // What it moves has as far to go as before.
+            // Moves have as far to go as before.
             for (_, until) in &mut performance.shown {
                 *until += since;
             }
@@ -376,7 +371,7 @@ impl DjView {
         }
     }
 
-    /// The track for the next line to be sent, once it is time for it and it has been read.
+    /// The track for the next line, once it is due and has been read.
     fn next_track(
         &self,
         performance: &mut Performance,
@@ -409,7 +404,7 @@ impl DjView {
         None
     }
 
-    /// Until the mix is open, the engine knows nothing of it.
+    /// Until the mix is open, the engine does not know about it.
     pub(crate) fn open_paused(&mut self, is_paused: bool) {
         if let Some(performance) = &mut self.performance {
             performance.opens_paused = is_paused;
@@ -423,7 +418,7 @@ impl DjView {
             .is_some_and(Performance::is_opening)
     }
 
-    /// Whether the mix is waiting to be played, or will be as soon as it is open.
+    /// Whether the mix is paused, or will be once open.
     pub(crate) fn is_performance_paused(&self) -> bool {
         let Some(performance) = &self.performance else {
             return false;

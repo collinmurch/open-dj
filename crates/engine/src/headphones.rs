@@ -4,12 +4,12 @@ use crate::{
     range,
 };
 
-/// What the headphones play. That is up to whoever wears them, and never to a mix.
+/// What the headphones play. Set by the listener, never by a mix.
 #[derive(Clone, Debug)]
 pub struct Headphones {
     pub mix: Dial,
     pub volume: Dial,
-    /// How much of the room, and how loud, as last heard.
+    /// Smoothed `mix`, and gain from `volume`.
     room: Smooth,
     gain: Smooth,
 }
@@ -28,14 +28,15 @@ impl Headphones {
         self.mix.is_easing() || self.volume.is_easing()
     }
 
-    /// Turns the monitored decks, in `cue`, into what is heard.
+    /// Turns the monitored decks, in `cue`, into the headphone output.
     pub fn run(&mut self, main: &[Frame], cue: &mut [Frame], sample_rate: f64) {
         let seconds = cue.len() as f64 / sample_rate;
         self.mix.advance(seconds);
         self.volume.advance(seconds);
-        // Not by equal power: the same music is in both, so that would be louder in the middle.
+        // Linear, since both sides contain the same music: equal power would be louder in the
+        // middle.
         self.room.target = self.mix.value;
-        // Halfway down sounds about half as loud.
+        // Halfway sounds about half as loud.
         self.gain.target = self.volume.value * self.volume.value;
         let per_frame = Smooth::coefficient(sample_rate, 1);
         for (main, cue) in main.iter().zip(cue) {

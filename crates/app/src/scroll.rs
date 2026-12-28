@@ -1,4 +1,4 @@
-//! Lists of rows that scroll, and the bar that says where in them one is.
+//! Lists that scroll, and their scrollbar.
 
 use crate::{
     Control, DjView,
@@ -15,28 +15,26 @@ use gpui::{
 
 /// Above the first row, and below the last.
 pub const MARGIN: f32 = 6.0;
-/// How much of the pane's edge answers to a pointer that reaches for the bar.
+/// How much of the pane's edge works as the scrollbar.
 const BAR: f32 = 12.0;
 const LEAST_THUMB: f32 = 28.0;
 
-/// How far a list is scrolled.
 #[derive(Clone)]
 pub struct Scroll {
     pub handle: UniformListScrollHandle,
     row: f32,
     rows: usize,
-    /// How much of it there is room for.
+    /// The visible height.
     height: f32,
-    /// Where it is going by itself.
+    /// An automatic scroll under way.
     glide: Option<Glide>,
     /// A row to bring just into sight.
     wanted: Option<usize>,
-    /// Where it was when last drawn.
     drawn: f32,
 }
 
 impl Scroll {
-    /// Of rows this high.
+    /// `row` is the height of each.
     pub fn new(row: Pixels) -> Self {
         Self {
             handle: UniformListScrollHandle::new(),
@@ -53,7 +51,7 @@ impl Scroll {
         self.handle.0.borrow().base_handle.clone()
     }
 
-    /// How much is out of sight above.
+    /// How much is hidden above.
     pub fn top(&self) -> f32 {
         -f32::from(self.list().offset().y)
     }
@@ -62,7 +60,6 @@ impl Scroll {
         self.rows as f32 * self.row + 2.0 * MARGIN
     }
 
-    /// As far as it goes.
     fn most(&self) -> f32 {
         (self.length() - self.height).max(0.0)
     }
@@ -72,12 +69,12 @@ impl Scroll {
         self.list().set_offset(point(px(0.0), px(-top)));
     }
 
-    /// Whether it is going somewhere by itself.
+    /// Whether it is scrolling by itself.
     pub fn is_gliding(&self) -> bool {
         self.glide.is_some()
     }
 
-    /// To be called before drawing. Returns whether it has moved since the last time.
+    /// Call before drawing. Returns whether it has moved since the last time.
     pub fn advance(&mut self, rows: usize, height: f32, motion: &Motion) -> bool {
         (self.rows, self.height) = (rows, height);
         if let Some(glide) = self.glide {
@@ -98,7 +95,7 @@ impl Scroll {
         has_moved
     }
 
-    /// Someone has taken hold of it.
+    /// The user has taken hold of it.
     pub fn stop(&mut self) {
         self.glide = None;
     }
@@ -108,18 +105,17 @@ impl Scroll {
         above > -self.row / 2.0 && above + self.row / 2.0 < self.height
     }
 
-    /// How far down a row is in the middle.
+    /// How far to scroll to put a row in the middle.
     fn centered(&self, row: usize) -> f32 {
         let middle = MARGIN + (row as f32 + 0.5) * self.row;
         (middle - self.height / 2.0).clamp(0.0, self.most())
     }
 
-    /// Whether bringing a row to the middle goes up.
+    /// Whether bringing a row to the middle scrolls up.
     pub fn is_above(&self, row: usize) -> bool {
         self.centered(row) < self.top()
     }
 
-    /// Brings a row to the middle.
     pub fn center(&mut self, row: usize, motion: &Motion) {
         let top = self.centered(row);
         let mut glide = Glide::at(self.top());
@@ -127,13 +123,13 @@ impl Scroll {
         self.glide = Some(glide);
     }
 
-    /// Brings a row just into sight, at once, as keys can go through many.
+    /// Brings a row just into sight. Instant, since keys can go through many.
     pub fn reveal(&mut self, row: usize) {
         self.stop();
         self.wanted = Some(row);
     }
 
-    /// Where the bar's thumb begins, and how long it is. `None` if everything is in sight.
+    /// Where the bar's thumb begins, and its length. `None` if everything fits.
     fn thumb(&self) -> Option<(f32, f32)> {
         let most = self.most();
         if most <= 0.0 || self.height <= LEAST_THUMB {
@@ -146,7 +142,6 @@ impl Scroll {
 }
 
 impl DjView {
-    /// The list in the bottom pane.
     fn scroll(&self) -> &Scroll {
         match (self.tab(), self.page()) {
             (Tab::Performance, Some(page)) => &page.scroll,
@@ -190,7 +185,7 @@ impl DjView {
         self.scrolled_by_hand(cx);
     }
 
-    /// Whoever scrolls the text of a mix may be looking at another part of it.
+    /// The user may be looking at another part of a mix's text.
     pub(crate) fn scrolled_by_hand(&mut self, cx: &mut Context<Self>) {
         self.scroll_mut().stop();
         if self.tab() == Tab::Performance
@@ -201,7 +196,7 @@ impl DjView {
         cx.notify();
     }
 
-    /// Where the list is, over its right edge. `mark` is a row to point out.
+    /// The scrollbar, over the list's right edge. `mark` is a row to point out.
     pub(crate) fn scrollbar(
         &self,
         has_moved: bool,
@@ -216,7 +211,7 @@ impl DjView {
         if has_moved {
             self.motion.keep_moving();
         }
-        // As the system's own do, unless the user has set them to stay.
+        // Follows the system's setting for hiding scrollbars.
         let stays = !cx.should_auto_hide_scrollbars();
         let glow = Glow::Scrolled;
         let glow = self
@@ -265,7 +260,7 @@ impl DjView {
                         return;
                     };
                     let at = f32::from(event.position.y - bar.top());
-                    // Beside the thumb, it comes to the pointer.
+                    // A press beside the thumb brings it to the pointer.
                     let is_on = (begins..begins + long).contains(&at);
                     let offset = if is_on { at - begins } else { long / 2.0 };
                     view.pointer.take(Grip::Scrollbar { offset });

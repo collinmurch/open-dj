@@ -1,28 +1,27 @@
-//! What a deck plays, chunk by chunk, without a click however it is moved.
+//! Renders a deck in chunks, hiding clicks from jumps.
 
 use super::Deck;
 use crate::{Frame, Track, dsp::Smooth};
 use alloc::sync::Arc;
 
 const DECLICK_SECONDS: f64 = 0.004;
-/// How long it takes to come back into step with the playhead, which has to be over by the beat.
+/// How long the sound takes to resync to the playhead. Must finish before the beat.
 const SPLICE_SECONDS: f64 = 0.01;
-/// The furthest the sound is from the playhead before it comes back without waiting for a beat.
+/// How far the sound may drift from the playhead before resyncing without waiting for a beat.
 const MOST_DRIFT_SECONDS: f64 = 0.015;
 
-/// What a deck was playing before a discontinuity, fading out under what replaced it.
+/// What a deck was playing before a jump, fading out under what replaced it.
 #[derive(Clone, Debug)]
 pub(super) struct Ghost {
     track: Arc<Track>,
     position: f64,
     step: f64,
     gain: f32,
-    /// How long it takes to fade out.
     seconds: f64,
 }
 
 impl Deck {
-    /// Leaves the sound with the playhead.
+    /// Fades out the current sound, and restarts from the playhead.
     pub(super) fn leave_ghost(&mut self) {
         self.ghost = match &self.track {
             Some(track) if self.is_sounding() => Some(Ghost {
@@ -38,10 +37,8 @@ impl Deck {
         self.drift = 0.0;
     }
 
-    /// Brings the sound back to the playhead just before a beat, so that beats are heard whole and
-    /// on time.
+    /// Resyncs the sound to the playhead just before a beat, so that beats stay whole and on time.
     fn keep_in_step(&mut self, chunk: f64, step: f64) {
-        /// Too little to hear.
         const IN_STEP_SECONDS: f64 = 0.001;
         let Some(track) = self.track.clone() else {
             return;
@@ -52,7 +49,7 @@ impl Deck {
         }
         let beat_is_near = track.grid.as_ref().is_some_and(|grid| {
             let next = grid.frame_at(libm::ceil(grid.beat_at(self.position)));
-            // Whichever of the two gets there first.
+            // The sound or the playhead, whichever is further along.
             let ahead = self.position + self.drift.max(0.0);
             let seconds = (next - ahead) / (step * self.output_rate);
             seconds < SPLICE_SECONDS + 2.0 * chunk
@@ -69,8 +66,8 @@ impl Deck {
         }
     }
 
-    /// Mixes one chunk into the buses while the playhead moves to `end`. `beat` is how many seconds
-    /// one lasts.
+    /// Mixes one chunk into the buses as the playhead moves to `end`. `beat` is its length in
+    /// seconds.
     pub fn render(
         &mut self,
         end: f64,
@@ -110,7 +107,7 @@ impl Deck {
         let fade_seconds = ghost.map_or(DECLICK_SECONDS, |ghost| ghost.seconds);
         let fade_step = 1.0 / (fade_seconds * self.output_rate);
         let mut peak = 0.0f32;
-        // An echo that cannot be heard waits, to go on with the rest.
+        // An echo that is shut off waits, to resume with the rest.
         let is_shut = self.gate.target == 0.0 && self.gate.is_settled() && self.ghost.is_none();
         let audible = if is_shut { 0 } else { frames };
 

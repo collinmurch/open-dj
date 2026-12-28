@@ -52,13 +52,12 @@ use std::path::PathBuf;
 
 /// Unless the screen is smaller.
 pub const USUAL_WINDOW: Size<Pixels> = size(px(1728.0), px(1080.0));
-/// The smallest window that shows every control.
+/// The smallest window that fits every control.
 pub const SMALLEST_WINDOW: Size<Pixels> = size(px(1152.0), px(640.0));
-/// Where the system draws the buttons that close, minimize and zoom, level with the title bar's own.
+/// Where macOS draws the window buttons, level with the title bar's own.
 pub const TRAFFIC_LIGHTS: Point<Pixels> = point(px(13.0), px(13.0));
 
-/// Everything that is ready before there is a window. The user's settings are in the file at
-/// `settings`, which is made if need be.
+/// Everything set up before there is a window. Creates the file at `settings` if needed.
 pub fn init(settings: PathBuf, cx: &mut App) -> anyhow::Result<()> {
     assets::load_fonts(cx)?;
     SettingsStore::init(settings, cx);

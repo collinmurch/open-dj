@@ -4,8 +4,8 @@ use std::{f64::consts::TAU, fmt, path::Path};
 const WINDOW_SECONDS: f64 = 4.0;
 const BANDS: [&str; 3] = ["low", "mid", "high"];
 
-/// How a mix differs from a recording of someone else doing it. Songs may not be the same version,
-/// and are never the same loudness, so this compares when each part of the sound comes and goes.
+/// How a mix differs from someone else's recording of it. Song versions and loudness may differ, so
+/// this compares when each part of the sound comes and goes.
 #[derive(Debug)]
 pub struct Comparison(Vec<Window>);
 
@@ -23,7 +23,7 @@ impl Window {
     }
 }
 
-/// `start` is where in their recording ours begins, in seconds.
+/// `start` is where ours begins in their recording, in seconds.
 pub fn compare(ours: &Path, theirs: &Path, start: f64) -> anyhow::Result<Comparison> {
     let (ours, theirs) = (decode(ours)?, decode(theirs)?);
     let length = |audio: &Audio| audio.frames.len() as f64 / audio.sample_rate;
@@ -37,7 +37,7 @@ pub fn compare(ours: &Path, theirs: &Path, start: f64) -> anyhow::Result<Compari
         .zip(ours.lateness(&theirs).into_iter().chain([None]))
         .map(|((ours, theirs), late)| Window { ours, theirs, late })
         .collect::<Vec<_>>();
-    // Recordings differ in loudness, so only changes of it can be compared.
+    // Recordings differ in loudness, so only compare changes in it.
     for band in 0..BANDS.len() {
         let usual = median(windows.iter().map(|window| window.difference(band)));
         for window in &mut windows {
@@ -53,7 +53,7 @@ fn median(values: impl Iterator<Item = f64>) -> Option<f64> {
     values.get(values.len() / 2).copied()
 }
 
-/// The energy in each band, every millisecond.
+/// Energy in each band, every millisecond.
 struct Levels(Vec<[f64; 3]>);
 
 impl Levels {
@@ -84,7 +84,7 @@ impl Levels {
         Self(levels)
     }
 
-    /// In dB, against how loud each band usually is.
+    /// In dB, relative to each band's usual level.
     fn windows(&self) -> Vec<[f64; 3]> {
         let mut windows = self
             .0
@@ -107,12 +107,12 @@ impl Levels {
         windows
     }
 
-    /// By matching where the sound gets louder, in each window.
+    /// Matches where the sound gets louder, in each window.
     fn lateness(&self, theirs: &Self) -> Vec<Option<f64>> {
         /// In milliseconds.
         const STEP: usize = 5;
         const REACH: i64 = 250 / STEP as i64;
-        /// Different songs at the same tempo are far less alike than this, and the same one, more.
+        /// Different songs at the same tempo are well below this, and the same song above.
         const ALIKE: f64 = 0.6;
 
         let (ours, theirs) = (rises(&self.0, STEP), rises(&theirs.0, STEP));
@@ -132,9 +132,9 @@ impl Levels {
     }
 }
 
-/// How sharply the sound gets louder, in all bands together, every `step` milliseconds.
+/// How sharply all bands together get louder, every `step` milliseconds.
 fn rises(levels: &[[f64; 3]], step: usize) -> Vec<f64> {
-    /// Over this much sound, a beat stands out from the waves it is made of.
+    /// Long enough for a beat to stand out from single waves.
     const LISTEN: usize = 25;
     let loudness = levels
         .windows(LISTEN)
@@ -153,7 +153,7 @@ fn rises(levels: &[[f64; 3]], step: usize) -> Vec<f64> {
     loudness.windows(2).map(rise).collect()
 }
 
-/// 1 for the same shape, and 0 for nothing in common.
+/// 1 for the same shape, 0 for nothing in common.
 fn alike(a: &[f64], b: &[f64]) -> Option<f64> {
     let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
     let (mean_a, mean_b) = (mean(a), mean(b));

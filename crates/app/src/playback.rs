@@ -1,4 +1,4 @@
-//! Playing and pausing everything at once: from the title bar, the menu bar or a media key.
+//! Plays and pauses everything at once, from the title bar, the menu bar or a media key.
 
 use crate::{Control, DjView, tabs::Tab, widgets::Face};
 use desktop::{Desktop, MediaKey, NowPlaying};
@@ -7,18 +7,18 @@ use futures_channel::mpsc;
 use gpui::{Context, SharedString, Task, prelude::*};
 use std::{sync::Arc, time::Duration};
 
-/// Long enough for the engine to have done as it was told.
+/// Long enough for the engine to respond.
 const SOON: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Playback {
     Playing,
-    /// With something to go on with.
+    /// With something to resume.
     Paused,
     Stopped,
 }
 
-/// The rest of macOS, and what it has been told.
+/// The system, and what it has been told.
 pub(crate) struct System {
     pub(crate) desktop: Arc<dyn Desktop>,
     /// What it was last told is playing.
@@ -39,7 +39,7 @@ impl System {
 }
 
 impl DjView {
-    /// Of the mix being performed, or else of the decks.
+    /// Of the mix, or else of the decks.
     pub(crate) fn playback(&self) -> Playback {
         let mut decks = self.snapshot.decks.iter();
         let (is_playing, is_paused) = match self.is_performing() {
@@ -63,7 +63,7 @@ impl DjView {
         let playback = self.playback();
         match playback {
             Playback::Playing => self.send(Command::Pause, cx),
-            // Until a mix is ready, there is only what was on the decks before to go on with.
+            // Until a mix is ready, only what was on the decks before could resume.
             Playback::Paused if self.is_opening_mix() => {}
             Playback::Paused => self.send(Command::Resume, cx),
             Playback::Stopped if self.tab() == Tab::Mixes => self.play_selected_mix(cx),
@@ -81,7 +81,6 @@ impl DjView {
         });
     }
 
-    /// What pressing it would do.
     pub(crate) fn play_or_pause_label(&self) -> SharedString {
         match self.playback() {
             Playback::Playing => "Pause".into(),
@@ -103,11 +102,10 @@ impl DjView {
             .on_click(cx.listener(|view, _, _, cx| view.play_or_pause(cx)))
     }
 
-    /// Does as the media keys say, from now on.
     pub(crate) fn hear_media_keys(&mut self, cx: &mut Context<Self>) {
         let (sender, mut keys) = mpsc::unbounded();
         self.system.desktop.hear_keys(Box::new(move |key| {
-            // Without a window there is nobody to tell.
+            // Without a window, nobody is listening.
             sender.unbounded_send(key).ok();
         }));
         self.system.keys = cx.spawn(async move |view, cx| {

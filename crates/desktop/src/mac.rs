@@ -12,7 +12,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-// SAFETY: these are as `mac.swift` has them.
+// SAFETY: these match `mac.swift`.
 unsafe extern "C" {
     fn desktop_app_for(file: *const c_char, app: *mut c_char, size: isize) -> bool;
     safe fn desktop_hear_keys(heard: extern "C" fn(u8));
@@ -22,7 +22,7 @@ unsafe extern "C" {
 /// In the order that Swift numbers them.
 const KEYS: [MediaKey; 3] = [MediaKey::Play, MediaKey::Pause, MediaKey::PlayPause];
 
-/// There is one set of media keys, and so one listener.
+/// There is one set of media keys, so one listener.
 static HEARD: Mutex<Option<Heard>> = Mutex::new(None);
 
 extern "C" fn pressed(key: u8) {
@@ -32,7 +32,7 @@ extern "C" fn pressed(key: u8) {
     }
 }
 
-/// The app that opens after a double click on `file`, if there is one.
+/// The default app for `file`, if there is one.
 fn app_for(file: &Path) -> Option<PathBuf> {
     const LONGEST_PATH: usize = 1024;
     let file = CString::new(file.as_os_str().as_bytes()).ok()?;
@@ -49,10 +49,9 @@ fn app_for(file: &Path) -> Option<PathBuf> {
     is_found.then(|| OsStr::from_bytes(app.to_bytes()).into())
 }
 
-/// The real system.
 pub struct Mac {
-    /// A file that the user's text editor opens. macOS has an editor for each kind of file, and the one
-    /// for plain text is often not the one that people choose.
+    /// A file whose default app is the user's text editor. The default for plain text is often not
+    /// the editor people chose.
     text: PathBuf,
 }
 
@@ -65,7 +64,7 @@ impl Mac {
 impl Desktop for Mac {
     fn edit(&self, file: &Path) -> anyhow::Result<()> {
         let mut open = Command::new("/usr/bin/open");
-        // Not whichever app the file belongs to, as a mix belongs to this one.
+        // Not the default app for `file`, since mixes open in this one.
         match app_for(&self.text) {
             Some(editor) => open.arg("-a").arg(editor),
             None => open.arg("-t"),

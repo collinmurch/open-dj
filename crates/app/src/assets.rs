@@ -1,7 +1,7 @@
 use gpui::{App, AssetSource, SharedString};
 use std::borrow::Cow;
 
-/// Everything the interface draws that is not code, built into the program.
+/// Everything drawn that is not code, built into the program.
 pub struct Assets;
 
 macro_rules! icons {

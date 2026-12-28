@@ -1,4 +1,4 @@
-//! The track collection: what is in it, and what has been learned about each track.
+//! The track collection, and what is known about each track.
 
 use analysis::EXTENSIONS;
 use anyhow::{Context as _, bail};
@@ -64,8 +64,8 @@ impl Library {
         Ok(Self(connection))
     }
 
-    /// Makes the library hold exactly `files`. Unchanged ones keep their analysis. One that has
-    /// changed is another track.
+    /// Sets the library to exactly `files`. Unchanged ones keep their analysis, and changed ones
+    /// are new tracks.
     pub fn replace(&mut self, files: &[File]) -> anyhow::Result<()> {
         self.take_in(
             files,
@@ -73,7 +73,6 @@ impl Library {
         )
     }
 
-    /// Makes the library hold `files` too.
     pub fn add(&mut self, files: &[File]) -> anyhow::Result<()> {
         self.take_in(
             files,
@@ -82,7 +81,7 @@ impl Library {
         )
     }
 
-    /// Adds `files`, which are `seen` by the statement that first removes what they leave no place for.
+    /// Runs `remove`, which can compare against the new files in `seen`, then adds `files`.
     fn take_in(&mut self, files: &[File], remove: &str) -> anyhow::Result<()> {
         let transaction = self.0.transaction()?;
         transaction.execute_batch(
@@ -124,8 +123,7 @@ impl Library {
         Ok(entries.collect::<Result<_, _>>()?)
     }
 
-    /// Remembers all there is to know about a track besides its sound. Does nothing if it is no
-    /// longer in the library.
+    /// Stores everything about a track but its sound. Does nothing if it has left the library.
     pub fn record(&mut self, track: &Track) -> anyhow::Result<()> {
         let Summary { seconds, bpm } = Summary::of(track);
         let beats = track.grid.as_ref().map_or(&[][..], BeatGrid::beats);
@@ -167,7 +165,7 @@ impl Library {
     }
 }
 
-/// The track with this title, or the only one with it as a part of its title.
+/// The track with this title, or the only one whose title contains it.
 pub fn titled<'a>(entries: &'a [Entry], title: &str) -> anyhow::Result<&'a Entry> {
     let wanted = title.to_lowercase();
     let titled = |entry: &&Entry| entry.title.to_lowercase() == wanted;
@@ -183,7 +181,6 @@ pub fn titled<'a>(entries: &'a [Entry], title: &str) -> anyhow::Result<&'a Entry
     }
 }
 
-/// A music file, as it was when found.
 #[derive(Clone, Debug, Hash, PartialEq)]
 pub struct File {
     path: PathBuf,
@@ -196,8 +193,8 @@ impl File {
         &self.path
     }
 
-    /// Of the track in the file as it is now, and of no other ever, as an engine or a mix may still
-    /// have one that has gone from the library.
+    /// Unique to this version of the file, since an engine or a mix may still hold a track that has
+    /// left the library.
     fn id(&self) -> i64 {
         let mut hasher = DefaultHasher::new();
         self.hash(&mut hasher);
@@ -205,8 +202,7 @@ impl File {
     }
 }
 
-/// The music file at `path`, or every one in that folder and the folders within it. Slow for large
-/// collections.
+/// The music file at `path`, or every one under that folder. Slow for large collections.
 pub fn find(path: &Path) -> anyhow::Result<Vec<File>> {
     let mut files = Vec::new();
     walk(path, &mut |path, metadata| {
@@ -223,15 +219,13 @@ pub fn find(path: &Path) -> anyhow::Result<Vec<File>> {
     Ok(files)
 }
 
-/// A mix, written down in a file.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MixFile {
-    /// Where it is in the folder it was found in, such as `summer/beach`.
+    /// Its path in the folder it was found in, such as `summer/beach`.
     pub name: String,
     pub path: PathBuf,
 }
 
-/// Every mix in `folder` and the folders within it, by name.
 pub fn find_mixes(folder: &Path) -> anyhow::Result<Vec<MixFile>> {
     let mut mixes = Vec::new();
     walk(folder, &mut |path, _| {
@@ -256,7 +250,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     extension.is_some_and(|extension| extensions.contains(&extension.to_lowercase().as_str()))
 }
 
-/// Visits the file at `path`, or every one in that folder and the folders within it.
+/// Visits the file at `path`, or every one under that folder.
 fn walk(path: &Path, visit: &mut impl FnMut(&Path, &Metadata)) -> anyhow::Result<()> {
     let reading = || format!("reading {}", path.display());
     let metadata = fs::metadata(path).with_context(reading)?;
@@ -265,18 +259,18 @@ fn walk(path: &Path, visit: &mut impl FnMut(&Path, &Metadata)) -> anyhow::Result
         return Ok(());
     }
     let mut open = Some(fs::read_dir(path).with_context(reading)?);
-    // By path, as only so many can be open at once.
+    // Paths, since the number of open folders is limited.
     let mut folders = Vec::new();
     while let Some(folder) = open {
         for entry in folder.flatten() {
-            // Of a link itself, not of what it leads to, which may be missing or lead back here.
+            // Does not follow links, which may be broken or circular.
             match entry.metadata() {
                 Ok(metadata) if metadata.is_dir() => folders.push(entry.path()),
                 Ok(metadata) => visit(&entry.path(), &metadata),
                 Err(_) => {}
             }
         }
-        // One that is private, or has just gone, must not hide all the others.
+        // Skip folders that are private or have just gone.
         open = iter::from_fn(|| folders.pop()).find_map(|folder| fs::read_dir(folder).ok());
     }
     Ok(())

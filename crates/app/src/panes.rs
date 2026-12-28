@@ -1,4 +1,4 @@
-//! Every pane is drawn here, and so are the edges that it is resized, closed and opened by.
+//! Draws every pane, and the edges that resize, close and open it.
 
 use crate::{
     Control, DjView,
@@ -13,7 +13,7 @@ use gpui::{
     Size, canvas, deferred, div, prelude::*, px, relative,
 };
 
-/// Panes on their way to where they are now meant to be.
+/// Panes moving to their new sizes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Settling {
     from: Panes,
@@ -23,9 +23,7 @@ pub(crate) struct Settling {
 pub(crate) struct Arrangement {
     layout: Layout,
     settling: Option<Settling>,
-    /// The panes as last drawn.
     shown: Panes,
-    /// How big it was then.
     window: Size<Pixels>,
 }
 
@@ -43,27 +41,24 @@ impl Arrangement {
         &self.layout
     }
 
-    /// Whether a pane is meant to be open.
     pub(crate) fn is_open(&self, pane: Pane) -> bool {
         self.layout.is_open(pane)
     }
 
-    /// The room inside a pane as last drawn.
+    /// The space inside a pane as last drawn.
     pub(crate) fn size(&self, pane: Pane) -> f32 {
         self.shown.size(pane)
     }
 
-    /// Of the window.
     pub(crate) fn width(&self) -> Pixels {
         self.window.width
     }
 
-    /// Whether a pane is still opening or closing.
     pub(crate) fn is_settling(&self) -> bool {
         self.settling.is_some()
     }
 
-    /// Moves the panes on towards where they are meant to be. To be called once before drawing.
+    /// Moves the panes towards their sizes. Call once before drawing.
     pub(crate) fn begin(&mut self, window: Size<Pixels>, motion: &Motion) {
         self.window = window;
         self.shown = self.layout.fit(window);
@@ -86,7 +81,7 @@ impl Arrangement {
 }
 
 impl DjView {
-    /// Where the panes are meant to be.
+    /// The sizes that the panes are heading for.
     pub fn panes(&self) -> Panes {
         self.arrangement.layout.fit(self.arrangement.window)
     }
@@ -124,7 +119,7 @@ impl DjView {
         cx.notify();
     }
 
-    /// The waveforms and the decks: all that a mix plays with.
+    /// The waveforms and the decks.
     pub(crate) fn board(&self, cx: &mut Context<Self>) -> Div {
         let [a, b] = DeckId::ALL.map(|id| self.deck_panel(id, cx));
         let decks = div()
@@ -145,7 +140,7 @@ impl DjView {
             .children(self.mix_drop_target(cx))
     }
 
-    /// The tabs, and the list that the chosen one is for.
+    /// The tabs, and the chosen one's list.
     pub(crate) fn library(&self, has_moved: bool, cx: &mut Context<Self>) -> Div {
         let inside = |cx: &mut Context<Self>| {
             div()
@@ -157,7 +152,7 @@ impl DjView {
         self.pane(Pane::Library, inside, cx)
     }
 
-    /// A pane with what is in it, which is not made while it is closed, and its edges.
+    /// A pane and its edges. Its content is not made while it is closed.
     fn pane<E: IntoElement>(
         &self,
         pane: Pane,
@@ -168,7 +163,7 @@ impl DjView {
         let least = px(pane.least_inside());
         let is_across = pane.edges().any(|edge| edge.side().is_upright());
         let content = self.arrangement.shown.is_open(pane).then(|| {
-            // While it opens or closes it is uncovered, not squeezed.
+            // Uncovered as it opens or closes, not squeezed.
             div()
                 .flex_none()
                 .size_full()
@@ -182,7 +177,7 @@ impl DjView {
             .size_full()
             .overflow_hidden()
             .flex()
-            // It opens from its middle if it has an edge on either side.
+            // Opens from its middle if it has an edge on either side.
             .when(pane.edges().count() == 2, |frame| frame.justify_center())
             .border_color(theme::hairline())
             .children(content);
@@ -207,8 +202,8 @@ impl DjView {
             .children(edges.collect::<Vec<_>>())
     }
 
-    /// The line at a side of a pane, which can be dragged from a little way off. Double clicked, the
-    /// pane goes back to how it was to begin with.
+    /// The line at a side of a pane, which can be dragged from a little way off. A double click
+    /// resets the pane.
     fn edge(&self, edge: Edge, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         const REACH: f32 = 8.0;
         const LINE: f32 = 2.0;
@@ -246,7 +241,7 @@ impl DjView {
             .absolute()
             .size_0()
         });
-        // Around the line, or if there is nothing on the other side of that, next to it.
+        // Around the line, or beside it if the pane is closed.
         let beyond = px(match is_open {
             true => (HAIRLINE - REACH) / 2.0,
             false => -REACH,
@@ -263,7 +258,7 @@ impl DjView {
                 Side::Left => area.left(beyond),
                 Side::Right => area.right(beyond),
             })
-            // What is dragged can be dropped here as anywhere else.
+            // Let drops through to what is underneath.
             .when(self.pointer.cargo().is_none(), |area| {
                 area.block_mouse_except_scroll()
             })
@@ -274,7 +269,7 @@ impl DjView {
             .when(glow > 0.0, |area| {
                 area.child(line(relative(1.0).into()).bg(color.opacity(glow)))
             })
-            // Something closed leaves a handle to open it by.
+            // A closed pane leaves a handle to open it by.
             .when(!is_open, |area| {
                 area.child(line(px(HANDLE).into()).bg(theme::muted()))
             })

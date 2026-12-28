@@ -1,10 +1,10 @@
-//! What the pane at the bottom can show.
+//! The tabs at the bottom.
 
 use crate::theme::SEPARATOR;
 
 pub const GAP: f32 = 2.0;
 pub const MARGIN: f32 = 6.0;
-/// Enough to show every tab.
+/// Fits every tab.
 pub const LEAST_HEIGHT: f32 = 2.0 * MARGIN + 3.0 * ROW + 3.0 * GAP + SEPARATOR;
 pub const ROW: f32 = 26.0;
 
@@ -12,7 +12,7 @@ pub const ROW: f32 = 26.0;
 pub enum Tab {
     Music,
     Mixes,
-    /// The text of the mix being performed. It is there only as long as the mix is.
+    /// The text of the mix being performed, there only as long as the mix is.
     Performance,
 }
 
@@ -43,7 +43,7 @@ impl Tab {
         }
     }
 
-    /// Whether it is only there for as long as what it shows is.
+    /// Whether it is there only as long as what it shows.
     pub fn is_passing(self) -> bool {
         match self {
             Self::Music | Self::Mixes => false,
@@ -52,7 +52,7 @@ impl Tab {
     }
 }
 
-/// Which tab was chosen last, and which to go back to once a performance is over.
+/// The tab chosen last, and the one to return to after a performance.
 #[derive(Clone, Copy, Debug)]
 pub struct Tabs {
     chosen: Tab,
@@ -76,7 +76,7 @@ impl Tabs {
         self.chosen = tab;
     }
 
-    /// The one to show, of those there are.
+    /// The tab to show, of those there are.
     pub fn shown(&self, is_there: impl Fn(Tab) -> bool) -> Tab {
         match is_there(self.chosen) {
             true => self.chosen,

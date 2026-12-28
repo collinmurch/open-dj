@@ -1,4 +1,4 @@
-# All songs of a mix go at one tempo, even if none is there at the time that it is said.
+# All songs of a mix share one tempo, even if it is set before any is loaded.
 import e2e
 
 e2e.test "Songs that were recorded at other speeds"

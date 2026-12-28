@@ -4,7 +4,7 @@ use engine::{Moment, Step};
 use language::{Say, Value};
 use std::{collections::BTreeSet, fs, path::Path, path::PathBuf, thread};
 
-/// Does something with a folder of its own, which is only left there if it goes wrong.
+/// Runs `act` in a folder of its own, which is kept only if it fails.
 fn within(name: &str, act: impl FnOnce(&Path) -> anyhow::Result<()>) {
     let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     act(&output).unwrap_or_else(|error| panic!("{error:?}"));
@@ -28,7 +28,7 @@ fn every_script_passes_and_looks_as_approved() {
     within("scripts", |output| run_all(&paths, output, Aim::Check));
 }
 
-/// With made up songs, as real ones cannot be kept here. They have the right titles, and last longer.
+/// With synthetic songs of the right titles, since real ones cannot be kept here.
 #[test]
 fn every_mix_can_be_performed() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mixes");
@@ -54,15 +54,15 @@ fn perform(path: &Path, output: &Path) -> anyhow::Result<()> {
     let mut script = Script::new(output.to_owned(), None)?;
     script.line(&format!("library {}", songs.collect::<Vec<_>>().join(", ")))?;
     script.line(&format!("perform \"{}\"", path.display()))?;
-    // Until the first song is read, there is nothing to hear.
+    // Silent until the first song is read.
     script.line("wait 1 second")?;
     script.session_mut().finish_performing(true)?;
-    // Less than a beat, as a last fade ends in a moment of silence.
+    // Less than a beat, since the last fade ends in a moment of silence.
     script.line("expect gap on main < 100ms")
 }
 
-/// Whichever line is clicked, however often, and whatever the mix was doing: it leads to one place. Of
-/// what is repeated, that is the first time.
+/// However often a line is clicked, and whatever the mix was doing, it leads to one place. For a
+/// repeated line, that is its first time.
 #[test]
 fn every_line_of_a_mix_leads_to_one_place() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/mixes");
@@ -82,14 +82,14 @@ fn click_every_line(path: &Path, output: &Path) -> anyhow::Result<()> {
     let mix = Mix::parse(&fs::read_to_string(path)?)?;
     let name = path.file_stem().unwrap().to_string_lossy();
     let mut script = Script::new(output.to_owned(), None)?;
-    // Tall enough for all of the text.
+    // Fits all of the text.
     script.line("resize 1280 by 1600")?;
     script.line(
         "library \"Glass Harbour, 124 bpm, 60 seconds\", \"Night Bus, 128 bpm, 60 seconds\"",
     )?;
     script.line(&format!("perform \"{}\"", path.display()))?;
     script.line("wait 1 second")?;
-    // What is before the start of a mix, and at it, is over as soon as it starts.
+    // Anything before or at the start is over as soon as the mix starts.
     let waits = |act: &Act| match act {
         Act::Step(Step::Wait(moment)) => *moment != Moment::Beats(0.0),
         _ => false,
@@ -97,7 +97,7 @@ fn click_every_line(path: &Path, output: &Path) -> anyhow::Result<()> {
     let first = mix.lines.iter().find(|line| waits(&line.act)).unwrap().row + 1;
     for line in 1..=mix.lines.iter().map(|line| line.row + 1).max().unwrap() {
         let next = mix.lines.iter().find(|next| next.row + 1 >= line).unwrap();
-        // Playing, it goes on from there, and paused, it waits there.
+        // Continues from there if playing, and waits there if paused.
         for (toggle, button) in [
             ("wait 0.1 seconds", "Pause"),
             ("click play everything", "Play"),
@@ -114,7 +114,7 @@ fn click_every_line(path: &Path, output: &Path) -> anyhow::Result<()> {
                 ))?;
                 script.line(&format!("expect play everything == \"{button}\""))?;
                 let mut facts = script.session().facts()?;
-                // How it sounds, and what is pointed at, depends on what was before.
+                // The sound and what is pointed at depend on what came before.
                 facts.retain(|name, _| {
                     name == "crossfader" || name.ends_with("deck a") || name.ends_with("deck b")
                 });
@@ -128,8 +128,8 @@ fn click_every_line(path: &Path, output: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What reads well, but could not be done with the decks as they would be by then: what follows these
-/// lines, which of its lines is wrong, and why.
+/// Mixes that read well but cannot be performed: what follows these lines, the line at fault, and
+/// why.
 const PREPARED: &str = "\
 prepare \"One\" as one on deck a
   mark 0:30 as middle
@@ -196,7 +196,7 @@ const IMPOSSIBLE: &[(&str, usize, &str)] = &[
         3,
         "line 6 is not done with it",
     ),
-    // What is repeated runs beside what comes after it is written.
+    // Rounds run beside whatever is written after them.
     (
         "  every 1 bar for 4 bars\n    one.low to off for 2 beats\n  after 2 bars\n    one.low to flat",
         4,
@@ -216,7 +216,6 @@ fn what_could_not_be_done_is_found_before_it_starts() {
     }
 }
 
-/// So nothing is in the language that nobody needs.
 #[test]
 fn every_word_control_and_key_appears_in_a_script() {
     let grammar = e2e::grammar().unwrap();

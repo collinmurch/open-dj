@@ -10,7 +10,7 @@ fn track(id: u64) -> Arc<Track> {
     Arc::new(Track::new(TrackId(id), 48_000.0, frames, None))
 }
 
-/// An engine that has performed so many of `steps`.
+/// An engine that has performed `count` of `steps`.
 fn rehearsed(steps: &[Step], count: usize) -> Engine {
     let timeline = Timeline::new(48_000.0, steps);
     timeline.go(&timeline.way(count, 0.0).unwrap(), steps)
@@ -129,7 +129,7 @@ fn a_track_both_engines_have_is_freed_too() {
         render(&mut renderer);
     }
     remote.snapshot();
-    // The mix may be gone back to, for as long as there is one.
+    // Kept while there is a mix, which may go back to it.
     assert!(watch.upgrade().is_some());
     remote.send(Command::DropScore).unwrap();
     render(&mut renderer);

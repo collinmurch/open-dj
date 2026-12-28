@@ -1,4 +1,4 @@
-//! What one line says: which words it has, and what the names in it are of.
+//! What one line says: its words, and what its names refer to.
 
 use super::{Reader, Say, Shade, texts};
 use crate::{
@@ -11,7 +11,6 @@ use crate::{
 use std::ops::Range;
 
 impl Reader<'_> {
-    /// A line of the language's own.
     pub(super) fn structure(&mut self, node: &Node<'_>, place: Place) -> Result<Sentence, Error> {
         let words = texts(&node.words);
         let sentence = self.grammar.read(STRUCTURE, place, &words);
@@ -26,7 +25,7 @@ impl Reader<'_> {
         Ok(sentence)
     }
 
-    /// A line of the package that it names, or else about the mix. `song` is the one that it is under.
+    /// Reads a line of the package it names, or of mixing. `song` is the one it is under.
     pub(super) fn say(
         &mut self,
         node: &Node<'_>,
@@ -56,7 +55,7 @@ impl Reader<'_> {
         }
     }
 
-    /// A line of a package, which has its name before it unless it is in a block of its own.
+    /// Reads a line of a package. Outside the package's own block, its name comes first.
     pub(super) fn say_of(
         &mut self,
         node: &Node<'_>,
@@ -81,7 +80,7 @@ impl Reader<'_> {
                 }
                 _ => problem,
             };
-            // An example is of something with this name.
+            // Fill the example in with this name.
             let name = name.map_or_else(String::new, |name| format!("{name}."));
             let problem = ["such as: ", "it is written: "]
                 .iter()
@@ -95,7 +94,7 @@ impl Reader<'_> {
             let shade = song.map_or(Shade::Word, |song| Shade::Song(self.names.songs[song].deck));
             self.shade(node, start..start + name.len(), shade);
         }
-        // The first word and the last may well say something.
+        // The first and last words may still be right.
         let last = words.len() - 1;
         for at in sentence
             .fixed
@@ -117,7 +116,6 @@ impl Reader<'_> {
         Ok(say)
     }
 
-    /// Finds the marks that a line names.
     fn find_marks(&self, say: &mut Say) -> Result<(), String> {
         for value in &mut say.values {
             match (&*value, say.song) {
@@ -133,7 +131,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// Where a line would go that cannot go `here`, if the language or its mixing has it at all.
+    /// Where the language or its mixing allows this line, if not `here`.
     fn elsewhere(&self, words: &[&str], here: Place) -> Option<String> {
         let word = words[0];
         let known = |place| {
@@ -166,7 +164,7 @@ impl Reader<'_> {
         self.shades[node.row].push((range, shade));
     }
 
-    /// Shows that a word is about a song: its title, its name, or something that starts with that.
+    /// Highlights a word about a song: its title, its name, or something starting with that.
     pub(super) fn shade_song(&mut self, node: &Node<'_>, word: usize, song: usize) {
         let word = &node.words[word];
         let Song { name, deck, .. } = &self.names.songs[song];
@@ -179,7 +177,7 @@ impl Reader<'_> {
     }
 }
 
-/// The name that a line starts with, and what is after its dot.
+/// The name that a line starts with, and what follows its dot.
 pub(super) fn dotted<'a>(node: &Node<'a>) -> Option<(&'a str, &'a str)> {
     let first = node.words[0].text;
     first.split_once('.').filter(|_| !first.starts_with('"'))

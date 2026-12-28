@@ -9,7 +9,7 @@ use crate::{
 use engine::{Band, DeckId};
 use gpui::{Context, Div, Stateful, div, prelude::*, px, relative};
 
-/// What will be heard once there are headphones.
+/// For what is only heard once there are headphones.
 const FAINT: f32 = 0.4;
 
 impl DjView {
@@ -105,7 +105,7 @@ impl DjView {
             .w_full()
             .h(px(4.0))
             .bg(theme::well().blend(theme::warning().opacity(clip)));
-        // As tall as the level slider beside it, which shows how loud is full.
+        // As tall as the level slider beside it.
         let meter = div()
             .h_full()
             .w(px(6.0))

@@ -1,4 +1,4 @@
-//! Where the actions are in the menu bar, and their shortcuts.
+//! The menu bar, and its shortcuts.
 
 use crate::actions::{
     About, Close, FullScreen, Hide, HideOthers, Minimize, OpenFolder, OpenMix, OpenSettings,
@@ -46,7 +46,7 @@ pub(crate) fn init(cx: &mut App) {
             MenuItem::action("Mixes", ShowMixes),
         ]),
         Menu::new("Controls").items([MenuItem::action("Play or Pause", PlayOrPause)]),
-        // The system knows this one by its name, and adds to it.
+        // macOS knows this menu by its name, and adds to it.
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", Zoom),

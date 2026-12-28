@@ -5,7 +5,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-/// A pretend system, with a text editor and media keys, that remembers what it is told.
+/// A fake system that records what it is told.
 #[derive(Default)]
 pub struct Desk {
     edited: Mutex<Option<PathBuf>>,
@@ -14,7 +14,6 @@ pub struct Desk {
 }
 
 impl Desk {
-    /// The file last opened in a text editor.
     pub fn edited(&self) -> Option<PathBuf> {
         get(&self.edited)
     }

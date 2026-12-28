@@ -9,7 +9,7 @@ fn a_new_file_says_what_the_defaults_are() {
     assert_eq!(fs::read_to_string(&path).unwrap(), TEMPLATE);
     assert_eq!(Settings::read(&path).unwrap(), Settings::default());
 
-    // What the user has written is never written over.
+    // The user's file is never overwritten.
     fs::write(&path, "version = 1\nlibrary.folder = '/here'").unwrap();
     create(&path).unwrap();
     let settings = Settings::read(&path).unwrap();
@@ -17,7 +17,7 @@ fn a_new_file_says_what_the_defaults_are() {
     fs::remove_dir_all(folder).unwrap();
 }
 
-/// Otherwise, what the file suggests would be a mistake.
+/// Includes the settings that are commented out.
 #[test]
 fn what_a_new_file_suggests_can_be_used() {
     let lines = TEMPLATE.lines().map(|line| match line.strip_prefix("# ") {
@@ -70,7 +70,7 @@ fn a_mistake_says_where_it_is() {
         ("[library]\nfolder = '/music", "line 2: "),
         ("[mixes]\nlead_time = -1", "line 2: invalid value"),
         ("[mixes]\nlead_time = '5'", "line 2: invalid type"),
-        // Whatever else is in it, which this version cannot know.
+        // Reported before settings that this version does not know.
         ("version = 2\n[lights]", "version 2 is not one"),
         ("version = 0", "version 0 is not one"),
     ];

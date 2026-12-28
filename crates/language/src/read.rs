@@ -1,4 +1,4 @@
-//! What each line says, and the names in it, from the top to the bottom.
+//! What each line says, and the names in it.
 
 mod moments;
 mod say;
@@ -15,41 +15,38 @@ use moments::Under;
 use say::dotted;
 use std::ops::Range;
 
-/// What some parts of each line of the text are.
+/// Highlights in each line.
 pub(crate) type Shades = Vec<Vec<(Range<usize>, Shade)>>;
 
-/// What a part of the text is, for showing it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shade {
-    /// Of the grammar, which says nothing by itself.
+    /// A word of the grammar.
     Word,
     /// A song on this deck.
     Song(usize),
-    /// A heading, in its quotes.
+    /// A heading, with its quotes.
     Title,
     Note,
 }
 
-/// One line that a package declared.
+/// A line declared by a package.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Say {
     pub row: usize,
-    /// What the package calls itself, whatever it is called here.
+    /// The package's own name, whatever it was imported as.
     pub package: &'static str,
-    /// The song it is about.
     pub song: Option<usize>,
-    /// As it was declared.
     pub pattern: &'static str,
-    /// What stands where the pattern has something in capitals. A `MARK` is the `Time` it is at.
+    /// Values for the pattern's capitals. A `MARK` becomes the `Time` it is at.
     pub values: Vec<Value>,
     pub(crate) moves: Moves,
 }
 
-/// Something at the left, with what is under it.
+/// An unindented line, and what is under it.
 #[derive(Debug)]
 pub(crate) enum Block {
     Prepare(usize, Vec<Say>),
-    /// When a song gets to a place, or the start of the mix.
+    /// When a song reaches a place, or the start of the mix.
     At(usize, Option<(usize, f64)>, Body),
     Own(Say, Vec<Say>),
 }
@@ -66,7 +63,7 @@ pub(crate) struct Body {
 #[derive(Debug)]
 pub(crate) struct Later {
     pub(crate) row: usize,
-    /// How many beats after the moment it is under.
+    /// Beats after the moment it is under.
     pub(crate) beats: f64,
     pub(crate) body: Body,
 }
@@ -74,7 +71,7 @@ pub(crate) struct Later {
 #[derive(Debug)]
 pub(crate) struct Rounds {
     pub(crate) row: usize,
-    /// How long each is, in beats.
+    /// Length of each round, in beats.
     pub(crate) length: f64,
     pub(crate) count: usize,
     pub(crate) body: Body,
@@ -89,7 +86,6 @@ struct Reader<'a> {
     start: Option<usize>,
 }
 
-/// Everything that is written, from the top to the bottom.
 pub(crate) fn read(
     text: &str,
     grammar: &Grammar,
@@ -113,7 +109,7 @@ pub(crate) fn read(
     Ok((reader.names.songs, blocks, reader.shades))
 }
 
-/// Whatever is written after the words of a line.
+/// The comment after a line's words.
 fn notes(line: &str) -> Vec<(Range<usize>, Shade)> {
     let words = crate::tree::words(line).unwrap_or_default();
     let end = words.last().map_or(0, |word| word.range.end);
@@ -146,7 +142,7 @@ impl Reader<'_> {
         (!is_empty).then_some(()).ok_or_else(problem)
     }
 
-    /// Something at the left.
+    /// Reads an unindented line.
     fn left(&mut self, node: &Node<'_>) -> Result<Option<Block>, Error> {
         if dotted(node).is_some() {
             let say = self.say(node, Place::Left, None)?;
@@ -247,7 +243,7 @@ impl Reader<'_> {
         Ok(Block::Prepare(song, settings))
     }
 
-    /// What a package has at the left, and the lines under it, which are all its own.
+    /// Reads a package's unindented line, and the lines under it.
     fn own_block(&mut self, node: &Node<'_>, say: Say) -> Result<Block, Error> {
         self.something_under(node, "what is in it")?;
         let Some(package) = self.grammar.package(say.package) else {

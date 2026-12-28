@@ -1,14 +1,14 @@
-//! What a score has asked for, beside what is heard once hands have a say too.
+//! The mix as written, kept beside what is heard once hands change it.
 
 use super::Engine;
 use crate::{Command, DeckCommand, DeckId};
 use alloc::boxed::Box;
 
-/// Tempos nearer to each other than this are shown as the same.
+/// Tempos closer than this display the same.
 const SAME_TEMPO: f64 = 2e-4;
 
 impl Engine {
-    /// From now on, hands change only what is heard. For an engine that has yet to be touched.
+    /// From now on, hands change only what is heard. Call before any have.
     pub(crate) fn keep_as_written(&mut self) {
         let mut written = self.outline();
         for (deck, heard) in written.decks.iter_mut().zip(&self.decks) {
@@ -17,18 +17,18 @@ impl Engine {
         self.written = Some(Box::new(written));
     }
 
-    /// As the score alone would have it.
+    /// The engine as the score alone would have it.
     pub(super) fn as_written(&self) -> &Self {
         self.written.as_deref().unwrap_or(self)
     }
 
-    /// Whether a hand has put another track on a deck than the score did.
+    /// Whether a hand has replaced the score's track on this deck.
     pub(super) fn is_replaced(&self, id: DeckId) -> bool {
         let track = |engine: &Self| engine.decks[id as usize].track_id();
         track(self) != track(self.as_written())
     }
 
-    /// Whether hands have made anything other than as written.
+    /// Whether hands have changed anything.
     pub(super) fn strays(&self) -> bool {
         let Some(written) = &self.written else {
             return false;
@@ -36,7 +36,7 @@ impl Engine {
         let follower = self.follower();
         let is_as_written = |id: DeckId| {
             let (deck, written) = (&self.decks[id as usize], &written.decks[id as usize]);
-            // What follows another has no tempo of its own.
+            // A follower has no tempo of its own.
             let is_at_tempo =
                 follower == Some(id) || (deck.tempo.now - written.tempo.now).abs() < SAME_TEMPO;
             is_at_tempo && deck.is_in_place(written) && deck.is_set_like(written)
@@ -46,7 +46,7 @@ impl Engine {
             || !DeckId::ALL.into_iter().all(is_as_written)
     }
 
-    /// Makes everything as written.
+    /// Undoes everything hands have changed.
     pub(super) fn restore(&mut self) {
         let Some(written) = &self.written else { return };
         let is_paused = self.score.is_held;
@@ -66,11 +66,11 @@ impl Engine {
         self.hold(is_paused);
     }
 
-    /// Does part of the score, which has the last word on whatever it is about. Only a track that is not
-    /// there cannot be told anything, until the next is loaded.
+    /// Performs a command from the score, overriding hands. A deck whose track was replaced ignores
+    /// the score until its next load.
     pub(super) fn follow(&mut self, command: Command) {
         let beat = self.as_written().beat();
-        // However fast a hand has made the music, a move takes as many beats of it.
+        // A move lasts the same number of beats at whatever tempo a hand has set.
         let heard_beat = beat / self.rate();
         let Some(written) = &mut self.written else {
             return self.apply_in(command, beat);
@@ -100,16 +100,16 @@ impl Engine {
         }
     }
 
-    /// Makes a deck that is back in place follow, or lead, as written. If a hand has moved the other,
-    /// this one is lined up with it.
+    /// Restores the written sync for a deck that is back in place. If a hand has moved the other
+    /// deck, this one lines up with it.
     fn take_sync(&mut self, id: DeckId, is_new: bool) {
         let Some(written) = &self.written else { return };
         let (heard, meant, other) = (self.follower(), written.follower(), id.other() as usize);
-        // Whether the other deck follows is up to the hand that made it, until this one has a new track.
+        // If a hand made the other deck follow, that stands until this deck gets a new track.
         if is_new || [heard, meant].contains(&Some(id)) {
             self.sync = written.sync.clone();
         }
-        // It only followed because it was not played first, so its tempo was never set by a hand.
+        // It followed only because it was not played first, so no hand set its tempo.
         if meant == Some(id) && heard == Some(id.other()) {
             self.decks[other].tempo = written.decks[other].tempo;
         }
@@ -120,8 +120,8 @@ impl Engine {
         }
     }
 
-    /// How fast the score goes, against how it was written: as fast as a hand has made the deck that sets
-    /// the tempo, so that it stays in time with the music.
+    /// Speed of the score relative to how it was written, so that it keeps time when a hand changes
+    /// the tempo.
     pub(super) fn rate(&self) -> f64 {
         let Some(written) = &self.written else {
             return 1.0;

@@ -3,7 +3,7 @@ use engine::{Band, Track, TrackId};
 
 #[test]
 fn peaks_are_found_at_any_zoom() {
-    // Silence but for a bass note from 10 s to 11 s of a minute.
+    // A minute of silence, with a bass note from 10 s to 11 s.
     let frames = (0..60 * 8_000).map(|index| {
         let time = f64::from(index) / 8_000.0;
         let on = (10.0..11.0).contains(&time);

@@ -1,4 +1,4 @@
-//! Whatever is in a file, it is a mix, or a line of it is wrong.
+//! Any file is either a mix, or has an error on one of its lines.
 
 use crate::rig::read;
 
@@ -30,7 +30,7 @@ test.test \"Then\"
   wait 1.5 seconds
 ";
 
-/// Things that readers trip over.
+/// Text that trips parsers.
 const ODD: &[&str] = &[
     "\"",
     "\"\"",
@@ -83,7 +83,7 @@ impl Random {
     }
 }
 
-/// Words are taken out, swapped, doubled and put in, a few at a time.
+/// Removes, swaps, doubles and inserts a few words.
 fn spoil(random: &mut Random) -> String {
     let mut parts = WHOLE.split_inclusive([' ', '\n']).collect::<Vec<_>>();
     for _ in 0..=random.below(3) {
@@ -96,7 +96,7 @@ fn spoil(random: &mut Random) -> String {
         }
     }
     let mut text = parts.concat();
-    // And sometimes a file is cut short, though never within a letter.
+    // Sometimes cuts the file short, but never inside a letter.
     if random.below(4) == 0 {
         let ends = text.char_indices().map(|(at, _)| at).collect::<Vec<_>>();
         text.truncate(ends[random.below(ends.len())]);
@@ -114,7 +114,7 @@ fn nothing_breaks_the_reader() {
         match read(&text) {
             Ok(mix) => {
                 accepted += 1;
-                // Everything it found is really there, to be shown.
+                // Every highlight is inside the text.
                 for (line, shades) in text.lines().zip(&mix.shades) {
                     assert!(
                         shades
@@ -130,11 +130,11 @@ fn nothing_breaks_the_reader() {
             }
         }
     }
-    // Or it would have shown nothing.
+    // Otherwise this shows nothing.
     assert!(accepted > 500, "only {accepted} were read");
 }
 
-/// Files that are long, or go deep, take no more than they should.
+/// Long or deep files take no more than they should.
 #[test]
 fn size_is_no_trouble() {
     let deep = (0..50_000).map(|depth| format!("{}a\n", " ".repeat(depth.min(2_000) + 1)));

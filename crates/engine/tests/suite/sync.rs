@@ -93,7 +93,7 @@ fn reversing_sync_leaves_one_follower() {
     assert!(error_seconds(&rig) < ONE_SAMPLE);
 }
 
-/// Both decks playing in sync; `touch` one of them and see how far the other strays.
+/// Applies `touch` to one of two synced decks, and returns how far the other strays.
 fn strays(touched: engine::DeckId, touch: impl Fn(&mut Rig)) -> f64 {
     let mut rig = synced(steady(120.0, 0.0, 90.0), steady(125.0, 0.0, 90.0), 90.0);
     rig.run(20.0);

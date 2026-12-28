@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Times the things a user waits for or a machine must keep up with, on six-minute tracks.
+/// Times what a user waits for or a machine must keep up with, on six-minute tracks.
 pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     let mut script = Script::new(output, None)?;
     script.line("library \"one, 124 bpm, 360 seconds\", \"two, 131 bpm, 360 seconds\"")?;
@@ -93,7 +93,7 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     time(script.session_mut(), "  with the mixer closed")
 }
 
-/// Two songs always playing, and always something moving.
+/// Two songs always playing, with something always moving.
 fn long_mix(track: &Arc<Track>) -> Vec<Step> {
     let songs = (0..4).flat_map(|song| {
         let deck = [DeckId::A, DeckId::B][song % 2];

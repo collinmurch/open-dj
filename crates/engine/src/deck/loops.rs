@@ -1,15 +1,13 @@
-//! Going round a part of the track again and again.
-
 use super::Deck;
 use crate::range;
 
-/// A stretch of the track that repeats, in source frames.
+/// A repeating stretch of the track, in source frames.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Loop {
     pub(super) start: f64,
     pub(super) beats: f64,
     pub(super) end: f64,
-    /// Of a roll, how much of the track has gone by unheard.
+    /// For a roll, how much of the track has passed unheard.
     pub(super) missed: Option<f64>,
 }
 
@@ -19,7 +17,7 @@ impl Deck {
         let beats = beats.clamp(*range::LOOP.start(), *range::LOOP.end());
         let start = match self.looping {
             Some(looping) => grid.beat_at(looping.start),
-            // A short loop starts from a part of a beat as long as it is.
+            // A loop shorter than a beat snaps to multiples of its own length.
             None => {
                 let part = beats.min(1.0);
                 libm::round(grid.beat_at(self.position) / part) * part
@@ -37,8 +35,8 @@ impl Deck {
         });
     }
 
-    /// Goes back to the start of a loop that has come to its end, or is `early` by so many beats.
-    /// Returns by how many beats.
+    /// Returns to the start of a loop that has reached its end, or is within `early` beats of it.
+    /// Returns how many beats it went back.
     pub fn go_round(&mut self, early: f64) -> f64 {
         let Some(Loop {
             start, beats, end, ..
@@ -62,7 +60,7 @@ impl Deck {
         rounds * beats
     }
 
-    /// Goes to where the track would be without its roll. Returns by how many beats.
+    /// Jumps to where the track would be without its roll. Returns how many beats it jumped.
     pub fn end_roll(&mut self) -> f64 {
         let Some(missed) = self.looping.and_then(|looping| looping.missed) else {
             return 0.0;

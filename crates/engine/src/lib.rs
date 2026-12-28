@@ -1,7 +1,7 @@
-//! The mixing engine: `render(commands, output)` and nothing else.
+//! The mixing engine.
 //!
-//! `no_std` is the design constraint, not a portability goal: files, threads, locks and clocks
-//! do not exist here, so nothing that could stall an audio callback compiles.
+//! `no_std`, so that files, threads, locks and clocks, which could stall an audio callback, do not
+//! compile.
 #![no_std]
 
 extern crate alloc;
@@ -35,7 +35,7 @@ pub mod range {
 
     pub const CROSSFADER: RangeInclusive<f32> = 0.0..=1.0;
     pub const FADER: RangeInclusive<f32> = 0.0..=1.0;
-    /// From only the monitored decks to only what the room hears.
+    /// 0 is only the monitored decks, 1 is only what the room hears.
     pub const HEADPHONE_MIX: RangeInclusive<f32> = 0.0..=1.0;
     pub const HEADPHONE_VOLUME: RangeInclusive<f32> = 0.0..=1.0;
     pub const EQ_DB: RangeInclusive<f32> = -26.0..=6.0;

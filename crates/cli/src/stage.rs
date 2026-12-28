@@ -2,7 +2,7 @@ use anyhow::ensure;
 use host::{Audio, Outlet, Output, Route};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// Pretend sound devices that a script can plug in and pull out.
+/// Fake sound devices that a script can plug in and pull out.
 #[derive(Default)]
 pub struct Stage {
     connected: Mutex<Vec<Output>>,
