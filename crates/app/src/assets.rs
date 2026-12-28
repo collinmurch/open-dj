@@ -19,6 +19,7 @@ icons!(
     "eject",
     "edit",
     "folder",
+    "record",
     "reload",
     "chevron",
     "up",

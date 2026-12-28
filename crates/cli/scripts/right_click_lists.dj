@@ -3,6 +3,9 @@ import e2e
 e2e.test "A song has a menu to load it on either deck, or to find its file"
   library "Glass Harbour, 124 bpm, 40 seconds", "Night Bus, 128 bpm, 40 seconds"
   settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
+  hover track 0
+  expect load on deck a
+  shot "pointed" of track 0
   right click track 1
   # Selected, to show which song it is about.
   expect selected title == "Night Bus"
@@ -11,6 +14,8 @@ e2e.test "A song has a menu to load it on either deck, or to find its file"
   expect menu item 2 == "Reveal in Finder"
   expect no menu item 3
   hover menu item 0
+  # Its buttons would only say the same.
+  expect no load on deck a
   shot "track"
   click menu item 0
   wait 0.5 seconds
@@ -33,6 +38,7 @@ e2e.test "A mix has one to play or edit it, or to find its file"
   expect menu item 2 == "Reveal in Finder"
   expect no menu item 3
   hover menu item 0
+  expect no play mix
   shot "mix"
   click menu item 1
   expect edited file == "long_opening.dj"

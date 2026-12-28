@@ -121,7 +121,7 @@ impl DjView {
                 let Some(track) = self.music.list.items.get(index) else {
                     return Vec::new();
                 };
-                let load = |label, deck| Item::new("down", label, LoadTrack(deck, track.clone()));
+                let load = |label, deck| Item::new("record", label, LoadTrack(deck, track.clone()));
                 vec![
                     load("Load on Deck A", DeckId::A),
                     load("Load on Deck B", DeckId::B),
