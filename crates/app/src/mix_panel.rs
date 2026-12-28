@@ -84,14 +84,7 @@ impl DjView {
         } else {
             (None, follow)
         };
-        let side = || {
-            div()
-                .absolute()
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_center()
-        };
+        let side = || div().absolute().w_full().flex().justify_center();
         div()
             .relative()
             .size_full()

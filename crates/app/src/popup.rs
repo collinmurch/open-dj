@@ -16,6 +16,7 @@ use gpui::{
     Action, Anchor, Anchored, AnyElement, Context, Deferred, Div, MouseDownEvent, Pixels, Point,
     Role, SharedString, anchored, deferred, div, prelude::*, px,
 };
+use library::{Entry, MixFile};
 use std::{path::Path, rc::Rc};
 
 const ICON: f32 = 12.0;
@@ -110,23 +111,12 @@ impl DjView {
                 items
             }
             Control::Mix(index) => {
-                let Some(mix) = self.mixes.list.items.get(index) else {
-                    return Vec::new();
-                };
-                let mut items = vec![Item::new("play", "Play Mix", PlayMix(mix.path.clone()))];
-                items.extend(mix_file_items(&mix.path));
-                items
+                let mix = self.mixes.list.items.get(index);
+                mix.map(mix_items).unwrap_or_default()
             }
             Control::Row(index) => {
-                let Some(track) = self.music.list.items.get(index) else {
-                    return Vec::new();
-                };
-                let load = |label, deck| Item::new("record", label, LoadTrack(deck, track.clone()));
-                vec![
-                    load("Load on Deck A", DeckId::A),
-                    load("Load on Deck B", DeckId::B),
-                    reveal(&track.path),
-                ]
+                let track = self.music.list.items.get(index);
+                track.map(track_items).unwrap_or_default()
             }
             _ => Vec::new(),
         }
@@ -279,6 +269,21 @@ impl DjView {
             }))
             .into_any_element()
     }
+}
+
+fn track_items(track: &Entry) -> Vec<Item> {
+    let load = |label, deck| Item::new("record", label, LoadTrack(deck, track.clone()));
+    vec![
+        load("Load on Deck A", DeckId::A),
+        load("Load on Deck B", DeckId::B),
+        reveal(&track.path),
+    ]
+}
+
+fn mix_items(mix: &MixFile) -> Vec<Item> {
+    let mut items = vec![Item::new("play", "Play Mix", PlayMix(mix.path.clone()))];
+    items.extend(mix_file_items(&mix.path));
+    items
 }
 
 fn mix_file_items(file: &Path) -> Vec<Item> {

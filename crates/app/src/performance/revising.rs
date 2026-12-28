@@ -108,16 +108,12 @@ impl Performance {
         if let Some(page) = &mut self.page {
             page.revise(revision.page, revision.difference.first.is_none());
         }
-        if let Some(file) = &mut self.file {
-            file.is_cut_short = self.performed >= self.lines.len();
-        }
+        self.is_cut_short = self.performed >= self.lines.len();
     }
 
     /// Whether an edit is waiting for the user to load it.
     pub(crate) fn has_offer(&self) -> bool {
-        let is_seen_to = self.is_ready && !self.is_rewriting;
-        let revision = self.file.as_ref().and_then(|file| file.revision.as_ref());
-        is_seen_to && revision.is_some()
+        self.revision.is_some() && self.is_ready && !self.is_rewriting
     }
 }
 
@@ -135,7 +131,6 @@ impl DjView {
             Err(error) => self.report(error, cx),
         }
         self.advance_performance(cx);
-        cx.notify();
     }
 
     fn revise_performance(
@@ -145,12 +140,10 @@ impl DjView {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         // Any earlier edit is out of date.
-        if let Some(file) = &mut performance.file {
-            file.revision = None;
-        }
+        performance.revision = None;
         self.leave_revision(performance, cx);
         let mix = mix?;
-        let (Some(file), Some(page)) = (&mut performance.file, &mut performance.page) else {
+        let Some(page) = &mut performance.page else {
             return Ok(());
         };
         let new = Page::new(page.name.clone(), &mix);
@@ -160,7 +153,7 @@ impl DjView {
             performance.lines = mix.lines.into();
             return Ok(());
         }
-        file.revision = Some(Revision {
+        performance.revision = Some(Revision {
             page: new,
             loads: Load::find_all(&mix.lines, &self.music.list.items)?,
             difference: Difference::between(&performance.lines, &mix.lines),
@@ -204,8 +197,7 @@ impl DjView {
         lead: f64,
         cx: &mut Context<Self>,
     ) {
-        let file = performance.file.as_mut();
-        let Some(revision) = file.and_then(|file| file.revision.take()) else {
+        let Some(revision) = performance.revision.take() else {
             return;
         };
         let rehearsal = Rehearsal::new(revision.lines.clone(), revision.loads.clone());
@@ -225,18 +217,15 @@ impl DjView {
         performance: &mut Performance,
         cx: &mut Context<Self>,
     ) -> bool {
-        let file = performance.file.as_ref();
-        let Some(revision) = file.and_then(|file| file.revision.as_ref()) else {
+        let Some(revision) = &performance.revision else {
             return false;
         };
         match performance.way_to(revision, &self.snapshot) {
             Way::AtOnce => {
-                let file = performance.file.as_mut();
-                if let Some(revision) = file.and_then(|file| file.revision.take()) {
+                if let Some(revision) = performance.revision.take() {
                     performance.take_in(revision);
                     self.notify(changes_loaded(), cx);
                 }
-                cx.notify();
             }
             Way::Rewriting(first) => {
                 self.send(Command::Rewrite(first as u64), cx);

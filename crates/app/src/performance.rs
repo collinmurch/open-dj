@@ -19,6 +19,7 @@ use file::File;
 use going::Going;
 use gpui::{Context, Task};
 use notifications::MIX_FILE;
+use revising::Revision;
 use std::{
     collections::HashSet,
     mem,
@@ -48,6 +49,10 @@ pub(crate) struct Performance {
     /// The engine is dropping some of the steps that it was sent.
     is_rewriting: bool,
     next: Next,
+    /// The latest version of the file, until it is applied.
+    revision: Option<Revision>,
+    /// An edit removed the rest of the mix. The next edit may put it back.
+    is_cut_short: bool,
     /// The line last asked for, slightly after where the mix resumes.
     target: usize,
     going: Option<Going>,
@@ -114,8 +119,7 @@ impl Performance {
     fn is_over(&self, snapshot: &Snapshot) -> bool {
         // Show the last move to its end.
         let is_still = self.page.is_none() || !snapshot.easing;
-        let is_cut_short = self.file.as_ref().is_some_and(|file| file.is_cut_short);
-        let is_waited_for = is_cut_short && snapshot.decks.iter().any(|deck| deck.playing);
+        let is_waited_for = self.is_cut_short && snapshot.decks.iter().any(|deck| deck.playing);
         let is_done = self.performed == self.lines.len();
         is_done && is_still && !is_waited_for && !snapshot.paused && !self.is_going()
     }
@@ -192,6 +196,8 @@ impl DjView {
             is_ready: false,
             is_rewriting: false,
             next: Next::Unread,
+            revision: None,
+            is_cut_short: false,
             target: 0,
             going: None,
             plays_there: false,

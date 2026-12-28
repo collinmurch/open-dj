@@ -1,6 +1,5 @@
 //! Opens the file of a mix, and follows its changes while the mix is performed.
 
-use super::revising::Revision;
 use crate::{DjView, Mix, page::Page};
 use anyhow::Context as _;
 use futures_channel::mpsc;
@@ -13,10 +12,6 @@ use std::{
 /// The file of the mix being performed.
 pub(crate) struct File {
     path: PathBuf,
-    /// Its latest version, until that is applied.
-    pub(super) revision: Option<Revision>,
-    /// An edit removed the rest of the mix. The next edit may put it back.
-    pub(super) is_cut_short: bool,
     _following: Task<()>,
 }
 
@@ -59,8 +54,6 @@ impl DjView {
                     let title = path.file_stem().unwrap_or_default().to_string_lossy();
                     let page = Page::new(title.into_owned().into(), &mix);
                     let file = File {
-                        revision: None,
-                        is_cut_short: false,
                         _following: view.follow_file(path.clone(), text, cx),
                         path,
                     };
