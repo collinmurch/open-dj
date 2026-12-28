@@ -3,12 +3,14 @@
 
 section "Start in the break"
 
+# https://www.youtube.com/watch?v=7ah71jUynIo
 prepare "Somebody That I Used To Know" as somebody on deck a
   trim to -3db
   cue at 2:25
   mark 2:43.2 as last_beat
   mark 3:28.4 as second_drop
 
+# https://www.youtube.com/watch?v=PPZtM1MSQYk
 prepare "I Love You So" as sugar on deck b
   trim to -3db
   low to off
@@ -55,6 +57,7 @@ at somebody.second_drop
 
 section "Trade the bass"
 
+# https://www.youtube.com/watch?v=yFLAioLe9J0
 prepare "Future Avenue" as future on deck a
   trim to -3db
   low to off
@@ -83,6 +86,7 @@ at sugar.outro
 
 section "Play a bar like an instrument"
 
+# https://www.youtube.com/watch?v=5mdQtYYrYmc
 prepare "Musica" as musica on deck b
   trim to -3db
   fader to 60%
@@ -112,6 +116,7 @@ at future.outro
 
 section "Let an echo carry the old song out"
 
+# https://www.youtube.com/watch?v=gM3bcp4oC0E
 prepare "Dance To The Music" as steppa on deck a
   trim to -3db
   low to off
@@ -152,6 +157,7 @@ at musica.short_of_drop
 
 section "Cut a voice in"
 
+# https://www.youtube.com/watch?v=EzLFyK4lAa8
 prepare "Show Me Love" as show on deck b
   trim to -3db
   low to off
@@ -186,6 +192,7 @@ at steppa.groove
 
 section "Bring in only the drums"
 
+# https://www.youtube.com/watch?v=USVF39D9Lzc
 prepare "Stay High" as stay on deck a
   trim to -3db
   low to off
@@ -237,6 +244,7 @@ at show.chorus
 
 section "Build the last song up"
 
+# https://www.youtube.com/watch?v=osIM6aA8Tzk
 prepare "Children Of 95" as tal on deck b
   trim to -3db
   low to off

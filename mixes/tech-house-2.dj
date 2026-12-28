@@ -1,0 +1,373 @@
+# After "DDJ FLX 4 Live Mix - Mau P, FISHER, Dom Dolla, and more", by Nick.
+# https://www.youtube.com/watch?v=Sk99K29BT48
+
+section "Gimme That Bounce"
+
+# https://www.youtube.com/watch?v=xkcA-XGSwTM
+prepare "Gimme That Bounce" as gimme on deck a
+  trim to -5.5db
+  cue at 0:59.2
+  loop 1 beat
+  mark 1:31.6 as groove
+  mark 2:09.7 as drop
+
+at start
+  tempo to 126
+  gimme.play
+  after 1 bar
+    gimme.loop off
+
+at gimme.groove
+  after 1 bar
+    gimme.filter to +20% over 1 bar
+  after 4 bars
+    gimme.filter to +25% over 1 bar
+  after 7 bars
+    on beat 3
+      gimme.filter to center over 1 beat
+
+section "Rhyme Dust"
+
+# https://www.youtube.com/watch?v=OvW5y3lZ7rc
+prepare "Rhyme Dust" as rhyme on deck b
+  trim to -3db
+  filter to +80%
+  fader to off
+  cue at 0:00
+  loop 4 bars
+  mark 1:07.6 as verse
+
+at gimme.drop
+  rhyme.play
+  after 4 bars
+    rhyme.fader to full over 6 bars
+    rhyme.filter to center over 6 bars
+  after 16 bars
+    rhyme.loop off
+  after 18 bars
+    gimme.filter to +40% over 4 bars
+  after 23 bars
+    on beat 4
+      gimme.fader to off over 1 beat
+  after 24 bars
+    gimme.stop
+
+section "Dancing"
+
+# https://www.youtube.com/watch?v=DdVX1QtZSZU
+prepare "James Hype - Dancing" as dancing on deck a
+  trim to -5.5db
+  filter to -40%
+  fader to off
+  cue at 0:00.9
+  mark 0:50.8 as second_verse
+
+at rhyme.verse
+  dancing.play
+  dancing.fader to full over 6 bars
+  dancing.filter to center over 6 bars
+  after 10 bars
+    rhyme.loop 2 bars
+  after 12 bars
+    rhyme.filter to -20% over 3 bars
+  after 15 bars
+    on beat 4
+      rhyme.fader to off over 1 beat
+  after 16 bars
+    rhyme.stop
+
+section "Me & U"
+
+# https://www.youtube.com/watch?v=gYvqXk9syRg
+prepare "Biscits - Me & U" as you on deck b
+  trim to +5db
+  low to off
+  fader to off
+  cue at 0:00.1
+  mark 2:24.9 as build
+  mark 2:55.4 as second_drop
+  mark 4:03.9 as outro
+
+at dancing.second_verse
+  you.play
+  on beat 4.5
+    you.fader to full
+  after 1 bar
+    every 3 bars for 6 bars
+      on beat 1.5
+        you.fader to off for 1 beat
+    every 1 bar for 6 bars
+      on beat 3.5
+        you.fader to off for 1 beat
+  after 15 bars
+    on beat 4
+      dancing.low to off over 1 beat
+      you.low to flat over 1 beat
+  after 26 bars
+    you.mid to +2db over 1 bar
+  after 30 bars
+    dancing.filter to +25% over 4 bars
+  after 32 bars
+    dancing.fader to off over 4 bars
+  after 36 bars
+    you.mid to flat over 1 beat
+  after 37 bars
+    dancing.stop
+
+at you.build
+  you.jump to second_drop
+
+section "Define"
+
+# https://www.youtube.com/watch?v=zJZaRWIhhI0
+prepare "Go Freek - Define" as define on deck a
+  trim to -6db
+  low to off
+  fader to off
+  cue at 0:31.7
+  mark 1:50.4 as verse
+  mark 3:48.4 as last_drop
+
+at you.outro
+  define.play
+  after 1 bar
+    define.fader to full over 5 bars
+  after 12 bars
+    define.low to flat over 6 bars
+  after 14 bars
+    you.low to off over 4 bars
+  after 20 bars
+    you.filter to +30% over 3 bars
+  after 23 bars
+    you.echo to 50%
+    on beat 4
+      you.fader to off over 1 beat
+  after 28 bars
+    you.stop
+
+section "Maracuya"
+
+# https://www.youtube.com/watch?v=GaJKlW0q2c0
+prepare "Maracuya" as maracuya on deck b
+  trim to -3.5db
+  low to off
+  fader to off
+  cue at 0:00.1
+  mark 0:00.1 as intro
+  mark 0:07.6 as fifth_bar
+  mark 2:32.4 as break
+
+at define.verse
+  maracuya.play
+  after 1 bar
+    on beat 3
+      maracuya.fader to 65% over 2 bars
+  after 8 bars
+    maracuya.jump to fifth_bar
+  after 16 bars
+    define.jump to last_drop
+    maracuya.jump to intro
+  after 17 bars
+    maracuya.fader to 85% over 2 bars
+  after 25 bars
+    maracuya.fader to full over 2 bars
+  after 31 bars
+    on beat 4
+      define.low to off over 1 beat
+      maracuya.low to flat over 1 beat
+  after 41 bars
+    define.fader to 80% over 6 bars
+  after 47 bars
+    define.echo to 50%
+    on beat 3
+      define.fader to off over 2 beats
+  after 50 bars
+    define.stop
+
+section "I Was Made For Lovin' You"
+
+# https://www.youtube.com/watch?v=R0rt4zoqnwU
+prepare "I Was Made For Lovin' You" as lovin on deck a
+  trim to -5.5db
+  cue at 1:23
+  mark 2:40.1 as drop
+
+at maracuya.break
+  maracuya.echo to 60%
+  on beat 3
+    lovin.play
+  after 1 bar
+    maracuya.fader to off
+  after 4 bars
+    maracuya.stop
+
+section "Give It To Me"
+
+# https://www.youtube.com/watch?v=0-dB_v-IWNQ
+prepare "Matt Sassari - Give It To Me" as give on deck b
+  trim to -2.5db
+  low to off
+  fader to off
+  cue at 2:32.8
+  mark 3:33.8 as groove
+  mark 3:52.8 as tease
+
+at lovin.drop
+  give.play
+  after 1 bar
+    give.fader to full over 11 bars
+  after 16 bars
+    lovin.fader to off over 6 beats
+  after 17 bars
+    on beat 2
+      give.low to flat over 1 beat
+  after 20 bars
+    lovin.stop
+
+section "Your Mind Is Dirty"
+
+# https://www.youtube.com/watch?v=0t1aYzpjdnU
+prepare "Your Mind Is Dirty" as dirty on deck a
+  trim to -8db
+  low to off
+  mid to +3db
+  fader to off
+  cue at 1:30.4
+  mark 2:30.4 as verse
+
+at give.groove
+  dirty.play
+  after 2 bars
+    dirty.fader to full over 5 bars
+  after 7 bars
+    on beat 4
+      give.low to off over 1 beat
+      dirty.low to flat over 1 beat
+  after 8 bars
+    give.filter to +30% over 4 bars
+  after 10 bars
+    dirty.mid to flat over 1 bar
+  after 14 bars
+    give.jump to tease
+    give.filter to center over 1 beat
+  after 16 bars
+    give.loop 1 bar
+  after 20 bars
+    give.loop 2 beats
+  after 22 bars
+    give.loop 1 beat
+    give.echo to 50%
+  after 23 bars
+    give.fader to off
+  after 26 bars
+    give.stop
+  after 29 bars
+    tempo to 128 over 1 bar
+
+section "Alone"
+
+# https://www.youtube.com/watch?v=ng2P-7fr_7A
+prepare "Nicki Minaj - Alone" as alone on deck b
+  trim to -1.5db
+  low to off
+  fader to off
+  cue at 0:01.1
+  mark 1:27.9 as build
+  mark 1:51.9 as groove
+
+at dirty.verse
+  alone.play
+  after 4 bars
+    alone.fader to full over 9 bars
+  after 12 bars
+    dirty.filter to +20% over 1 bar
+  after 15 bars
+    on beat 4
+      dirty.low to off over 1 beat
+      alone.low to flat over 1 beat
+  after 22 bars
+    dirty.fader to off over 9 bars
+  after 32 bars
+    dirty.stop
+
+at alone.build
+  alone.filter to +35% over 4 bars
+  after 4 bars
+    on beat 4
+      alone.filter to center over 1 beat
+
+section "Location"
+
+# https://soundcloud.com/x-eliot/location-playboi-carti-x-eliot-remix-extended
+prepare "Playboi Carti - Location" as location on deck a
+  trim to -4db
+  low to off
+  fader to off
+  cue at 0:00.5
+  mark 1:09.1 as groove
+
+at alone.groove
+  location.play
+  after 2 bars
+    location.fader to 85% over 5 bars
+  after 7 bars
+    on beat 4
+      alone.low to off over 1 beat
+      location.low to flat over 1 beat
+  after 9 bars
+    location.fader to full over 2 bars
+  after 11 bars
+    alone.filter to +30% over 4 bars
+  after 15 bars
+    on beat 4
+      alone.fader to off over 1 beat
+  after 18 bars
+    alone.stop
+  after 23 bars
+    tempo to 127 over 2 bars
+
+section "Take It Off"
+
+# https://www.youtube.com/watch?v=WYWpXkGjwcc
+prepare "Take It Off" as take_it on deck b
+  trim to -2.5db
+  low to off
+  filter to +55%
+  fader to off
+  cue at 0:04.8
+  mark 1:03.3 as build
+  mark 1:48.7 as ending
+
+at location.groove
+  take_it.play
+  after 1 bar
+    take_it.fader to full over 4 bars
+  after 11 bars
+    location.low to off over 1 beat
+    take_it.low to flat over 1 beat
+  after 12 bars
+    take_it.filter to +70% over 3 bars
+  after 15 bars
+    on beat 4
+      location.fader to off over 1 beat
+      take_it.filter to center over 1 beat
+  after 20 bars
+    location.stop
+
+at take_it.build
+  on beat 4
+    take_it.filter to +30% over 1 beat
+  after 4 bars
+    take_it.filter to +40% over 1 bar
+  after 7 bars
+    take_it.filter to +45% over 1 bar
+  after 16 bars
+    on beat 3
+      take_it.filter to center over 1 beat
+
+at take_it.ending
+  take_it.fader to 45% over 2 bars
+  after 2 bars
+    take_it.fader to off over 7 bars
+  after 9 bars
+    take_it.stop
