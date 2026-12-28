@@ -1,0 +1,244 @@
+import e2e
+
+e2e.test "The hardest parts of each mix in `mixes`, as a person would play them"
+  library "house, 126 bpm, 200 seconds", "techno, 126 bpm, 200 seconds"
+  press "tab"
+  key "q"
+  swipe right 0 up -30 over 0.2 seconds
+  key "a"
+  lift "tab"
+  key "2"
+  wait 1 second
+  key "c"
+  key "x"
+  wait 1 second
+  expect phase error == 0 within 0.001
+
+e2e.test "Slip the second song in: the filter closes while the loop shrinks under the same hand"
+  press "alt-5"
+  swipe right -110 up 0 over 0.2 seconds
+  lift "alt-5"
+  expect loop length on deck a == 1 beat
+  press "5"
+  press "t"
+  swipe right 0 up -50 over 1 bar
+  expect loop on deck a == 1 beat
+  swipe right -60 up 0 over 0.1 seconds
+  expect loop on deck a == 1/2 beat
+  expect filter on deck a == -25%
+  swipe right 0 up -100 over 1 bar
+  expect loop on deck a == 1/2 beat
+  expect filter on deck a == -75%
+  swipe right -60 up 0 over 0.1 seconds
+  expect loop on deck a == 1/4 beat
+  lift "t"
+  lift "5"
+  key "5"
+  expect loop on deck a == off
+  key "t"
+  key "t"
+  wait 1 beat
+
+e2e.test "Bring in only the drums: one deck rolls while the other's fader rises at its usual speed"
+  press "r"
+  swipe right 0 up -300 over 0.2 seconds
+  press "shift-b"
+  expect loop on deck b == 1/2 beat
+  swipe right 0 up 100 over 1 bar with shift
+  expect fader on deck a == 50%
+  expect loop on deck b == 1/2 beat
+  swipe right -60 up 0 over 0.1 seconds with shift
+  expect loop on deck b == 1/4 beat
+  expect fader on deck a == 50%
+  lift "shift-b"
+  expect loop on deck b == off
+  lift "r"
+
+e2e.test "Nor does a band killed with shift slow the fader"
+  press "shift"
+  press "e"
+  lift "shift"
+  press "f"
+  press "shift"
+  swipe right 0 up -100 over 0.2 seconds
+  expect fader on deck b == 75%
+  lift "f"
+  lift "shift"
+  lift "e"
+  key "f"
+  key "f"
+  key "r"
+  key "r"
+  wait 2 beats
+  expect fader on deck a == full
+  expect fader on deck b == full
+
+e2e.test "Rhyme Dust: the filter opens as the fader rises, and stops in the middle"
+  press "g"
+  swipe right 0 up 160 over 0.2 seconds
+  lift "g"
+  key "f"
+  key "f"
+  expect filter on deck b == +80%
+  expect fader on deck b == off
+  press "f"
+  press "g"
+  swipe right -400 up 0 over 2 bars
+  expect fader on deck b == full
+  expect filter on deck b == center
+  swipe right 40 up 0 over 0.2 seconds
+  expect filter on deck b == +20%
+  swipe right -40 up 0 over 0.2 seconds
+  lift "f"
+  lift "g"
+  expect filter on deck b == center
+
+e2e.test "Dancing: the same from the other side, with both going up"
+  press "g"
+  swipe right 0 up -80 over 0.2 seconds
+  lift "g"
+  key "f"
+  key "f"
+  press "f"
+  press "g"
+  swipe right 0 up 400 over 2 bars
+  expect fader on deck b == full
+  expect filter on deck b == center
+  lift "f"
+  lift "g"
+
+e2e.test "Trade the bass, and close the filter on what is leaving, in one slide"
+  key "d"
+  key "d"
+  press "e"
+  press "d"
+  press "t"
+  swipe right 325 up 0 over 1 bar
+  expect low on deck a == off
+  expect low on deck b == flat
+  expect filter on deck a < -90%
+  lift "t"
+  lift "d"
+  lift "e"
+  key "t"
+  key "t"
+  key "e"
+  key "e"
+  wait 2 beats
+
+e2e.test "Cut a voice in: the crossfader is flicked to the middle, or across, and cut back on the beat"
+  press "space"
+  key "q"
+  expect crossfader == a
+  swipe right 200 up 0 over 0.1 seconds
+  expect crossfader == center
+  key "q"
+  expect crossfader == a
+  wait 2 beats
+  key "a"
+  expect crossfader == b
+  wait 1/2 beat
+  key "q"
+  expect crossfader == a
+  lift "space"
+  key "space"
+  key "space"
+  wait 2 beats
+  expect crossfader == center
+
+e2e.test "Play a bar like an instrument: found once, a key is then played with shift, during a fade"
+  press "alt-d"
+  swipe right 0 up 84 over 0.5 seconds
+  lift "alt-d"
+  expect key on deck b == +5 semitones
+  key "alt-d"
+  key "alt-d"
+  expect key on deck b == 0 semitones
+  press "f"
+  swipe right 0 up -20 over 1 bar
+  press "shift"
+  press "alt"
+  press "d"
+  expect key on deck b == +5 semitones
+  swipe right 0 up -20 over 1 bar
+  expect key on deck b == +5 semitones
+  lift "d"
+  expect key on deck b == 0 semitones
+  expect fader on deck b == 90%
+  press "d"
+  expect key on deck b == +5 semitones
+  lift "d"
+  lift "alt"
+  lift "shift"
+  lift "f"
+  key "f"
+  key "f"
+  wait 2 beats
+
+e2e.test "A filter comes back for two beats in the same way"
+  press "g"
+  swipe right 0 up 120 over 0.2 seconds
+  lift "g"
+  key "g"
+  key "g"
+  wait 2 beats
+  expect filter on deck b == center
+  hold "shift-g" for 2 beats
+  expect filter on deck b == center
+  press "shift-g"
+  expect filter on deck b == +60%
+  lift "shift-g"
+  expect filter on deck b == center
+
+e2e.test "Me & U: the fader is cut on the offbeat, over and over, while the filter moves"
+  press "t"
+  press "shift"
+  press "f"
+  expect fader on deck b == off
+  swipe right 0 up 40 over 1 beat
+  expect filter on deck a == +20%
+  lift "f"
+  expect fader on deck b == full
+  wait 1 beat
+  press "f"
+  expect fader on deck b == off
+  lift "f"
+  expect fader on deck b == full
+  lift "shift"
+  lift "t"
+  key "t"
+  key "t"
+  wait 2 beats
+
+e2e.test "Give It To Me: a jump back of four bars keeps the beat"
+  press "alt-5"
+  swipe right 400 up 0 over 0.2 seconds
+  swipe right -110 up 0 over 0.2 seconds
+  lift "alt-5"
+  expect loop length on deck a == 4 bars
+  key "4"
+  key "4"
+  key "shift-4"
+  wait 2 beats
+  expect phase error == 0 within 0.01
+
+e2e.test "And it leaves in a short loop: an echo starts, and the fader closes under it"
+  press "alt-5"
+  swipe right -210 up 0 over 0.2 seconds
+  lift "alt-5"
+  key "5"
+  wait 1 beat
+  key "x"
+  press "alt"
+  key "t"
+  key "t"
+  lift "alt"
+  key "r"
+  key "r"
+  expect echo on deck a == 70%
+  expect fader on deck a == off
+  expect trim on deck a == 0db
+  wait 2 beats
+  expect peak on main > 5%
+  key "2"
+  expect play on deck a == off

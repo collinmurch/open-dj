@@ -12,24 +12,25 @@ e2e.test "Tempo, trim, the crossfader and the track itself can be ridden too"
   expect deck b == "techno"
 
 e2e.test "Tempo is heard, and eases back rather than lurching"
-  press "3"
+  press "alt-4"
   swipe right 0 up 100 over 0.2 seconds
-  lift "3"
+  lift "alt-4"
   expect tempo on deck a == +5% within 0.01
   expect bpm on deck a == 126 within 0.02
-  press "3"
+  press "alt-4"
   swipe right 0 up -8 over 0.2 seconds with shift
-  lift "3"
+  lift "alt-4"
   expect tempo on deck a == +4.9% within 0.01
-  key "shift-3"
+  key "alt-4"
+  key "alt-4"
   expect tempo on deck a > +2%
   expect tempo on deck a < +4.9%
   wait 0.5 seconds
   expect tempo on deck a == 0% within 0.0001
 
 e2e.test "Both tempos move together, and synced decks stay synced"
-  press "3"
-  press "c"
+  press "alt-4"
+  press "alt-v"
   swipe right 0 up 40 over 0.2 seconds
   expect tempo on deck a == +2% within 0.01
   expect tempo on deck b == +2% within 0.01
@@ -44,22 +45,27 @@ e2e.test "Both tempos move together, and synced decks stay synced"
   expect sync on deck b == on
   expect bpm on deck b == 120 within 0.02
   expect phase error == 0 within 0.0001
-  lift "3"
-  lift "c"
+  lift "alt-4"
+  lift "alt-v"
 
-e2e.test "Trims have nothing to trade"
-  # sideways does nothing.
-  press "4"
-  press "v"
+e2e.test "Trims move together, or apart but never past where they rest"
+  press "alt-r"
+  press "alt-f"
   swipe right 100 up 0 over 0.2 seconds
-  expect trim on deck a == 0db
-  swipe right 0 up -100 over 0.2 seconds
   expect trim on deck a == -6db
+  expect trim on deck b == 0db
+  swipe right -100 up 0 over 0.2 seconds
+  expect trim on deck a == 0db
   expect trim on deck b == -6db
-  lift "4"
-  lift "v"
-  key "shift-4"
-  key "shift-v"
+  swipe right 0 up -50 over 0.2 seconds
+  expect trim on deck a == -3db
+  expect trim on deck b == -9db
+  lift "alt-r"
+  lift "alt-f"
+  key "alt-r"
+  key "alt-r"
+  key "alt-f"
+  key "alt-f"
   wait 0.6 seconds
   expect trim on deck a == 0db
   expect trim on deck b == 0db
@@ -82,21 +88,26 @@ e2e.test "The crossfader goes the way the fingers go"
   expect crossfader == center within 0.1
 
 e2e.test "Shift does not hide a number key, whichever goes down first"
-  press "shift-4"
-  swipe right 0 up 40 over 0.2 seconds with shift
-  lift "shift-4"
-  expect trim on deck a == +0.6db
+  press "shift"
+  press "alt-4"
+  swipe right 0 up 40 over 0.2 seconds
+  lift "shift"
+  lift "alt-4"
+  expect tempo on deck a == +0.5% within 0.01
+  key "alt-4"
+  key "alt-4"
+  wait 0.6 seconds
 
 e2e.test "A stopped track is pulled like a record, and stays where it is left"
   key "1"
   key "z"
-  press "5"
+  press "4"
   swipe right -316 up 0 over 0.5 seconds
   expect position on deck a == 0:02 within 0.05
   swipe right 158 up 0 over 0.5 seconds
   expect position on deck a == 0:01 within 0.05
   expect peak on main > 5%
-  lift "5"
+  lift "4"
   wait 0.5 seconds
   wait 0.5 seconds
   expect held on deck a == off

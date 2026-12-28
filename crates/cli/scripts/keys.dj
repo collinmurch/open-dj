@@ -32,55 +32,64 @@ e2e.test "Playing and cueing happen as the key goes down"
 e2e.test "While a track plays its key only bends it, and never stops the music"
   # The waveform goes the way the fingers go: 100 pixels right is 25 ms, or a twentieth of a beat,
   # later.
-  press "b"
+  press "v"
   swipe right 100 up 0 over 1 second
   expect held on deck b == off
   expect gap on main < 5ms
-  lift "b"
+  lift "v"
   wait 0.5 seconds
   expect play on deck b == on
   expect phase error == -0.117 within 0.005
-  press "b"
+  press "v"
   swipe right -400 up 0 over 2 seconds with shift
-  lift "b"
+  lift "v"
   wait 0.5 seconds
   expect phase error == -0.067 within 0.005
 
 e2e.test "Fingers flung across it change the speed only so much"
-  press "5"
+  press "4"
   swipe right -2000 up 0 over 0.2 seconds
-  lift "5"
+  lift "4"
   wait 0.5 seconds
   expect phase error == -0.12 within 0.02
 
 e2e.test "A tap jumps four beats, and shift jumps back"
   wait 1 second
-  key "5"
+  key "4"
   expect position on deck a > 0:08.5
-  key "shift-5"
+  key "shift-4"
   expect position on deck a < 0:08
-  key "b"
+  key "v"
   expect position on deck b > 0:08.5
-  key "shift-b"
+  key "shift-v"
   expect position on deck b < 0:08
 
-e2e.test "A tap syncs; a hold that comes to nothing does not"
-  hold "3" for 1 second
-  expect sync on deck a == off
-  key "3"
+e2e.test "Sync and the headphones answer as the key goes down, however long it is held"
+  press "3"
+  expect sync on deck a == on
+  wait 1 second
+  lift "3"
   expect sync on deck a == on
   key "3"
   expect sync on deck a == off
   key "c"
   expect sync on deck b == on
   key "c"
-  key "4"
+  press "`"
+  key "q"
+  lift "`"
   expect monitor on deck a == on
-  key "4"
+  press "`"
+  key "q"
+  lift "`"
   expect monitor on deck a == off
-  key "v"
+  press "`"
+  key "a"
+  lift "`"
   expect monitor on deck b == on
-  key "v"
+  press "`"
+  key "a"
+  lift "`"
 
 e2e.test "With space down, q and a cut to one deck, and the fingers carry on from there"
   press "space"

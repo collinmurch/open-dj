@@ -38,25 +38,25 @@ e2e.test "Pressed again, the loop lets go"
   wait 5 seconds
   expect position on deck a < 0:07
   expect gap on main < 60ms
-  key "6"
+  key "5"
   expect loop on deck a == off
   wait 1 second
-  key "n"
+  key "b"
   expect loop on deck b == 1 bar
   click loop on deck b
   expect loop on deck b == off
 
 e2e.test "Moving the track ends a loop"
-  key "6"
-  expect loop on deck a == 1 bar
   key "5"
+  expect loop on deck a == 1 bar
+  key "4"
   expect loop on deck a == off
 
 e2e.test "The narrowest decks have room for it"
   grab left mixer edge
   move right -400 up 0 over 0.2 seconds
   release
-  key "6"
+  key "5"
   hover loop on deck b
   shot "narrow" of deck b
   drag filter on deck b to center

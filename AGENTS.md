@@ -55,10 +55,13 @@ It should feel like part of macOS, and respond at once. Each decision is made in
 - **`layout.rs`** sizes each `Pane`, from one table of their differences. **`panes.rs`** draws them.
 - **`tabs.rs`** decides which bottom tab is shown, and **`sidebar.rs`** draws them. To add one, start from `Tab`.
   Temporary tabs go under a `separator`.
-- **`dragging.rs`** has drag and drop, **`pointer.rs`** the mouse, **`hands.rs`** the trackpad, and
-  **`keyboard.rs`** the keys.
+- **`dragging.rs`** has drag and drop, **`pointer.rs`** the mouse, **`keyboard.rs`** the keys, and
+  **`hands.rs`** what they hold and how the trackpad moves it.
 - **`motion.rs`** has every duration, and the only ways to move. Input shows at once; only its aftermath fades
   (`Glow`), travels (`Glide`) or drops (`Peak`). Nothing bounces, and at rest nothing is drawn.
+- **`keys.rs`** has every key. A key does one thing, and a held key gives others a second meaning. Two hands must
+  be able to play anything, so a script can press only what a left hand can hold. Play the hard parts of a new mix
+  in `by_hand.dj`.
 - Use the same words on a control and in its tooltip, in macOS style: `Set Cue`, not `SET CUE`.
 
 ## Working on it

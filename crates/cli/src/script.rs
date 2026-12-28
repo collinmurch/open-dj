@@ -113,10 +113,14 @@ impl Script {
             }
             (e2e::PRESS, [Value::Text(key)]) => session.key_down(key),
             (e2e::LIFT, [Value::Text(key)]) => session.key_up(key),
-            (e2e::SWIPE | e2e::SWIPE_SHIFT, [Value::Number(right), Value::Number(up), long]) => {
+            (
+                e2e::SWIPE | e2e::SWIPE_SHIFT | e2e::SWIPE_STAY,
+                [Value::Number(right), Value::Number(up), long],
+            ) => {
                 let distance = (*right as f32, *up as f32);
                 let has_shift = say.pattern == e2e::SWIPE_SHIFT;
-                session.swipe(distance, session.seconds(long)?, has_shift)
+                let stays = say.pattern == e2e::SWIPE_STAY;
+                session.swipe(distance, session.seconds(long)?, has_shift, stays)
             }
             (e2e::MOVE, [Value::Number(right), Value::Number(up), long]) => {
                 session.move_by((*right as f32, *up as f32), session.seconds(long)?)

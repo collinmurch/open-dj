@@ -14,17 +14,59 @@ use std::{mem, path::PathBuf};
 
 impl Session {
     pub fn key_down(&mut self, key: &str) -> anyhow::Result<()> {
+        let (with, key) = split(key);
+        let keystroke = self.keystroke(with, key)?;
+        for key in with.into_iter().chain([key]) {
+            self.reach.press(key)?;
+        }
+        let Some(keystroke) = keystroke else {
+            return Ok(());
+        };
         self.input(PlatformInput::KeyDown(KeyDownEvent {
-            keystroke: keystroke(key)?,
+            keystroke,
             is_held: false,
             prefer_character_input: false,
         }))
     }
 
     pub fn key_up(&mut self, key: &str) -> anyhow::Result<()> {
-        self.input(PlatformInput::KeyUp(KeyUpEvent {
-            keystroke: keystroke(key)?,
-        }))
+        let (with, key) = split(key);
+        let keystroke = self.keystroke(with, key)?;
+        for key in with.into_iter().chain([key]) {
+            self.reach.lift(key);
+        }
+        let Some(keystroke) = keystroke else {
+            return Ok(());
+        };
+        self.input(PlatformInput::KeyUp(KeyUpEvent { keystroke }))
+    }
+
+    /// What macOS reports for a key, along with whatever else is down. It reports shift and option
+    /// only with others.
+    fn keystroke(&self, with: Option<&str>, key: &str) -> anyhow::Result<Option<Keystroke>> {
+        if MODIFIERS.contains(&key) {
+            return Ok(None);
+        }
+        let has = |modifier| with == Some(modifier) || self.reach.is_down(modifier);
+        let (shift, alt) = (has("shift"), has("alt"));
+        let (name, _) = KEYMAP
+            .iter()
+            .find(|(bound, _)| *bound == key)
+            .with_context(|| {
+                format!("{key:?} is not bound to anything; `dj map` lists the keys")
+            })?;
+        let symbol = match *name {
+            "1" => Some("!"),
+            "2" => Some("@"),
+            "3" => Some("#"),
+            "4" => Some("$"),
+            "5" => Some("%"),
+            _ => None,
+        };
+        let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
+        stroke.modifiers.shift = shift && symbol.is_none();
+        stroke.modifiers.alt = alt;
+        Ok(Some(stroke))
     }
 
     pub fn hover(&mut self, control: Control) -> anyhow::Result<()> {
@@ -93,17 +135,25 @@ impl Session {
         Ok(())
     }
 
-    /// Slides two fingers on the trackpad and lifts them. Coasts afterwards, like a real one.
+    /// Slides two fingers on the trackpad and lifts them, unless they stay. Coasts afterwards, like
+    /// a real one.
     pub fn swipe(
         &mut self,
         (right, up): (f32, f32),
         seconds: f64,
         shift: bool,
+        stays: bool,
     ) -> anyhow::Result<()> {
         const COASTING: u16 = 5;
+        ensure!(
+            !self.pressed && !self.reach.has_right_hand(),
+            "the right hand is not on the trackpad"
+        );
+        let shift = shift || self.reach.is_down("shift");
         self.recent = self.main.len();
         let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
         let step = point(px(right / f32::from(steps)), px(-up / f32::from(steps)));
+        let was_touching = mem::replace(&mut self.is_touching, stays);
         let mut scroll = |delta, touch_phase| {
             self.input(PlatformInput::Scroll(ScrollEvent {
                 position: self.pointer,
@@ -116,8 +166,13 @@ impl Session {
                 source: ScrollSource::Pointer,
             }))
         };
-        scroll(Point::default(), TouchPhase::Started)?;
+        if !was_touching {
+            scroll(Point::default(), TouchPhase::Started)?;
+        }
         (0..steps).try_for_each(|_| scroll(step, TouchPhase::Moved))?;
+        if stays {
+            return Ok(());
+        }
         scroll(Point::default(), TouchPhase::Ended)?;
         (0..COASTING).try_for_each(|_| scroll(step, TouchPhase::Moved))
     }
@@ -193,29 +248,12 @@ impl Session {
     }
 }
 
-/// What macOS reports for a key, which may follow `shift-` or `alt-`.
-fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
-    let (shift, alt, name) = match key.split_once('-') {
-        Some(("shift", name)) => (true, false, name),
-        Some(("alt", name)) => (false, true, name),
-        _ => (false, false, key),
-    };
-    let (name, _) = KEYMAP
-        .iter()
-        .find(|(bound, _)| *bound == name)
-        .with_context(|| format!("{key:?} is not bound to anything; `dj map` lists the keys"))?;
-    let symbol = match *name {
-        "1" => Some("!"),
-        "2" => Some("@"),
-        "3" => Some("#"),
-        "4" => Some("$"),
-        "5" => Some("%"),
-        "6" => Some("^"),
-        "7" => Some("&"),
-        _ => None,
-    };
-    let mut stroke = Keystroke::parse(symbol.filter(|_| shift).unwrap_or(name))?;
-    stroke.modifiers.shift = shift && symbol.is_none();
-    stroke.modifiers.alt = alt;
-    Ok(stroke)
+const MODIFIERS: [&str; 2] = ["shift", "alt"];
+
+/// A key, and what `shift-` or `alt-` before it holds.
+fn split(key: &str) -> (Option<&str>, &str) {
+    match key.split_once('-') {
+        Some((with, key)) if MODIFIERS.contains(&with) => (Some(with), key),
+        _ => (None, key),
+    }
 }

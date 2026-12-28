@@ -107,4 +107,18 @@ impl Control {
     pub fn resting_fraction(self) -> Option<f32> {
         Some(self.scale()?.fraction(self.rest()?) as f32)
     }
+
+    /// Where a flip sends a slider that is not there already: silent, or for an echo, ringing.
+    pub fn away(self) -> Option<f64> {
+        match self {
+            Self::Deck(_, DeckControl::Eq(_)) => Some((*range::EQ_DB.start()).into()),
+            Self::Deck(_, DeckControl::Fader) => Some(0.0),
+            Self::Deck(_, DeckControl::Echo) => Some(70.0),
+            _ => None,
+        }
+    }
+
+    pub fn away_fraction(self) -> Option<f32> {
+        Some(self.scale()?.fraction(self.away()?) as f32)
+    }
 }

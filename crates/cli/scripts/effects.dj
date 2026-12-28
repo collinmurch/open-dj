@@ -11,9 +11,9 @@ e2e.test "An echo carries a song out after its fader closes"
   wait 2 seconds
 
 e2e.test "The echo is heard over the closed fader, then dies away"
-  press "y"
+  press "alt-t"
   swipe right 0 up 300 over 0.3 seconds
-  lift "y"
+  lift "alt-t"
   expect echo on deck a > 60%
   drag fader on deck a to off
   wait 0.5 seconds
@@ -22,8 +22,8 @@ e2e.test "The echo is heard over the closed fader, then dies away"
   wait 1.5 seconds
   wait 0.5 seconds
   expect peak on main < 10%
-  key "y"
-  key "y"
+  key "alt-t"
+  key "alt-t"
   wait 1 second
   expect echo on deck a == off
   wait 0.5 seconds
@@ -33,9 +33,9 @@ e2e.test "The echo is heard over the closed fader, then dies away"
 e2e.test "Its key rides the pitch, a semitone at a time, and the beats go on as before"
   key "x"
   wait 1 second
-  press "m"
+  press "alt-d"
   swipe right 0 up 60 over 0.2 seconds
-  lift "m"
+  lift "alt-d"
   expect key on deck b > 0 semitones
   shot "higher" of deck b
   drag key on deck b to +5 semitones
@@ -43,36 +43,36 @@ e2e.test "Its key rides the pitch, a semitone at a time, and the beats go on as 
   wait 2 seconds
   expect phase error == 0 within 0.0001
   expect gap on main < 5ms
-  key "m"
-  key "m"
+  key "alt-d"
+  key "alt-d"
   expect key on deck b == 0 semitones
   drag key on deck a to -6 semitones
   expect key on deck a == -6 semitones within 0.72
-  press "7"
+  press "alt-e"
   swipe right 0 up 60 over 0.2 seconds
-  lift "7"
+  lift "alt-e"
   expect key on deck a > -5 semitones
-  key "7"
-  key "7"
+  key "alt-e"
+  key "alt-e"
   expect key on deck a == 0 semitones
 
 e2e.test "With shift, the loop key rolls while it is held"
   drag overview on deck a to 17%
   wait 1 second
-  press "shift-6"
+  press "shift-5"
   expect loop on deck a == 1/2 beat
   wait 2 seconds
   expect position on deck a < 0:11.8
   shot "rolling" of waveform on deck a, deck a
-  lift "shift-6"
+  lift "shift-5"
   expect loop on deck a == off
   expect position on deck a == 0:13.5 within 0.1
   expect phase error == 0 within 0.0001
 
 e2e.test "The echo key does the same on the other deck"
-  press "h"
+  press "alt-g"
   swipe right 0 up 60 over 0.2 seconds
-  lift "h"
+  lift "alt-g"
   expect echo on deck b > 10%
 
 e2e.test "The mouse moves them too, and a double click eases them back, fast at first"

@@ -6,6 +6,7 @@ use crate::{
     facts::{self, Facts, Heard},
     film::Film,
     raster::SoftwareRenderer,
+    reach::Reach,
     stage::Stage,
 };
 use anyhow::{Context as _, bail, ensure};
@@ -50,6 +51,10 @@ pub struct Session {
     size: Size<Pixels>,
     pointer: Point<Pixels>,
     pressed: bool,
+    /// The left hand, on the keyboard.
+    reach: Reach,
+    /// Fingers have stayed on the trackpad.
+    is_touching: bool,
     /// A file is being dragged in from another app.
     is_bringing: bool,
     is_redrawing: bool,
@@ -85,6 +90,8 @@ impl Session {
             size: WINDOW,
             pointer: Point::default(),
             pressed: false,
+            reach: Reach::default(),
+            is_touching: false,
             is_bringing: false,
             is_redrawing: false,
             output,
@@ -101,6 +108,8 @@ impl Session {
         self.renderer = renderer;
         self.size = WINDOW;
         self.pressed = false;
+        self.reach = Reach::default();
+        self.is_touching = false;
         self.is_bringing = false;
         self.settle()
     }

@@ -1,7 +1,12 @@
 //! Draws, grabs and moves sliders.
 
 use crate::{
-    Control, DeckControl, DjView, keys, motion::Glow, pointer::Grip, theme, widgets::key_hint,
+    Control, DeckControl, DjView,
+    keys::{self, Shortcut},
+    motion::Glow,
+    pointer::Grip,
+    theme,
+    widgets::key_hint,
 };
 use engine::{DeckCommand, Pace};
 use gpui::{
@@ -20,7 +25,7 @@ struct Track {
     filled: Range<f32>,
     fill: Hsla,
     handle: Hsla,
-    key: Option<&'static str>,
+    key: Option<Shortcut>,
     ink: Hsla,
 }
 
