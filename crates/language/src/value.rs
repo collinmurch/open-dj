@@ -1,6 +1,6 @@
-//! What stands for something in a line: how it is read, and the one way that it is written.
+//! Values in a line: how they are read, and the one way to write them.
 //!
-//! Reading is lenient, as whoever reads a line then compares it with how its values are written.
+//! Reading is lenient, since callers then compare the line with how its values are written.
 
 use crate::package::{Holds, Scale, Thing};
 use std::fmt;
@@ -8,11 +8,11 @@ use std::fmt;
 pub(crate) const BEATS_IN_A_BAR: f64 = 4.0;
 const MOST_BARS: f64 = 1_000.0;
 const MOST_SECONDS: f64 = 3_600.0;
-/// The smallest part of a beat.
+/// The finest division of a beat.
 const SMALLEST: u32 = 32;
-/// How far off a length may be from the part of a beat that it is.
+/// Tolerance when matching a length to a fraction of a beat.
 const EXACTLY: f64 = 1e-9;
-/// How far off lengths may be that should add up, such as thirds of a beat.
+/// Tolerance for lengths that should add up, such as thirds of a beat.
 pub(crate) const NEARLY: f64 = 1e-6;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,15 +24,14 @@ pub enum Value {
     Time(f64),
     Number(f64),
     Text(String),
-    /// Which deck, from 0.
+    /// From 0.
     Deck(usize),
-    /// A name that is new here, or of a mark in the song that the line is about.
+    /// A new name, or a mark in the line's song.
     Name(String),
     /// A mark, and the song it is in.
     Mark(String, String),
-    /// The name of a thing.
     Control(String),
-    /// What the control before it holds.
+    /// A value of the control before it.
     Level(Level),
 }
 
@@ -47,7 +46,7 @@ pub enum Level {
     Text(String),
 }
 
-/// So that what it holds can be compared.
+/// Lets values be compared.
 impl PartialEq for Scale {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
@@ -83,10 +82,10 @@ impl fmt::Display for Level {
     }
 }
 
-/// What a kind of value is read from: the words that are left, of which it takes some.
+/// A value, and how many words it took.
 type Read<T> = Result<(T, usize), String>;
 
-/// Some bars or beats, or also seconds.
+/// Bars or beats, or also seconds.
 pub(crate) fn duration(words: &[&str], has_seconds: bool) -> Read<Value> {
     let what = match has_seconds {
         true => "such as 1.5 seconds, 8 bars or 1/2 beat",
@@ -124,7 +123,7 @@ pub(crate) fn duration(words: &[&str], has_seconds: bool) -> Read<Value> {
     Ok((Value::Length(f64::from(over) / f64::from(under)), 2))
 }
 
-/// In the lowest terms.
+/// In lowest terms.
 fn fraction(beats: f64) -> Option<(u32, u32)> {
     (1..=SMALLEST).find_map(|under| {
         let over = beats * f64::from(under);
@@ -133,7 +132,7 @@ fn fraction(beats: f64) -> Option<(u32, u32)> {
     })
 }
 
-/// In bars if they are whole.
+/// In bars if whole.
 fn written_length(beats: f64) -> String {
     let bars = beats / BEATS_IN_A_BAR;
     match fraction(beats) {
@@ -174,11 +173,11 @@ fn written_time(seconds: f64) -> String {
     format!("{minutes}:{seconds:02}{rest}")
 }
 
-/// What a sign and digits come to, and nothing that only a computer calls a number.
+/// A sign and digits, without other notations that Rust parses, such as `1e3`.
 pub(crate) fn number(word: &str) -> Option<f64> {
     let digits = word.strip_prefix(['+', '-']).unwrap_or(word);
     let size = plain_number(digits)?;
-    // Never less than nothing by nothing.
+    // Avoids negative zero.
     Some(if word.starts_with('-') {
         0.0 - size
     } else {
@@ -198,7 +197,6 @@ pub(crate) fn deck(word: &str) -> Result<usize, String> {
     deck.ok_or_else(|| "the decks are a and b".into())
 }
 
-/// What is in quotes.
 pub(crate) fn text(word: &str, what: &str) -> Result<String, String> {
     let inside = word
         .strip_prefix('"')
@@ -207,7 +205,6 @@ pub(crate) fn text(word: &str, what: &str) -> Result<String, String> {
     Ok(inside.to_owned())
 }
 
-/// What a thing holds.
 pub(crate) fn level(words: &[&str], thing: &Thing) -> Read<Level> {
     let name = &thing.name;
     let word = words.first().copied().unwrap_or_default();
@@ -242,7 +239,7 @@ fn amount(words: &[&str], name: &str, scale: &'static Scale) -> Read<Level> {
     let is_digit = |c: char| c.is_ascii_digit() || "+-.".contains(c);
     let (digits, unit) = word.split_at(word.find(|c| !is_digit(c)).unwrap_or(word.len()));
     let (unit, used) = match scale.unit.strip_prefix(' ') {
-        // It may also be of one.
+        // The singular is allowed too.
         Some(own) if unit.is_empty() => match words.get(1) {
             Some(word) if own.strip_suffix('s').is_some_and(|one| one == *word) => (scale.unit, 2),
             Some(word) if *word == own => (scale.unit, 2),

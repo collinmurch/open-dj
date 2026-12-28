@@ -1,5 +1,4 @@
-//! The language's own words: what there is, and when things happen. They are declared like those of any
-//! package, but only `read` knows what goes under them.
+//! The language's own words, declared like a package's. Only `read` knows what goes under them.
 
 use crate::package::{Form, Moves, Package, Place};
 

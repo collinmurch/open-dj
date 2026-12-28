@@ -1,6 +1,4 @@
-//! The user's settings, in one place for all of the app.
-//!
-//! Whatever depends on a setting observes the store, and is told when the file says something new.
+//! The user's settings, in one place for the whole app. Whatever depends on one observes this.
 
 use anyhow::anyhow;
 use gpui::{App, Global, SharedString, prelude::*};
@@ -21,13 +19,13 @@ impl SettingsStore {
         cx.set_global(Self { path, current });
     }
 
-    /// Fails if the file cannot be read as it is now, and says why.
+    /// Fails, saying why, if the file cannot be read as it is now.
     pub(crate) fn get(cx: &App) -> anyhow::Result<&Settings> {
         let current = cx.global::<Self>().current.as_ref();
         current.map_err(|problem| anyhow!("{problem}"))
     }
 
-    /// Reads the file again. Observers hear of it only if it has changed.
+    /// Reads the file again. Observers are told only if it has changed.
     pub(crate) fn reload(cx: &App) {
         let path = cx.global::<Self>().path.clone();
         let read = cx.background_spawn(async move { shown(Settings::read(&path)) });
@@ -44,7 +42,7 @@ impl SettingsStore {
         }
     }
 
-    /// The file, for the user to edit. It is made again if it has been deleted since.
+    /// The file to edit, created again if it has been deleted.
     pub(crate) fn file(cx: &App) -> anyhow::Result<PathBuf> {
         let path = &cx.global::<Self>().path;
         settings::create(path)?;
@@ -52,7 +50,7 @@ impl SettingsStore {
     }
 }
 
-/// With a problem in the words that the user is to see.
+/// With any problem in words for the user.
 fn shown(read: anyhow::Result<Settings>) -> Result<Settings, SharedString> {
     read.map_err(|error| format!("{error:#}").into())
 }

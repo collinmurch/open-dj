@@ -8,10 +8,10 @@ use host::Speakers;
 use library::Library;
 use std::{cell::RefCell, env, fs, path::PathBuf, process::Command, rc::Rc, sync::Arc};
 
-/// Until a device is opened, which then sets its own.
+/// Until a device is opened, which sets its own.
 const STARTING_SAMPLE_RATE: f64 = 48_000.0;
 
-/// Files opened from the Finder, which may be before there is a window to open them in.
+/// Files opened from the Finder, perhaps before there is a window.
 #[derive(Default)]
 struct Opened {
     waiting: Vec<PathBuf>,
@@ -57,7 +57,7 @@ fn main() {
     });
 }
 
-/// The file at a `file://` address, in which some bytes are written as `%` and two digits.
+/// The path of a percent-encoded `file://` address.
 fn path_of(url: &str) -> Option<PathBuf> {
     let mut parts = url.strip_prefix("file://")?.split('%');
     let mut path = parts.next()?.as_bytes().to_vec();
@@ -72,7 +72,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
     let settings = home.join(".config/open-dj/settings.toml");
     app::init(settings.clone(), cx)?;
-    // Keys are held while the trackpad moves, and hiding the pointer at each repeat makes it flicker.
+    // Held keys repeat, and hiding the pointer each time would make it flicker.
     cx.set_cursor_hide_mode(CursorHideMode::Never);
     cx.set_window_appearance(Some(WindowAppearance::Dark));
     cx.on_window_closed(|cx, _| cx.quit()).detach();
@@ -83,7 +83,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
         PathBuf::from,
     );
     let state_path = support.join("state.json");
-    // Its name before the user had settings of their own.
+    // Its name before there was a settings file.
     fs::rename(support.join("settings.json"), &state_path).ok();
     let (remote, renderer) = host::link(STARTING_SAMPLE_RATE);
     let parts = Parts {
@@ -110,7 +110,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
             traffic_light_position: Some(TRAFFIC_LIGHTS),
         }),
         app_owns_titlebar_drag: true,
-        // Music goes on, and is watched, while another app is in front.
+        // Music plays, and is watched, while another app is in front.
         inactive_frame_interval: None,
         ..Default::default()
     };
@@ -149,7 +149,7 @@ fn start(opened: Rc<RefCell<Opened>>, cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Moves less if the user has asked the system for that. GPUI does not look.
+/// Follows the system's reduced motion setting, which GPUI does not read.
 fn follow_reduced_motion(cx: &mut App) {
     let read = cx.background_spawn(async {
         let mut defaults = Command::new("/usr/bin/defaults");

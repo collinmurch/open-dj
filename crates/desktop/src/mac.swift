@@ -1,10 +1,10 @@
-// What `mac.rs` asks of macOS. Each function here is declared there too.
+// The macOS calls that `mac.rs` uses. Each is declared there too.
 
 import AppKit
 import MediaPlayer
 
-/// Writes the path of the app that opens a double click on `file` into `app`, which has room for `size`
-/// bytes. Returns whether there is one.
+/// Writes the path of the default app for `file` into `app`, which has room for `size` bytes.
+/// Returns whether there is one.
 @_cdecl("desktop_app_for")
 public func appFor(file: UnsafePointer<CChar>, app: UnsafeMutablePointer<CChar>, size: Int) -> Bool {
     let file = URL(fileURLWithPath: String(cString: file))
@@ -12,7 +12,7 @@ public func appFor(file: UnsafePointer<CChar>, app: UnsafeMutablePointer<CChar>,
     return found.path.withCString { strlcpy(app, $0, size) < size }
 }
 
-/// Calls `heard` with the number of each media key that is pressed, from now on.
+/// Calls `heard` with the number of each media key pressed.
 @_cdecl("desktop_hear_keys")
 public func hearKeys(heard: @escaping @convention(c) (UInt8) -> Void) {
     let center = MPRemoteCommandCenter.shared()
@@ -26,7 +26,7 @@ public func hearKeys(heard: @escaping @convention(c) (UInt8) -> Void) {
     }
 }
 
-/// Says that `title` is playing, or is paused, or without one, that nothing is.
+/// Reports `title` as playing or paused. Without a title, nothing is playing.
 @_cdecl("desktop_show")
 public func show(title: UnsafePointer<CChar>?, isPaused: Bool) {
     let center = MPNowPlayingInfoCenter.default()

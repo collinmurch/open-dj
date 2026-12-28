@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 /// Peak level of each `Band` over time, scaled so the loudest peak is 255.
 #[derive(Debug)]
 pub struct Waveform {
-    /// The peaks, then the same at half the detail, and half again, down to a single bin.
+    /// The peaks, then repeatedly at half the detail, down to one bin.
     levels: Vec<Vec<[u8; 3]>>,
 }
 
@@ -47,11 +47,11 @@ impl Waveform {
     }
 
     /// The loudest level of each band between two times, from 0 to 1. Silent outside the track.
-    /// Quick however long the span: a long one is read from coarser levels, and so may take in a
-    /// little of what surrounds it.
+    /// Long spans use coarser levels, which is fast but may include a little of what surrounds
+    /// them.
     pub fn peaks(&self, from: f64, to: f64) -> [f32; 3] {
         let span = (to - from) * Self::BINS_PER_SECOND;
-        // Four or more bins to a span, so its ends are read to within a quarter.
+        // At least four bins per span, so that its ends are accurate to a quarter.
         let detail = ((span / 4.0).max(1.0).log2() as usize).min(self.levels.len() - 1);
         let bins = &self.levels[detail];
         let scale = Self::BINS_PER_SECOND / f64::from(1u32 << detail);

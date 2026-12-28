@@ -1,4 +1,4 @@
-//! Choosing where sound goes, and keeping it going as devices come and leave.
+//! Chooses where sound goes, and follows devices as they come and go.
 
 use crate::{Bus, DjView};
 use gpui::{AppContext as _, Context, SharedString, Task};
@@ -13,7 +13,6 @@ pub struct Outputs {
     wanted: Route,
     playing: Option<Route>,
     watch: Task<()>,
-    /// The bus whose list of outputs is open.
     menu: Option<Bus>,
 }
 
@@ -57,7 +56,7 @@ impl Outputs {
         playing.is_some_and(|route| route.headphones.is_some())
     }
 
-    /// The names of the outlets a bus could use now. The first leaves it to the system, or off.
+    /// The outlets a bus can use. The first means the system's choice, or off.
     pub fn choices(&self, bus: Bus) -> Vec<Choice> {
         let available = self.wanted.available(&self.connected);
         let default = self.connected.iter().find(|output| output.is_default);
@@ -70,7 +69,7 @@ impl Outputs {
             ),
             Bus::Headphones => (available.headphones.as_ref(), "No headphones".into()),
         };
-        // With only one place to play, the room has it.
+        // With only one outlet, the room has it.
         let offered = match (bus, self.connected.as_slice()) {
             (Bus::Headphones, [_]) => &[],
             (_, connected) => connected,
@@ -105,7 +104,7 @@ impl Outputs {
         }
     }
 
-    /// Fixes where the room plays, away from the headphones. The system moves its own output to
+    /// Fixes where the room plays, away from the headphones. macOS moves its own output to
     /// headphones as they connect, so following it would send them the room's sound.
     fn settle_room(&mut self, headphones: Option<&Outlet>) {
         let room = self.wanted.room(&self.connected);
@@ -122,7 +121,7 @@ impl Outputs {
         let route = self.wanted.available(&self.connected);
         let mut connected = self.connected.iter();
         let (output, none) = match bus {
-            // Only the menu says if it is the system's choice, as there is little room for names.
+            // Only the menu says whether it is the system's choice, as space is short.
             Bus::Main => (
                 connected.find(|output| match &route.main {
                     Some(outlet) => output.outlet == *outlet,
@@ -151,7 +150,7 @@ impl DjView {
         self.watch_outputs(cx);
     }
 
-    /// Plays through whatever is wanted and connected, from now on.
+    /// Keeps playing through whatever is wanted and connected.
     pub(crate) fn watch_outputs(&mut self, cx: &mut Context<Self>) {
         let audio = self.outputs.audio.clone();
         self.outputs.watch = cx.spawn(async move |view, cx| {
@@ -186,7 +185,7 @@ impl DjView {
         });
     }
 
-    /// The route to change to, if what is connected calls for a change.
+    /// The new route, if a change of devices calls for one.
     fn reroute(&mut self, connected: Vec<Output>, cx: &mut Context<Self>) -> Option<Route> {
         let outputs = &mut self.outputs;
         if outputs.connected != connected {

@@ -1,49 +1,47 @@
-//! What a mix does, one thing after another, and whether that could go as written.
+//! Turns a mix into steps, and checks that they can be performed.
 
 use crate::{Control, DeckControl, mixing};
 use engine::{DeckCommand, DeckId, Moment, Pace, Step};
 use language::{Does, Error, Grammar, Package, Say, Shade};
 use std::ops::Range;
 
-/// How far off lengths may be that should add up, such as thirds of a beat.
+/// Tolerance for lengths that should add up, such as thirds of a beat.
 const NEARLY: f64 = 1e-6;
 
-/// A mix, ready to perform.
 #[derive(Clone, Debug)]
 pub struct Mix {
     pub text: Vec<String>,
     pub lines: Vec<Line>,
-    /// What some parts of each row of the text are.
+    /// Highlights in each row.
     pub(crate) shades: Vec<Vec<(Range<usize>, Shade)>>,
 }
 
-/// One thing that a mix does, or waits for.
 #[derive(Clone, Debug)]
 pub struct Line {
     pub act: Act,
-    /// What to watch while it happens.
+    /// Controls to highlight while it happens.
     pub shows: Vec<Control>,
-    /// For how long that goes on.
+    /// How long that takes.
     pub pace: Pace,
-    /// Where it is in the text, counted from 0.
+    /// Row in the text, from 0.
     pub row: usize,
-    /// It waits for a moment that is written there, not for the end of something.
+    /// Whether it waits for a moment written there, not for something to end.
     pub(crate) is_moment: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Act {
-    /// Puts the track with this title on a deck.
+    /// Loads the track with this title.
     Load(DeckId, String),
     Step(Step),
-    /// Up to the package that has it, when the mix gets there.
+    /// Passed to its package when the mix gets there.
     Say(Say),
-    /// The same, with all that is under it.
+    /// The same, with everything under it.
     Block(Say, Vec<Say>),
 }
 
 impl Act {
-    /// The deck whose song it is about.
+    /// The deck of the song it is about.
     pub(crate) fn deck(&self) -> Option<DeckId> {
         match self {
             Self::Load(deck, _) | Self::Step(Step::Deck(deck, _)) => Some(*deck),
@@ -58,13 +56,13 @@ impl Line {
     }
 }
 
-/// Every word that a mix can have, with those of `packages` once they are imported.
+/// Every word of mixes, including those of `packages` once imported.
 pub fn grammar(packages: Vec<Package>) -> Result<Grammar, String> {
     Grammar::new(mixing::package(), packages)
 }
 
 impl Mix {
-    /// With only the words that any mix has.
+    /// With only the words that every mix has.
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         let grammar = grammar(Vec::new()).map_err(anyhow::Error::msg)?;
         Ok(Self::parse_with(text, &grammar)?)
@@ -86,14 +84,12 @@ impl Mix {
     }
 }
 
-/// Turns what was written into what happens.
 struct Writer<'a> {
     songs: &'a [language::Song],
     lines: Vec<Line>,
     progress: Progress,
-    /// Which decks have been given a song.
+    /// Decks that have been given a song.
     is_used: [bool; 2],
-    /// What was last asked of all songs.
     tempo: Option<Step>,
 }
 
@@ -165,7 +161,7 @@ impl<'a> Writer<'a> {
                 ));
             }
             Does::Block(say, says) => {
-                // Anything may have been done to the decks by then.
+                // Anything may have happened to the decks by then.
                 self.progress = Progress::default();
                 plain(Act::Block(say, says))
             }
@@ -173,7 +169,7 @@ impl<'a> Writer<'a> {
         self.add(line)
     }
 
-    /// Loading a song leaves its deck as it was, but for its tempo. All songs go at the same one, so it
+    /// Loading a song keeps the deck's settings, except the tempo. All songs share one, so it
     /// follows the other if there is one.
     fn settle_in(&mut self, deck: DeckId) -> Vec<Step> {
         self.is_used[deck as usize] = true;
@@ -198,15 +194,15 @@ impl<'a> Writer<'a> {
 /// How far a mix has got, as far as reading it can tell, to find what would go wrong.
 #[derive(Debug, Default)]
 struct Progress {
-    /// `None` while nobody can tell.
+    /// `None` if unknown.
     playing: [Option<bool>; 2],
     looping: [bool; 2],
-    /// How far into each song it surely is, in seconds, while that can be told.
+    /// How far into each song it surely is, in seconds, if known.
     reached: [Option<f64>; 2],
     beats: f64,
-    /// The controls that have been put somewhere since time last went by, and which row says so.
+    /// Controls set since time last passed, and the row that did it.
     put: Vec<(Control, usize)>,
-    /// The controls on their way somewhere, or held there, until when, and which row says so.
+    /// Controls moving or held, until when, and the row that did it.
     moving: Vec<(Control, f64, usize)>,
 }
 
@@ -232,7 +228,7 @@ impl Progress {
                     (Some(false), _) => "it is not playing",
                     (_, true) => "it is going round a loop",
                     _ if is_past => "it is past there already",
-                    // How many beats go by until then depends on the song.
+                    // How many beats that takes depends on the song.
                     _ => {
                         *reached = reached.map(|_| *time);
                         self.moving.clear();

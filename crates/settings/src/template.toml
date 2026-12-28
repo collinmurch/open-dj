@@ -1,7 +1,7 @@
-# Settings for Open DJ. Save this file and go back to the app, and it follows.
-# A folder is written in full, or from ~, and includes every folder within it.
+# Open DJ settings. Changes apply when you save this file and return to the app.
+# Folders are full paths, or start with ~. Their subfolders are included.
 
-# Which version of these settings this file is written for.
+# The version of this file's format.
 version = 1
 
 [library]
@@ -9,9 +9,8 @@ version = 1
 folder = "~/Music"
 
 [mixes]
-# Where your mixes are. Unless you say, they are looked for among your music.
+# Where your mixes are. By default, the music folder.
 # folder = "~/Music/Mixes"
 
-# Clicking a line of a mix goes to this many whole seconds before it, to hear what leads up to it. With 0,
-# it goes to the line itself.
+# Clicking a line of a mix starts this many whole seconds before it.
 lead_time = 5

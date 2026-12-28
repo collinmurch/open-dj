@@ -1,10 +1,9 @@
-//! Compiles the Swift half, with the compiler that comes with Apple's command line tools, which Rust
-//! needs too.
+//! Compiles the Swift half with Apple's command line tools, which Rust needs too.
 
 use std::{env, fs, path::Path, process::Command};
 
 const SOURCE: &str = "src/mac.swift";
-/// The oldest macOS that Rust builds for.
+/// The oldest macOS that Rust targets.
 const OLDEST: &str = "11.0";
 
 fn xcrun() -> Command {
@@ -27,7 +26,7 @@ fn main() {
         .args(["swiftc", SOURCE, "-O", "-swift-version", "5"])
         .args(["-parse-as-library", "-emit-library", "-static"])
         .args(["-module-name", "DesktopMac"])
-        // It uses nothing that Swift has to bring along for an older system.
+        // Nothing here needs Swift's libraries for older systems.
         .args(["-runtime-compatibility-version", "none"])
         .args(["-target", &format!("{machine}-apple-macosx{oldest}")])
         .args(["-module-cache-path", &modules])
@@ -36,12 +35,12 @@ fn main() {
         .status()
         .expect("Swift comes with Xcode, or with `xcode-select --install`");
     assert!(status.success(), "{SOURCE} does not compile");
-    // All of Apple's headers, read once and never again.
+    // A large cache of Apple's headers, never reused.
     fs::remove_dir_all(modules).expect("Swift has just made it");
     println!("cargo::rustc-link-search=native={output}");
     println!("cargo::rustc-link-lib=static=desktop_mac");
 
-    // Swift's own libraries are a part of macOS. This is where the linker finds out about them.
+    // Swift's own libraries are part of macOS. This tells the linker where.
     let sdk = xcrun().arg("--show-sdk-path").output();
     let sdk = sdk.expect("xcrun has just worked").stdout;
     let sdk = String::from_utf8_lossy(&sdk);

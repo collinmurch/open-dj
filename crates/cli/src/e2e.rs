@@ -1,5 +1,5 @@
-//! What a script can say beside a mix: hands, devices and checks. Mixes have it once they
-//! `import e2e`.
+//! What scripts can say besides mixing: hands, devices and checks. Mixes have it once they `import
+//! e2e`.
 
 use app::Control;
 use language::{Form, Grammar, Holds, Moves, Package, Place, Thing};
@@ -58,7 +58,7 @@ const fn form(pattern: &'static str, example: &'static str, about: &'static str)
     }
 }
 
-/// It takes no time, so it can also be somewhere in a mix.
+/// Takes no time, so it is allowed in a mix too.
 const fn check(pattern: &'static str, example: &'static str, about: &'static str) -> Form {
     Form {
         places: &[Place::Block, Place::Moment],
@@ -238,7 +238,6 @@ pub fn package() -> Package {
     }
 }
 
-/// All that a script can say.
 pub fn grammar() -> anyhow::Result<Grammar> {
     app::grammar(vec![package()]).map_err(anyhow::Error::msg)
 }

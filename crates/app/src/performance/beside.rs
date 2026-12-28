@@ -1,12 +1,11 @@
-//! What is said beside the rows of a mix: when they happen, and which round it is.
+//! What is shown beside the rows of a mix: times and rounds.
 
 use super::Performance;
 use crate::mix::Line;
 use gpui::SharedString;
 
 impl Performance {
-    /// When in the mix the moment comes that a row waits for. Beside the marked row, how long is left until
-    /// then instead, unless no time goes by.
+    /// When a row's moment comes. For the marked row, the time left until then, unless paused.
     pub(crate) fn time_beside(&self, row: usize, is_paused: bool) -> Option<SharedString> {
         let page = self.page.as_ref()?;
         let timeline = page.timeline.as_ref()?;
@@ -28,7 +27,7 @@ impl Performance {
         Some(clock(timeline.time(*next.or(moments.last())?)?).into())
     }
 
-    /// Whether nothing comes of a row, or for one that says when, of anything that happens then.
+    /// Whether a row does nothing, nor anything at its moment.
     pub(crate) fn is_row_cancelled(&self, row: usize) -> bool {
         let Some(page) = &self.page else {
             return false;
@@ -43,7 +42,6 @@ impl Performance {
         !rows.is_empty() && rows.iter().all(is_cancelled)
     }
 
-    /// Which round it is, beside a row whose rounds are going by.
     pub(crate) fn round_beside(&self, row: usize) -> Option<SharedString> {
         let part = self.page.as_ref()?.outline.parts.get(row)?;
         let (rounds, now) = (&part.moments, self.marked());

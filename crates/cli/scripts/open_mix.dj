@@ -20,7 +20,7 @@ e2e.test "A mix begins the same however the decks were left"
   expect play on deck b == off
   expect sync on deck b == on
   expect crossfader == center
-  # Which decks are in the headphones is not up to the mix.
+  # The mix does not change which decks are in the headphones.
   expect monitor on deck b == on
 
 e2e.test "A song prepared while another plays comes in on its beat"

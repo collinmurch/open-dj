@@ -1,4 +1,4 @@
-//! What is learned from files: which tracks there are, and what is in them.
+//! Finds tracks, and reads them.
 
 use crate::{DjView, list::List, settings_store::SettingsStore, tabs::Tab, waveform::Drawn};
 use analysis::Waveform;
@@ -14,27 +14,23 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-/// The music there is, and what is known of it.
 pub(crate) struct Music {
     /// Used only on background threads.
     library: Arc<Mutex<Library>>,
     /// Where `~` is.
     home: PathBuf,
-    /// The folder that `list` is from, but for what was added to it.
+    /// The folder that `list` came from, before files were added.
     folder: Option<PathBuf>,
     pub(crate) list: List<Entry>,
-    /// How many tracks are still to be read.
     unread: usize,
-    /// How to draw every track read for a deck so far, without its sound, which is nearly all of its
-    /// size and only for the engine.
+    /// Waveforms of every track read for a deck. The sound, which is most of a track's size, is
+    /// only kept for the engine.
     drawn: HashMap<TrackId, Drawn>,
-    /// What is on its way to each deck.
     loading: [Option<Task<()>>; 2],
-    /// Replacing this cancels whatever the library was still working through.
+    /// Replacing this cancels the library's remaining work.
     job: Task<()>,
-    /// Adding files from outside to it.
     adding: Task<()>,
-    /// Looking for what is in a folder, so `list` is out of date.
+    /// A folder is being scanned, so `list` is out of date.
     is_scanning: bool,
 }
 
@@ -62,7 +58,7 @@ impl Music {
         self.is_scanning
     }
 
-    /// Whatever is on its way to a deck does not get there.
+    /// Cancels whatever is loading on the decks.
     pub(crate) fn stop_loading(&mut self) {
         self.loading = [None, None];
     }
@@ -79,7 +75,6 @@ impl Music {
 }
 
 impl DjView {
-    /// Asks for a file, or a folder, and does something with it.
     pub(crate) fn choose(
         &mut self,
         is_folder: bool,
@@ -111,7 +106,7 @@ impl DjView {
         self.choose(false, "Load", Self::load_mix, cx);
     }
 
-    /// Does whatever the user's settings now say otherwise. Until they can be read, nothing changes.
+    /// Applies changed settings. While they cannot be read, nothing changes.
     pub(crate) fn follow_settings(&mut self, cx: &mut Context<Self>) {
         let settings = match SettingsStore::get(cx) {
             Ok(settings) => settings.clone(),
@@ -132,7 +127,6 @@ impl DjView {
         cx.notify();
     }
 
-    /// Opens a file in the user's text editor.
     pub(crate) fn edit(&self, file: PathBuf, cx: &mut Context<Self>) {
         let desktop = self.system.desktop.clone();
         let edit = cx.background_spawn(async move { desktop.edit(&file) });
@@ -164,8 +158,7 @@ impl DjView {
         });
         self.music.job = cx.spawn(async move |view, cx| {
             let found = find.await;
-            // Apart from finding them, as another folder may have been opened meanwhile, and this be
-            // cancelled.
+            // Separate from the search, since opening another folder meanwhile cancels this.
             let entries = cx.background_spawn(async move {
                 let mut library = lock(&library);
                 library.replace(&found?)?;
@@ -187,14 +180,14 @@ impl DjView {
         });
     }
 
-    /// A folder is opened and a mix is loaded. Music is added to the library, and put on the deck it
-    /// was dropped on.
+    /// Opens a folder or a mix. Adds music to the library, and loads it on the deck it was dropped
+    /// on.
     pub fn open_paths(&mut self, paths: &[PathBuf], deck: Option<DeckId>, cx: &mut Context<Self>) {
         if let Some(mix) = paths.iter().find(|path| library::is_mix(path)) {
             return self.load_mix(mix.clone(), cx);
         }
         let (library, paths) = (self.music.library.clone(), paths.to_vec());
-        // What is being looked through replaces everything, so this has to come after.
+        // A scan replaces the whole list, so wait for it.
         let scan = match self.music.is_scanning {
             true => mem::replace(&mut self.music.job, Task::ready(())),
             false => Task::ready(()),
@@ -228,7 +221,7 @@ impl DjView {
         self.music.list.replace(entries);
 
         let library = self.music.library.clone();
-        // One at a time, as each is held in memory, decoded, while it is read.
+        // One at a time, since each is decoded in memory.
         self.music.job = cx.spawn(async move |view, cx| {
             for entry in unread {
                 let (library, id) = (library.clone(), entry.id);
@@ -283,7 +276,7 @@ impl DjView {
     }
 
     pub(crate) fn load_selected(&mut self, id: DeckId, cx: &mut Context<Self>) {
-        // Out of sight, the track that is selected is not what anyone means.
+        // The selected track only counts while it is in sight.
         if self.tab() != Tab::Mixes
             && let Some(entry) = self.selected().cloned()
         {
@@ -309,7 +302,7 @@ impl DjView {
         self.music.loading[id as usize].is_some()
     }
 
-    /// Reads a track, unless the engine still has it, and learns how to draw it.
+    /// Reads a track, unless the engine still has it, and prepares its waveform.
     pub(crate) fn track(
         &self,
         entry: Entry,
@@ -330,7 +323,7 @@ impl DjView {
         })
     }
 
-    /// A track can be played while this goes on.
+    /// The track can play while this runs.
     fn learn_to_draw(&self, track: Arc<Track>, cx: &mut Context<Self>) {
         if self.music.drawn.contains_key(&track.id) {
             return;
@@ -351,7 +344,7 @@ impl DjView {
         .detach();
     }
 
-    /// A track without its sound, which need not be read again to know the rest.
+    /// A track without its sound, from what is already known if possible.
     pub(crate) fn outline(
         &self,
         entry: Entry,
@@ -368,7 +361,7 @@ impl DjView {
         })
     }
 
-    /// How to draw the track on a deck.
+    /// The waveform of a deck's track.
     pub(crate) fn drawn(&self, id: DeckId) -> Option<Drawn> {
         let track = self.snapshot.deck(id).track?;
         self.music.drawn.get(&track).cloned()
@@ -380,9 +373,8 @@ impl DjView {
     }
 }
 
-/// What opening something from outside comes to.
 enum Added {
-    /// Not added, but to be opened instead of what is there.
+    /// To be opened instead of the current folder.
     Folder(PathBuf),
     Tracks {
         entries: Vec<Entry>,
@@ -413,7 +405,7 @@ fn add(library: &Mutex<Library>, paths: &[PathBuf]) -> anyhow::Result<Added> {
     })
 }
 
-/// Reads a file, and remembers for next time what that teaches.
+/// Reads a file, and stores what that teaches for next time.
 fn read(library: &Mutex<Library>, entry: &Entry) -> anyhow::Result<Track> {
     let known = lock(library).outline(entry.id)?;
     let is_known = known.is_some();

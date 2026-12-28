@@ -2,7 +2,7 @@ use crate::rig::{Rig, peak, steady, tone, track};
 use engine::{DeckCommand::*, DeckId::*, Frame, Pace};
 
 const RATE: f64 = 48_000.0;
-/// Of a track at 120 beats per minute.
+/// At 120 BPM.
 const BEAT: f64 = 0.5;
 
 fn playing(wave: impl Fn(f64) -> Frame) -> Rig {
@@ -65,7 +65,7 @@ fn a_roll_returns_to_where_the_track_would_have_been() {
     rolled.run(0.7);
     let deck = rolled.engine.snapshot().decks[0];
     assert!(deck.looping.is_some() && deck.position < 1.3);
-    // Shorter, it is still the same roll.
+    // Shortening it continues the same roll.
     rolled.send(A, [Roll(Some(0.25))]);
     rolled.run(0.4);
     rolled.send(A, [Roll(None)]);

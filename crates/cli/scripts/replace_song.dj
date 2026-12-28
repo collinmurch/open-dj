@@ -1,7 +1,7 @@
 import e2e
 
 e2e.test "Another song can be put on a deck of a mix"
-  # What the mix says of the one that is gone is cancelled, until it puts the next one there.
+  # The mix's lines about the replaced song are cancelled, until it loads the next one there.
   library "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds", "Low Tide, 120 bpm, 60 seconds"
   perform "mixes/three_songs.dj"
   wait 3 seconds

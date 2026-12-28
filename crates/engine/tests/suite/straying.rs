@@ -1,4 +1,4 @@
-//! What hands do to a mix, and how that is undone.
+//! What hands do to a mix, and undoing it.
 
 use crate::rig::{Rig, peak, place, rehearse, steady, tone};
 use engine::{
@@ -21,8 +21,8 @@ fn song(id: u64, bpm: f64, first: f64) -> Arc<Track> {
     ))
 }
 
-/// Beats last half a second. A plays alone, B joins it at 4 seconds, A leaves at 10 and another song
-/// takes its deck, which plays from 14.
+/// Beats last half a second. A plays alone, B joins at 4 seconds, A leaves at 10, and a new song on
+/// A's deck plays from 14.
 static MIX: LazyLock<Vec<Step>> = LazyLock::new(|| {
     vec![
         Step::Deck(A, Load(song(1, 120.0, 0.0))),
@@ -61,7 +61,7 @@ fn now(rig: &Rig) -> Snapshot {
     rig.engine.snapshot()
 }
 
-/// But for rounding errors.
+/// Up to rounding errors.
 fn assert_same(rig: &Rig, other: &Rig, about: &str) {
     let (mut one, other) = (place(rig), place(other));
     let near = |one: &mut f64, other: f64| {
@@ -95,14 +95,14 @@ fn a_hand_on_one_deck_leaves_the_mix_going() {
     assert_eq!(other.decks.map(|deck| deck.playing), [false, true]);
     assert_eq!(one.performed, other.performed);
     assert_eq!(one.waited, other.waited);
-    // Moments that wait for the stopped song come when they would have, and it stays stopped.
+    // Moments that wait for the stopped song still come on time, and it stays stopped.
     straight.run(3.5);
     rig.run(3.5);
     let (one, other) = (now(&straight), now(&rig));
     assert_eq!((one.performed, other.performed), (10, 10));
     assert!(!other.decks[0].playing);
     assert_eq!(one.crossfader, other.crossfader);
-    // Then the mix says something of that deck, and has it back.
+    // The mix takes the deck back once it next mentions it.
     straight.run(6.0);
     rig.run(6.0);
     assert!(!now(&rig).strays);
@@ -112,7 +112,7 @@ fn a_hand_on_one_deck_leaves_the_mix_going() {
 #[test]
 fn a_mix_takes_a_deck_back_as_it_plays_it() {
     let (mut straight, mut rig) = (after(1.0), after(1.0));
-    // Before its time, and somewhere else.
+    // Started early, and from elsewhere.
     rig.send(B, [SeekSeconds(20.0), TogglePlay]);
     rig.run(2.0);
     straight.run(2.0);
@@ -125,8 +125,8 @@ fn a_mix_takes_a_deck_back_as_it_plays_it() {
     assert_same(&rig, &straight, "");
 }
 
-/// Played first, it leads, and what is played next is lined up with it. Once the mix plays it, it follows
-/// as written, still in step, and only a reset moves the song that is heard.
+/// Played first, it leads, and the next song lines up with it. Once the mix plays it, it follows as
+/// written, still in step, and only a reset moves the audible song.
 #[test]
 fn a_deck_that_was_started_early_follows_again() {
     let (mut straight, mut rig) = (after(1.0), after(1.0));
@@ -155,17 +155,17 @@ fn a_replaced_song_is_not_told_what_was_for_the_other() {
     assert_eq!(strayed.decks.map(|deck| deck.replaced), [true, false]);
     assert!(now(&straight).decks[0].eq_db[0] < -20.0);
     assert_eq!(strayed.decks[0].eq_db[0], 0.0);
-    // What is not about that song goes on.
+    // Steps about anything else still happen.
     assert_eq!(strayed.crossfader, now(&straight).crossfader);
     assert_eq!(strayed.performed, now(&straight).performed);
-    // Until the mix loads the next one there.
+    // Until the mix loads the next song there.
     straight.run(1.0);
     rig.run(1.0);
     let back = now(&rig);
     assert_eq!(back.decks[0].track, Some(TrackId(3)));
     assert_eq!(back.decks.map(|deck| deck.replaced), [false, false]);
     assert!(!back.decks[0].playing);
-    // The other song had followed the one that is gone, and still has its tempo.
+    // The other song had followed the replaced one, and keeps its tempo.
     assert!((back.decks[1].bpm.unwrap() - 128.0).abs() < 0.01);
     assert!(back.strays);
     rig.set([Command::Restore]);
@@ -173,7 +173,7 @@ fn a_replaced_song_is_not_told_what_was_for_the_other() {
     assert!(!back.strays && (back.decks[1].bpm.unwrap() - 120.0).abs() < 0.01);
 }
 
-/// Until the mix moves it, or it is put back.
+/// Until the mix moves it, or it is reset.
 #[test]
 fn a_slider_stays_where_a_hand_puts_it() {
     let mut rig = after(1.0);
@@ -185,7 +185,7 @@ fn a_slider_stays_where_a_hand_puts_it() {
     assert!(!now(&rig).strays);
     assert_eq!(now(&rig).crossfader, 1.0);
 
-    // Put back while the mix is moving it, it goes on with that.
+    // Reset mid-move, it continues the move.
     let (mut straight, mut rig) = (after(5.0), after(5.0));
     rig.send(B, [Fader(0.0, Pace::AT_ONCE)]);
     rig.run(0.5);
@@ -196,7 +196,7 @@ fn a_slider_stays_where_a_hand_puts_it() {
     straight.run(1.0);
     assert_same(&rig, &straight, "");
 
-    // Or it is put back by hand.
+    // Or a hand puts it back.
     rig.send(A, [Filter(0.5, Pace::AT_ONCE)]);
     assert!(now(&rig).strays);
     rig.send(A, [Filter(0.0, Pace::AT_ONCE)]);
@@ -235,7 +235,7 @@ fn hands(random: &mut u64) -> Command {
     Command::Deck(id, command)
 }
 
-/// Whatever hands do, and whether the mix is playing.
+/// Whatever hands do, playing or paused.
 #[test]
 fn everything_can_be_put_back() {
     for seed in 1..=60_u64 {
@@ -268,7 +268,7 @@ fn everything_can_be_put_back() {
     }
 }
 
-/// A deck that a hand has stopped stays so, and one it has started goes on, whatever is done to all.
+/// A deck stopped by hand stays stopped, and one started by hand resumes.
 #[test]
 fn all_is_paused_and_played_whatever_hands_have_done() {
     let mut rig = after(5.0);
@@ -284,7 +284,7 @@ fn all_is_paused_and_played_whatever_hands_have_done() {
     let on = now(&rig);
     assert_eq!(on.decks.map(|deck| deck.playing), [false, true]);
 
-    // While all is paused, a deck can be tried without the mix going on.
+    // While all is paused, a deck can be tried without the mix resuming.
     rig.set([Command::Pause]);
     rig.run(0.1);
     let before = now(&rig);
@@ -299,12 +299,12 @@ fn all_is_paused_and_played_whatever_hands_have_done() {
     assert_eq!(tried.decks.map(|deck| deck.playing), [false, true]);
 }
 
-/// The mix is in time with the music, not with the clock.
+/// The mix follows the music, not the clock.
 #[test]
 fn a_mix_keeps_time_with_a_tempo_set_by_hand() {
     let mut rig = after(1.0);
     rig.send(A, [Tempo(1.25, Pace::AT_ONCE)]);
-    // A has 3 seconds to go to where B begins, which are over sooner.
+    // A has 3 seconds of track left until B begins, which pass sooner at this tempo.
     rig.run(2.39);
     assert!(!now(&rig).decks[1].playing);
     rig.run(0.02);
@@ -313,7 +313,7 @@ fn a_mix_keeps_time_with_a_tempo_set_by_hand() {
     assert!(both.phase_error().unwrap().abs() < 1e-6);
     rig.run(1.0);
     let before = now(&rig).decks[0].position;
-    // Only the tempo has to go back, as the song is where it would be.
+    // Only the tempo needs resetting: the song is already in place.
     rig.set([Command::Restore]);
     let back = now(&rig);
     assert!(!back.strays);

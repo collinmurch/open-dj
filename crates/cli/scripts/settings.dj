@@ -6,7 +6,7 @@ e2e.test "The settings say where music and mixes are, however deep in there"
   expect mix names == ""
 
 e2e.test "They open in a text editor, and are followed on coming back"
-  # Mixes are looked for among the music, unless they have a folder of their own.
+  # Mixes are looked for in the music folder, unless they have their own.
   expect no edited file
   choose "Open DJ", "Settings…"
   expect edited file == "settings.toml"
@@ -36,7 +36,6 @@ e2e.test "A mistake is pointed out, and changes nothing"
   expect track 1 == "Night Bus"
 
 e2e.test "Put right, there is nothing left to say"
-  # Neither is there if the file was only looked at.
   settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
   expect track count == 2
   expect mix names == "bass_swap, cuts, late_song, long_opening, rounds, three_songs"
@@ -59,7 +58,7 @@ e2e.test "With a mistake in them as the app opens, the library is as it was too"
   expect track count == 1
 
 e2e.test "Another folder can be opened for now"
-  # The next time, it is the one in the settings again.
+  # After a restart, it is the folder in the settings again.
   drop "../scripts" on track 0
   expect message == ""
   restart

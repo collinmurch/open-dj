@@ -1,4 +1,4 @@
-//! Goes to any line of a mix, by way of an engine that has rehearsed as far as there.
+//! Goes to any line of a mix, using an engine that has rehearsed that far.
 
 use super::{Next, Performance};
 use crate::{DjView, rehearsal::Rehearsal};
@@ -7,16 +7,15 @@ use gpui::Context;
 use std::mem;
 
 impl DjView {
-    /// Goes to a little before a line of the text, or before the next that does anything, and goes on from
-    /// there if anything is playing, even only a deck that a hand has started. What is playing goes on until
-    /// that is ready.
+    /// Goes to just before a line, or the next one that does anything. Resumes from there if
+    /// anything is playing, even a deck started by hand, which continues until that is ready.
     pub(crate) fn go_to_line(&mut self, number: usize, cx: &mut Context<Self>) {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
         let rows = performance.lines.iter().map(|line| line.row);
         let row = rows.clone().filter(|row| row + 1 >= number).min();
-        // Of what is repeated, that is the first time.
+        // For a repeated line, its first time.
         if let Some(target) = rows.clone().position(|other| Some(other) == row) {
             let mut decks = self.snapshot.decks.iter();
             let is_heard = decks.any(|deck| deck.playing && !deck.listening);
@@ -27,7 +26,7 @@ impl DjView {
         self.performance = Some(performance);
     }
 
-    /// Plays the mix from the line last gone to. On the way there, nothing is heard of where it was.
+    /// Plays the mix from the line last gone to. Stays silent on the way there.
     pub(crate) fn play_from_there(&mut self, cx: &mut Context<Self>) {
         let is_paused = self.is_performance_paused();
         self.open_paused(false);
@@ -73,7 +72,7 @@ impl DjView {
         cx.notify();
     }
 
-    /// There is no way to that line. Without one to the start either, there is no mix.
+    /// That line cannot be reached. If the start cannot be either, there is no mix.
     fn stay_there(&mut self, cx: &mut Context<Self>) {
         let Some(performance) = &mut self.performance else {
             return;
@@ -85,7 +84,7 @@ impl DjView {
         }
     }
 
-    /// Goes over to an engine that has rehearsed.
+    /// Switches to an engine that has rehearsed.
     fn go_on_from(&mut self, engine: Engine, cx: &mut Context<Self>) {
         let Some(performance) = &mut self.performance else {
             return;
@@ -102,7 +101,7 @@ impl DjView {
         performance.skipped.clear();
         performance.replaced = [false; 2];
         if is_opening {
-            // A pause of what was there before is not one of the mix.
+            // The pause was of what was there before, not of the mix.
             self.send(Command::DropScore, cx);
         }
         self.send(Command::Become(Box::new(engine)), cx);

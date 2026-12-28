@@ -1,7 +1,7 @@
 import e2e
 
 e2e.test "What a hand does shows at once"
-  # Only what follows from it takes a moment, then all is still.
+  # Only the aftermath takes a moment, then nothing moves.
   library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
   expect redrawing == off
   hover sync on deck a

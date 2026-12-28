@@ -1,5 +1,3 @@
-//! The music there is to play.
-
 use crate::{
     Control, DeckControl, DjView,
     dragging::Carried,
@@ -32,7 +30,7 @@ impl DjView {
             let is_on = self.snapshot.deck(id).track == Some(entry.id);
             let accent = theme::accent(id);
             if is_in_hand {
-                // Lit if the track is on the deck already.
+                // Lit if the track is already on the deck.
                 let load = Control::Deck(id, DeckControl::Load);
                 let key = keys::key_for(load, self.hands.chord).filter(|_| is_selected);
                 let button = self.row_button(control, load, is_on, accent, key, cx);

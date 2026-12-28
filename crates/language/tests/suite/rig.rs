@@ -1,4 +1,4 @@
-//! A small language to test with: some mixing, and a package that has a block and something for a moment.
+//! A small language to test with: some mixing, and a package with a block and words for a moment.
 
 use language::{Does, Form, Grammar, Holds, Line, Mix, Moves, Package, Place, Scale, Thing};
 
@@ -90,7 +90,7 @@ pub fn mixing() -> Package {
     }
 }
 
-/// It has a `tempo` too, which is nothing to do with the one for mixing.
+/// Its `tempo` is unrelated to the one for mixing.
 pub fn lab() -> Package {
     use Place::{Block, Left, Moment};
     Package {
@@ -127,7 +127,7 @@ pub fn read(text: &str) -> Result<Mix, language::Error> {
     Mix::read(text, &grammar())
 }
 
-/// What happens, and when: the beats since the last `at`, and then what is said, if anything.
+/// What happens and when: beats since the last `at`, then what is said, if anything.
 pub fn told(text: &str) -> Vec<String> {
     tell(&read(text).unwrap_or_else(|error| panic!("{error}")))
 }

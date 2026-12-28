@@ -3,7 +3,7 @@
 use crate::Error;
 use std::{iter::Peekable, ops::Range};
 
-/// Deeper than anything goes, so that whatever is in a file, reading it takes little room.
+/// Deeper than any mix, to limit recursion on arbitrary files.
 const DEEPEST: usize = 8;
 
 #[derive(Debug)]
@@ -14,11 +14,11 @@ pub(crate) struct Node<'a> {
     pub(crate) under: Vec<Node<'a>>,
 }
 
-/// A word, something in quotes with its quotes, or a comma.
+/// A word, a text with its quotes, or a comma.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Word<'a> {
     pub(crate) text: &'a str,
-    /// Where it is in its line, in bytes.
+    /// Its bytes in the line.
     pub(crate) range: Range<usize>,
 }
 
@@ -28,7 +28,7 @@ struct Row<'a> {
     words: Vec<Word<'a>>,
 }
 
-/// Every line that says something.
+/// Every line that is not blank or a comment.
 pub(crate) fn tree(text: &str) -> Result<Vec<Node<'_>>, Error> {
     let mut rows = Vec::new();
     for (number, line) in text.lines().enumerate() {
@@ -50,7 +50,7 @@ pub(crate) fn tree(text: &str) -> Result<Vec<Node<'_>>, Error> {
     Ok(nodes)
 }
 
-/// Lines side by side, so many spaces in, each with those under it.
+/// Lines side by side at this indent, each with those under it.
 fn beside<'a>(
     rows: &mut Peekable<impl Iterator<Item = Row<'a>>>,
     indent: usize,
@@ -63,13 +63,12 @@ fn beside<'a>(
             break;
         }
         if next.indent > indent {
-            // The first line has nothing over it, and is this far in.
             let over = nodes.last_mut().expect("the first is at the indent");
             if depth == DEEPEST {
                 return Err(wrong(next.number, "nothing goes as far in as this"));
             }
             let (deeper, row) = (next.indent, next.number);
-            // What is left is less far in than the lines before it, but not as far out as those over them.
+            // The rest is indented less than the lines before it, but more than those above.
             if !over.under.is_empty() {
                 return Err(wrong(row, "it is not indented like the lines beside it"));
             }
@@ -86,11 +85,11 @@ fn beside<'a>(
     Ok(nodes)
 }
 
-/// The words of a line, up to a `#` that starts one.
+/// The words of a line, up to a comment.
 pub(crate) fn words(line: &str) -> Result<Vec<Word<'_>>, String> {
     let line = line.trim_end();
     let mut words = Vec::new();
-    // Some editors start a file with a mark that is not to be seen.
+    // Skip a byte order mark.
     let mut at = line.len() - line.trim_start_matches('\u{feff}').len();
     while let Some(next) = line[at..].chars().next() {
         let rest = &line[at..];

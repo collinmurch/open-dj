@@ -1,4 +1,4 @@
-//! What the app remembers by itself. What the user writes down for it is in `settings`.
+//! What the app remembers by itself. The user's own choices are in `settings`.
 
 use crate::{DjView, layout::Layout};
 use gpui::{AppContext as _, Context, Task};
@@ -33,7 +33,7 @@ impl Default for State {
     reason = "it is read before there is a window, and saved in the background"
 )]
 impl State {
-    /// Starts afresh if the file is missing or unreadable, as a player should always open.
+    /// Starts afresh if the file is missing or unreadable, so that the app always opens.
     pub fn load(path: &Path) -> Self {
         fs::read(path)
             .ok()
@@ -46,11 +46,11 @@ impl State {
     }
 }
 
-/// Where that is kept.
+/// Where that is saved.
 pub(crate) struct Memory {
     path: PathBuf,
     saving: Task<()>,
-    /// Where it was last put, to be there next time.
+    /// Where it was last set.
     pub(crate) headphone_volume: f32,
 }
 
@@ -65,7 +65,7 @@ impl Memory {
 }
 
 impl DjView {
-    /// One save at a time, so that the latest is the one that lasts.
+    /// One save at a time, so that the latest wins.
     pub(crate) fn save_state(&mut self, cx: &mut Context<Self>) {
         let state = State {
             outputs: self.outputs.wanted().clone(),

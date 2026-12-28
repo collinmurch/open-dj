@@ -12,12 +12,12 @@ use symphonia::core::{
 
 pub const EXTENSIONS: [&str; 7] = ["mp3", "flac", "wav", "m4a", "aac", "ogg", "oga"];
 
-/// How many frames to make room for at most, as a damaged file may claim to be of any length.
+/// Cap on preallocation, since a damaged file may claim any length.
 const MOST_EXPECTED: usize = 1 << 26;
-/// How many parts of a file are decoded at once, unless it is shorter than so many frames of each.
+/// Parts decoded at once. Files too short for this many are decoded whole.
 const PARTS: usize = 8;
 const SHORTEST_PART: usize = 1 << 18;
-/// How many frames to begin before a part, as each packet may depend on some before it.
+/// Frames decoded before each part, since a packet may depend on earlier ones.
 const RUN_UP: usize = 1 << 14;
 
 #[derive(Debug)]
@@ -35,7 +35,8 @@ pub fn decode(path: &Path) -> anyhow::Result<Audio> {
     {
         return Ok(audio);
     }
-    // Growing to over a hundred megabytes would leave as much again behind, freed but not reusable.
+    // Growing a vector to over a hundred megabytes would leave as much again freed but not
+    // reusable.
     let mut frames = Vec::with_capacity(length.min(MOST_EXPECTED));
     let mut sample_rate = None;
     while let Some(packet) = source.next_packet()? {
@@ -55,7 +56,7 @@ pub fn decode(path: &Path) -> anyhow::Result<Audio> {
     })
 }
 
-/// `None` unless the file is all it says it is, as only then do the parts meet.
+/// `None` unless the file is as long as it claims, since only then do the parts meet.
 fn decode_in_parts(path: &Path, length: usize) -> Option<Audio> {
     let mut frames = vec![Frame::default(); length];
     let size = length.div_ceil(PARTS);
@@ -75,12 +76,11 @@ fn decode_in_parts(path: &Path, length: usize) -> Option<Audio> {
     })
 }
 
-/// A file being read.
 struct Source {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track: u32,
-    /// In frames, or 0 if it does not say.
+    /// In frames, or 0 if unknown.
     length: usize,
     interleaved: Vec<f32>,
 }
@@ -126,7 +126,7 @@ impl Source {
         }
     }
 
-    /// The sample rate and frames of a packet.
+    /// Returns a packet's sample rate and frames.
     fn decode(
         &mut self,
         packet: &Packet,
@@ -139,8 +139,7 @@ impl Source {
         Ok((f64::from(decoded.spec().rate()), frames))
     }
 
-    /// Decodes the part of the file from `start` that `part` has room for. Returns the sample rate, or
-    /// `None` if that is not exactly what is there.
+    /// Fills `part` from `start`. Returns the sample rate, or `None` if the lengths do not match.
     fn fill(mut self, start: usize, part: &mut [Frame], is_last: bool) -> Option<f64> {
         let mut at = 0;
         if start > 0 {

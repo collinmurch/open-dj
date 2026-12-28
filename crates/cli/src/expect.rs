@@ -1,4 +1,4 @@
-//! Whether what a script expects is so.
+//! Checks what a script expects.
 
 use crate::{
     e2e,
@@ -8,7 +8,6 @@ use anyhow::{Context as _, bail, ensure};
 use app::Control;
 use language::{Holds, Level, Say, Value};
 
-/// Checks one of the lines that start with `expect`.
 pub fn check(facts: &Facts, say: &Say) -> anyhow::Result<()> {
     let [Value::Control(name), rest @ ..] = say.values.as_slice() else {
         bail!("it says nothing of a control");
@@ -33,7 +32,7 @@ pub fn check(facts: &Facts, say: &Say) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What could show something has to.
+/// Fails controls that should show a value but do not.
 fn is_there(name: &str, actual: Option<&Option<Level>>) -> bool {
     let shows_nothing = |control| matches!(facts::holds(control), Holds::Nothing);
     match actual {
@@ -66,7 +65,7 @@ fn compare(
             actual > expected
         }
         (e2e::EXPECT_IS | e2e::EXPECT_NOT, _) => {
-            // More digits than are shown would never be right, or always.
+            // Refuse more digits than are shown, which could never match.
             let written = expected.to_string();
             let shows = shown_as(expected);
             ensure!(written == shows, "it shows no more than {shows}");
@@ -85,11 +84,11 @@ fn number(level: &Level) -> Option<f64> {
     }
 }
 
-/// To as many digits as there are to see.
+/// Rounded to the digits shown.
 fn shown_as(level: &Level) -> String {
     let round = |value: f64, decimals: usize| {
         let whole = 10_f64.powi(decimals as i32);
-        // Never less than nothing by nothing.
+        // Avoids negative zero.
         (value * whole).round() / whole + 0.0
     };
     match level {

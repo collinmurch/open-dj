@@ -1,4 +1,4 @@
-//! The top of the window: what is open, what went wrong, and where sound goes.
+//! The title bar: what is open, what went wrong, and where sound goes.
 
 use crate::{
     Bus, Control, DjView,
@@ -12,12 +12,12 @@ use gpui::{
     deferred, div, prelude::*, px,
 };
 
-/// The system's own buttons are drawn here, except in full screen.
+/// Room for the system's window buttons, except in full screen.
 const SYSTEM_BUTTONS: f32 = 80.0;
 const LONGEST_TITLE: f32 = 320.0;
 
 impl DjView {
-    /// The mix being performed, or else the folder that is open.
+    /// The mix being performed, or else the open folder.
     pub fn title(&self) -> SharedString {
         if let Some(page) = self.page() {
             return page.name.clone();
@@ -30,7 +30,7 @@ impl DjView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        // Without its rows, a list still shows which of them is selected.
+        // Shows a closed list's selection here.
         let is_open = self.arrangement.is_open(Pane::Library);
         let selected = self.selected_name().filter(|_| !is_open);
         let (words, color) = match (self.problem(), selected) {
@@ -97,7 +97,7 @@ impl DjView {
                     }
                 }),
             )
-            // Only once it moves, as the system takes over from there and a click would be lost.
+            // Only on movement, since the system takes over from there and a click would be lost.
             .on_mouse_move(cx.listener(|view, _, window, _| {
                 if view.pointer.hold_window(false) {
                     window.start_window_move();
@@ -142,7 +142,7 @@ impl DjView {
             .child(div().absolute().bottom_0().right_0().children(menu))
     }
 
-    /// Where a bus can play. Once closed it cannot be used, though it can still be seen as it fades.
+    /// The outputs for a bus. Once closed, the menu can be seen as it fades, but not used.
     fn choices(&self, bus: Bus, is_open: bool, cx: &mut Context<Self>) -> Div {
         let choices = self.outputs.choices(bus).into_iter().enumerate();
         let rows = choices.map(|(index, choice)| {
@@ -167,7 +167,7 @@ impl DjView {
             self.area(control, cx)
                 .role(Role::MenuItem)
                 .rounded(theme::SLIGHTLY_ROUND)
-                // At once: in a menu, two rows never look chosen.
+                // Without a fade, so that two rows never look chosen.
                 .when(self.pointer.is_on(control), |area| area.bg(theme::handle()))
                 .child(row)
                 .on_click(cx.listener(move |view, _, _, cx| {

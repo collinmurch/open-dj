@@ -10,10 +10,8 @@ use engine::DeckId;
 use gpui::{Context, Div, DragMoveEvent, ExternalPaths, Stateful, Window, div, prelude::*, px};
 use library::{Entry, MixFile};
 
-/// A row in the user's hand.
 #[derive(Clone, Debug)]
 pub enum Carried {
-    /// On its way to a deck.
     Track(Entry),
     Mix(MixFile),
 }
@@ -54,7 +52,7 @@ impl From<&ExternalPaths> for Cargo {
 }
 
 impl DjView {
-    /// Makes the whole window notice what is dragged over it, and take files wherever they are dropped.
+    /// Follows what is dragged over the whole window, and takes files dropped anywhere.
     pub(crate) fn take_drops(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         root.on_drag_move(cx.listener(|view, event: &DragMoveEvent<Carried>, _, cx| {
             view.notice(event.drag(cx).into(), cx);
@@ -75,7 +73,7 @@ impl DjView {
         }
     }
 
-    /// Over a deck while music is dragged, to load it by dropping it there.
+    /// Covers a deck while music is dragged, to load it there.
     pub(crate) fn deck_drop_target(&self, id: DeckId, cx: &mut Context<Self>) -> Option<Div> {
         let accent = theme::accent(id);
         (self.pointer.cargo() == Some(Cargo::Music)).then(|| {
@@ -93,7 +91,7 @@ impl DjView {
         })
     }
 
-    /// Over everything but the list while a mix is dragged, to load it by dropping it there.
+    /// Covers everything but the list while a mix is dragged, to load it.
     pub(crate) fn mix_drop_target(&self, cx: &mut Context<Self>) -> Option<Div> {
         let light = theme::bright();
         (self.pointer.cargo() == Some(Cargo::Mix)).then(|| {

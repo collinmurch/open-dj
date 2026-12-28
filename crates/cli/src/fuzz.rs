@@ -73,7 +73,7 @@ fn check(script: &Script) -> anyhow::Result<()> {
     let synced = DeckId::ALL.map(|id| state.deck(id).synced);
     ensure!(synced != [true, true], "both decks follow each other");
     for control in Control::all() {
-        // These scroll away with the row they are on.
+        // These scroll away with their row.
         if matches!(
             control,
             Control::Deck(_, DeckControl::Load) | Control::PlayMix | Control::EditMix
@@ -117,7 +117,7 @@ impl Random {
         (self.next() % limit as u64) as usize
     }
 
-    /// What is on a panel that is closing is on screen, but does not stay for long enough to be dragged.
+    /// Skips a closing panel's controls, which are on screen but not for long enough to drag.
     fn action(
         &mut self,
         on_screen: impl Fn(Control) -> bool,

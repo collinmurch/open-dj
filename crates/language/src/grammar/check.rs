@@ -1,10 +1,9 @@
-//! What has to be true of everything declared, so that no line can be read in two ways.
+//! Checks that no declared line can be read in two ways.
 
 use super::{Grammar, Kind, MIXING, Part, STRUCTURE, Sentence, checked_name, is_word, of_kind};
 use crate::package::{Holds, Package, Place};
 
 impl Grammar {
-    /// That whatever is written can only be read one way.
     pub(super) fn check(&self) -> Result<(), String> {
         (0..self.packages.len()).try_for_each(|package| self.check_package(package))
     }
@@ -51,8 +50,8 @@ impl Grammar {
         Ok(())
     }
 
-    /// Whether a line like this is ever looked for in this package. Only the words for mixing go after a
-    /// song's name, and without their own, where those of the language come first.
+    /// Whether a line like this is ever looked up in this package. Only mixing words follow a
+    /// song's name, and where no name is needed, the language's own words come first.
     fn is_reached(&self, package: usize, place: Place, words: &[&str]) -> bool {
         match (package, place) {
             (STRUCTURE, _) => true,
@@ -62,7 +61,7 @@ impl Grammar {
         }
     }
 
-    /// That names are only introduced by the language itself, and that it is clear which song a mark is in.
+    /// Only the language may introduce names, and it must be clear which song a mark is in.
     fn check_names(&self, package: usize, place: Place, here: &[usize]) -> Result<(), String> {
         for form in here {
             let has = |kind| self.parts[package][*form].contains(&Part::One(kind));
@@ -81,7 +80,7 @@ impl Grammar {
         Ok(())
     }
 
-    /// That no name of a thing is the start of another, so it is clear where each ends.
+    /// No thing's name may start another's, so that it is clear where each ends.
     fn check_things(&self, package: usize, place: Place) -> Result<(), String> {
         let names = self.things(package, place).map(|thing| &thing.name);
         let names = names.map(|name| name.split(' ').collect::<Vec<_>>());
@@ -101,7 +100,7 @@ impl Grammar {
         Ok(())
     }
 
-    /// That wherever these forms part, after as many `steps`, the next word says which it is.
+    /// Wherever these forms diverge after `steps` parts, the next word must decide between them.
     fn check_from(
         &self,
         package: usize,
@@ -149,10 +148,10 @@ impl Grammar {
         })
     }
 
-    /// Whether a value could be written like this word. A name could be any.
+    /// Whether this word could be a value of this kind. A name could be any word.
     fn may_be(&self, package: usize, place: Place, kind: Kind, word: &str) -> bool {
         match kind {
-            // They start with a digit, a sign or a quote, or have a dot.
+            // These start with a digit, sign or quote, or contain a dot.
             Kind::Length | Kind::Duration | Kind::Time | Kind::Number => false,
             Kind::Text | Kind::SongMark => false,
             Kind::Deck => ["a", "b"].contains(&word),

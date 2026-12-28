@@ -1,6 +1,6 @@
-//! What the user has chosen, in a file that is theirs to edit.
+//! The user's settings, from a file that they edit.
 //!
-//! Each part of the app has a section. To add a setting, add its field here with its default, and
+//! Each part of the app has a section. To add a setting, add a field here with its default, and
 //! describe it in `template.toml`.
 
 use anyhow::{Context as _, anyhow, ensure};
@@ -13,10 +13,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Goes up when a file written before would be misread. That is when to read older ones otherwise.
+/// Raise only when an older file would be misread, and handle older versions then.
 const VERSION: u32 = 1;
 
-/// What a new file says: every setting there is, at its default.
+/// A new settings file: every setting, at its default.
 pub const TEMPLATE: &str = include_str!("template.toml");
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -37,7 +37,7 @@ pub struct Library {
 #[serde(default, deny_unknown_fields)]
 pub struct Mixes {
     pub folder: Option<Folder>,
-    /// How many seconds before a line of a mix to go to, when it is clicked.
+    /// How many seconds before a clicked line of a mix to start.
     pub lead_time: u32,
 }
 
@@ -70,14 +70,14 @@ impl Default for Mixes {
 }
 
 impl Settings {
-    /// Fails if any of it is not understood, and says where.
+    /// Fails on anything it does not understand, saying where.
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         #[derive(Deserialize)]
         struct Versioned {
             version: Option<u32>,
         }
 
-        // Before anything else, as another version may have other settings.
+        // Checked first, since another version may have other settings.
         let version = from_toml::<Versioned>(text)?.version.unwrap_or(VERSION);
         ensure!(
             version == VERSION,
@@ -92,13 +92,12 @@ impl Settings {
         Self::parse(&text).with_context(|| name.into_owned())
     }
 
-    /// Where to look for mixes.
     pub fn mixes_folder(&self) -> &Path {
         self.mixes.folder.as_ref().unwrap_or(&self.library.folder)
     }
 }
 
-/// Makes a file for the user to edit, unless there is one.
+/// Creates a settings file, unless there is one.
 pub fn create(path: &Path) -> anyhow::Result<()> {
     let make = || {
         if let Some(folder) = path.parent() {
@@ -113,7 +112,7 @@ pub fn create(path: &Path) -> anyhow::Result<()> {
     make().with_context(|| format!("making {}", path.display()))
 }
 
-/// A folder, written in full or from `~`.
+/// A full path, or one from `~`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(try_from = "String")]
 pub struct Folder(PathBuf);

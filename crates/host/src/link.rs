@@ -3,10 +3,10 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use std::{fmt, sync::Arc, time::Instant};
 
 const PENDING_COMMANDS: usize = 1024;
-/// Engines that were taken over from and are still to be freed.
+/// The most replaced engines that can wait to be freed.
 const LEFT_ENGINES: usize = 16;
 
-/// Connects a user interface to an engine that something else will render.
+/// Connects an interface to an engine that is rendered elsewhere.
 pub fn link(sample_rate: f64) -> (Remote, Renderer) {
     let engine = Engine::new(sample_rate);
     let (sender, receiver) = RingBuffer::new(PENDING_COMMANDS);
@@ -41,14 +41,13 @@ struct Published {
     at: Option<Instant>,
 }
 
-/// The user interface's end.
 #[derive(Debug)]
 pub struct Remote {
     commands: Producer<Command>,
     published: triple_buffer::Output<Published>,
     sent: u64,
-    /// Every track the engine has, once, until it has let go. Then only this holds it, and can free
-    /// it, so the audio thread never does.
+    /// Every track the engine has. Each is kept until the engine lets go, so that it is freed here
+    /// and never on the audio thread.
     tracks: Vec<Arc<Track>>,
     left: Consumer<Box<Engine>>,
 }
@@ -89,14 +88,13 @@ impl Remote {
         }
     }
 
-    /// A track the engine still has.
     pub fn track(&self, id: TrackId) -> Option<Arc<Track>> {
         let mut latest = self.tracks.iter().rev();
         latest.find(|track| track.id == id).cloned()
     }
 
-    /// The engine's state now. Between audio blocks, playheads are carried forward. Also frees what the
-    /// engine has let go of, as this is asked often, and tracks are large.
+    /// The engine's current state, with playheads carried forward between audio blocks. Also frees
+    /// what the engine has let go of.
     pub fn snapshot(&mut self) -> Snapshot {
         while self.left.pop().is_ok() {}
         self.tracks.retain(|track| Arc::strong_count(track) > 1);
@@ -107,7 +105,7 @@ impl Remote {
         }
     }
 
-    /// Of the engine, in frames per second.
+    /// In frames per second.
     pub fn sample_rate(&mut self) -> f64 {
         self.published.read().sample_rate
     }
@@ -118,7 +116,6 @@ impl Remote {
     }
 }
 
-/// The audio end.
 #[derive(Debug)]
 pub struct Renderer {
     engine: Engine,
@@ -136,7 +133,7 @@ impl Renderer {
     pub fn render(&mut self, output: Output<'_>) {
         let commands = std::iter::from_fn(|| self.commands.pop().ok());
         self.engine.render(commands, output);
-        // With no room for it, it can wait where it is.
+        // Without room, it can wait where it is.
         if !self.left.is_full()
             && let Some(engine) = self.engine.take_left()
         {

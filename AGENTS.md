@@ -4,88 +4,75 @@ A native DJ app for macOS, written in Rust with GPUI. `make help` lists every co
 
 ## Structure
 
-Each crate does one job:
-
-- **engine** mixes and syncs. It is pure computation: no files, threads or UI.
+- **engine** mixes and syncs. Pure computation: no files, threads or UI.
 - **analysis** decodes tracks, and finds their beats and waveforms.
-- **library** finds tracks and mixes, and remembers the tracks.
-- **language** reads mixes: what each line says, and when it happens. It knows of songs, decks and
-  beats, and not what any move does.
-- **settings** reads what the user has chosen, from a file that they edit.
+- **library** finds tracks and mixes, and stores what is known about tracks.
+- **language** parses mixes: what each line says and when it happens, but not what a move does.
+- **settings** reads the user's settings file.
 - **host** talks to sound devices.
-- **desktop** talks to the rest of macOS: the user's text editor, and the media keys. Its
-  `mac.swift` is the only Swift, and is asked through the few functions that `mac.rs` declares.
-- **app** is the interface.
+- **desktop** talks to the rest of macOS: the text editor and media keys. Its `mac.swift` is the only Swift,
+  called only through `mac.rs`.
+- **app** is the interface. `view.rs` is the window: it holds each part's state, and draws them.
 - **cli** drives the real app without a window, for testing.
 
-A file is named after the one thing it does, and those in a folder of the same name are its parts. In the
-app, `view.rs` is the window: it holds the state of each part, and draws them.
+Name a file after the one thing it does. Its parts go in a folder of the same name.
 
-The engine owns everything about the mix. The app sends it commands and draws what it reports back. A mix
-(`mixes/*.dj`) is read by the app and performed by the engine, so it keeps time whatever the interface
-is doing. Beside what is heard it keeps the mix as `written`, which hands never touch: moments come when
-they do there, whatever differs from it has strayed, and a reset goes back to it. Its `Timeline` is the
-short way to any line, and must stay small however long a mix is. Slow work, such as reading files, never
-happens while drawing or playing sound.
+The engine owns everything about the mix. The app sends it commands and draws its snapshots. The app parses
+mixes (`mixes/*.dj`) and the engine performs them, so timing never depends on the interface.
+
+The engine also keeps the mix as `written`, unaffected by hands. Moments are timed from it, straying is
+measured against it, and a reset restores it. The engine's `Timeline` finds the way to any line, and must stay
+small however long the mix.
+
+Never do slow work, such as reading files, while drawing or playing sound.
 
 ## Settings and actions
 
-- A setting is a field in the `settings` crate, in the section of the part it is for, and is described
-  in `template.toml`, which new users start from. Raise the version only when an older file would be
-  misread.
-- The app has them in one `SettingsStore`. Whatever depends on one observes the store and does what has
-  changed; nothing else reads the file. The app never writes in it: what it remembers by itself, such as
-  the layout, is in `state.rs`.
-- **`actions.rs`** names everything that can be asked of the app, and **`menus.rs`** says where that is in
-  the menu bar and its shortcut. A menu item only names an action, so that anything else can too.
+- To add a setting, add a field to the `settings` crate and describe it in `template.toml`. Raise the version
+  only when an older file would be misread.
+- Observe `SettingsStore` for changes; nothing else reads the file. The app never writes to it: what the app
+  remembers by itself, such as the layout, is in `state.rs`.
+- **`actions.rs`** names everything that can be asked of the app. **`menus.rs`** gives actions their menu items
+  and shortcuts.
 
 ## Look and feel
 
-It should feel like a part of macOS, and answer at once. Each of these is decided in one place, so
-that a new control has nothing to choose:
+It should feel like part of macOS, and respond at once. Each decision is made in one place:
 
-- **`theme.rs`** names every colour, text size, corner and height by what it is for. Hues mean a deck,
-  or a warning.
+- **`theme.rs`** names every colour, text size, corner and height by purpose. Hues mean a deck, or a warning.
 - **`widgets.rs`** has one of each part: `button` for what is played, `plain_button` for everything else,
-  `list_row`, `separator`, `floating` and `ring`. **`sliders.rs`** has the `slider`. A white ring means
-  that a mix is moving a control, and a ring in a deck's colour that something can be dropped there.
-  Around the whole board, a white one means that a mix can. What is selected is always brighter than what
-  is pointed at.
-- **`list.rs`** is a `List` of things with one selected, and draws its rows: the music and the mixes are
-  one each, and only add what is their own to a row.
-- **`layout.rs`** says how the window is shared out. Every part that can be resized is a `Pane`, and all
-  that differs between them is in its table. **`panes.rs`** draws each, with its edges, by the one `pane`.
-- **`tabs.rs`** says which tab is shown beside the list at the bottom, and **`sidebar.rs`** draws them.
-  Each has a list and a `Scroll` of its own; `Tab` is what to match on to add one. Those that come and go
-  are under a `separator`.
-- **`dragging.rs`** has everything that can be dragged, and where it can be dropped. **`pointer.rs`**,
-  **`hands.rs`** and **`keyboard.rs`** have what the mouse, the trackpad and the keys do.
-- **`motion.rs`** says how long everything takes, and has the only ways to move. Input is never delayed
-  or animated: it shows at once, and only its aftermath fades (`Glow`), travels (`Glide`) or, on a meter,
-  drops (`Peak`). Nothing bounces, and at rest nothing is drawn.
-- **`scroll.rs`** is every list's scrolling, and its bar.
-- A control has the same words on it and in its tooltip, written as macOS does: `Set Cue`, not `SET CUE`.
+  `list_row`, `separator`, `floating` and `ring`. **`sliders.rs`** has the `slider`.
+- A white ring means a mix is moving a control. A ring in a deck's colour means something can be dropped there,
+  and a white one around the board means a mix can. Selected is always brighter than hovered.
+- **`list.rs`** draws lists with a selected row, for both music and mixes. **`scroll.rs`** scrolls every list.
+- **`layout.rs`** sizes each `Pane`, from one table of their differences. **`panes.rs`** draws them.
+- **`tabs.rs`** decides which bottom tab is shown, and **`sidebar.rs`** draws them. To add one, start from `Tab`.
+  Temporary tabs go under a `separator`.
+- **`dragging.rs`** has drag and drop, **`pointer.rs`** the mouse, **`hands.rs`** the trackpad, and
+  **`keyboard.rs`** the keys.
+- **`motion.rs`** has every duration, and the only ways to move. Input shows at once; only its aftermath fades
+  (`Glow`), travels (`Glide`) or drops (`Peak`). Nothing bounces, and at rest nothing is drawn.
+- Use the same words on a control and in its tooltip, in macOS style: `Set Cue`, not `SET CUE`.
 
 ## Working on it
 
-- Done means seen working. Every behaviour a user would notice has an end-to-end script, written as the
-  user would do it, which checks what is heard and seen, not internal state. To fix a bug, first write the
-  script that shows it. Test in proportion to what could go wrong.
-- Look at the interface yourself: `shot` in a script, or `make film` for what moves. Look at a changed
-  screenshot before approving it. A refactor changes no screenshot, and no sound.
-- Give new behaviour a module that owns its state, and other modules a few words to ask it with. `DjView`
-  only holds the parts together: do not add to it what one of them could own.
-- `crates/cli/tests/suite/architecture.rs` and the `clippy.toml` files say what may use what, where things
-  belong and how big they get. When one stops you, do what its message says rather than widen it. When a
-  mistake could happen again, make it impossible, or else a lint. Write it here only if neither will do.
-- Mixes, scripts, random use and `dj repl` speak one language. Read
-  [its README](crates/language/README.md) before changing it: it has the principles, how packages work, and
-  what to ask before adding a word. A change to the language, its parser or its packages is not done until
-  that README is true of it, in the same commit. If a principle is in the way, ask before bending it.
-- Words are declared as data: those of any mix in the app's `mixing.rs`, those of scripts in the cli's
-  `e2e.rs`. A new control works in both as soon as the app defines it, its scale and what it shows.
-- To make a mix like a recording of one, change it and repeat `make mix` until they agree.
-- Give each piece of work a worktree of its own.
-- Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
+- Give each piece of work its own worktree.
+- Every behaviour a user would notice has an end-to-end script, written as the user would do it, that checks
+  what is heard and seen, not internal state. To fix a bug, first write a script that shows it.
+- Look at the interface yourself: `shot` in a script, or `make film` for motion. Look at a changed screenshot
+  before approving it. A refactor changes no screenshot and no sound.
+- Put new behaviour in a module that owns its state, behind a small interface. Do not add to `DjView` what a
+  module could own.
+- `architecture.rs` in the cli's tests and the `clippy.toml` files enforce dependencies, placement and size. Do
+  what their messages say rather than widen them. To prevent a repeated mistake, make it impossible, or else
+  add a lint. Write it here only if neither works.
+- Mixes, scripts, fuzzing and `dj repl` share one language. Read [its README](crates/language/README.md) before
+  changing it, and update that in the same commit. Ask before bending one of its principles.
+- Words are declared as data: those of mixes in the app's `mixing.rs`, those of scripts in the cli's `e2e.rs`. A
+  new control works in both once the app defines it, its scale and what it shows.
+- To match a mix to a recording, change it and repeat `make mix` until they agree.
+- Write docs and comments in plain, short sentences. Name things instead of hinting at them, and leave out what
+  the code or the interface already shows.
+- Finish with `make check`. After changing drawing, mixing or loading, compare `make bench` too.
 
 The `tag` skill in `.agents/skills` takes a piece of work all the way to a pull request.

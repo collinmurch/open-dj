@@ -1,5 +1,3 @@
-//! The mixes there are to perform.
-
 use crate::{Control, DjView, dragging::Carried, list::List, theme};
 use gpui::{AnyElement, ClickEvent, Context, Task, prelude::*};
 use library::MixFile;
@@ -19,12 +17,11 @@ impl Mixes {
 }
 
 impl DjView {
-    /// By name, in order.
     pub fn mixes(&self) -> impl Iterator<Item = &str> {
         self.mixes.list.items.iter().map(|mix| mix.name.as_str())
     }
 
-    /// Lists every mix in the folder that the settings say, as it is now.
+    /// Lists every mix in the folder from the settings.
     pub(crate) fn find_mixes(&mut self, cx: &mut Context<Self>) {
         let Some(settings) = &self.settings else {
             return;

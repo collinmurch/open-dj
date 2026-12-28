@@ -2,7 +2,7 @@ use crate::rig::{Rig, steady, tone, track};
 use engine::{Command, DeckCommand::*, DeckId::*, Moment::*, Output, Pace, Step};
 
 const RATE: f64 = 48_000.0;
-/// The engine acts once in each chunk.
+/// The engine acts once per chunk.
 const CHUNK: f64 = 64.0 / RATE;
 
 fn rig(steps: impl IntoIterator<Item = Step>) -> Rig {
@@ -30,7 +30,7 @@ fn perform(rig: &mut Rig, steps: impl IntoIterator<Item = Step>) {
 
 #[test]
 fn waits_do_not_add_up_their_lateness() {
-    // A third of a beat never falls on a chunk.
+    // A third of a beat never lands on a chunk.
     let third = || Step::Wait(Beats(1.0 / 3.0));
     let mut rig = rig([Step::Deck(A, Play(true))]
         .into_iter()
@@ -121,7 +121,7 @@ fn loops_keep_the_beat() {
             let beat = snapshot.deck(looped).beat.unwrap();
             assert!((7.0..=13.0).contains(&beat), "{beat}");
         }
-        // Shorter and shorter, down to a part of a beat, then back in step.
+        // Shrinks to part of a beat, then returns in step.
         rig.send(looped, [Loop(Some(1.0))]);
         rig.run(1.0);
         rig.send(looped, [Loop(Some(0.125))]);
@@ -151,7 +151,7 @@ fn a_loop_let_go_as_it_comes_round_has_come_round() {
     }
 }
 
-/// A tempo is of the whole mix, so it goes on when the song that set it stops on its way there.
+/// Tempo belongs to the whole mix, so a move finishes even if the song that led it stops.
 #[test]
 fn a_tempo_outlasts_the_song_that_led() {
     let mut rig = rig([
@@ -172,7 +172,7 @@ fn a_tempo_outlasts_the_song_that_led() {
     assert!(!snapshot.easing);
 }
 
-/// Nor does it matter if that was on its way already when the other began to follow.
+/// The same when the move began before the other deck followed.
 #[test]
 fn a_tempo_on_its_way_outlasts_the_song_that_led() {
     let mut rig = rig([
@@ -191,7 +191,7 @@ fn a_tempo_on_its_way_outlasts_the_song_that_led() {
     assert!(!snapshot.easing);
 }
 
-/// The other deck was on its way somewhere too, which must not go on where nobody sees it.
+/// The other deck's tempo was moving too, and must not continue unseen.
 #[test]
 fn a_hand_on_the_tempo_takes_it_from_both_decks() {
     let mut rig = rig([

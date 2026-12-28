@@ -1,4 +1,4 @@
-//! Every control a user can see, by one name shared by the interface, the keyboard and `dj`.
+//! Every control, by one name shared by the interface, the keyboard and `dj`.
 
 mod names;
 mod scales;
@@ -13,36 +13,31 @@ pub enum Control {
     Crossfader,
     /// How much of what the room hears is in the headphones.
     HeadphoneMix,
-    /// In the list of headphones, while there are any.
+    /// In the headphones menu, while there are any.
     HeadphoneVolume,
-    /// Plays or pauses everything: the mix being performed, or else the decks.
+    /// Plays or pauses the mix, or else the decks.
     PlayAll,
-    /// Puts away the mix being performed.
     EjectMix,
-    /// The same, on the tab of the mix.
+    /// The same, on the mix's tab.
     EjectTab,
-    /// Beside the row of the mix it would perform, or edit.
+    /// On a row of the list of mixes.
     PlayMix,
     EditMix,
-    /// Goes back to where the mix is, after looking elsewhere in its text.
+    /// Scrolls back to where the mix is.
     Follow,
-    /// Undoes what hands have changed since the mix last had a say in it.
+    /// Undoes what hands have changed.
     ResetMix,
-    /// Beside the library, or the text of a mix.
+    /// Beside the library, or a mix's text.
     Scrollbar,
-    /// The side of a pane.
     Edge(Edge),
-    /// Chooses what the list at the bottom is of.
     Tab(Tab),
-    /// Opens the list of places a bus can play.
     Output(Bus),
-    /// An entry in that list, counted from its top.
+    /// A row in that menu, counted from its top.
     Choice(usize),
     /// A library row, counted from the top of the list.
     Row(usize),
-    /// A row in the list of mixes, counted from its top.
     Mix(usize),
-    /// A line of the mix being performed, counted from 1, as in the messages about them.
+    /// A line of the mix, counted from 1, as in error messages.
     Line(usize),
 }
 
@@ -54,11 +49,11 @@ pub enum Bus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeckControl {
-    /// The whole deck, where a track can be dropped.
+    /// The whole deck, as a place to drop a track.
     Panel,
     /// The moving waveform, which can be pulled like a record.
     Waveform,
-    /// Beside the library row it would load.
+    /// On the library row it would load.
     Load,
     Play,
     Cue,
@@ -68,16 +63,16 @@ pub enum DeckControl {
     Tempo,
     Trim,
     Eq(Band),
-    /// Takes away the highs one way, and the lows the other.
+    /// Removes highs one way, and lows the other.
     Filter,
     /// Repeats the last beat, fading, even after the deck is silenced.
     Echo,
     Fader,
     Loop,
-    /// Makes the loop half as long, or the next one if there is none.
+    /// Halves the loop, or the next one if there is none.
     LoopHalve,
     LoopDouble,
-    /// Higher or lower, at the same speed.
+    /// Pitch, at the same speed.
     Key,
 }
 
@@ -148,12 +143,12 @@ impl Control {
             .chain(Tab::ALL.map(Self::Tab))
     }
 
-    /// Whether it is a row or a tab, which can have buttons on it while it is pointed at.
+    /// Whether it is a row or a tab, which show buttons while pointed at.
     pub(crate) fn has_buttons(self) -> bool {
         matches!(self, Self::Row(_) | Self::Mix(_) | Self::Tab(_))
     }
 
-    /// What it is, for whoever points at it or has it read out.
+    /// Its name, for tooltips and screen readers.
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Crossfader => "Crossfader",
@@ -199,7 +194,7 @@ impl Control {
         }
     }
 
-    /// Whether a button that switches something is lit. `None` for every other control.
+    /// Whether a toggle is on. `None` for other controls.
     pub fn is_on(self, state: &Snapshot) -> Option<bool> {
         let Self::Deck(id, control) = self else {
             return None;
@@ -215,7 +210,7 @@ impl Control {
         }
     }
 
-    /// From where a slider is at 0 to where it is at 1, in its own unit.
+    /// A slider's range, in its own unit.
     fn range(self) -> Option<RangeInclusive<f64>> {
         let control = match self {
             Self::Crossfader => return Some(widen(range::CROSSFADER)),
@@ -236,7 +231,7 @@ impl Control {
         })
     }
 
-    /// Where a slider sits, from 0 (left or bottom) to 1. `None` for controls that are pressed.
+    /// A slider's place, from 0 (left or bottom) to 1. `None` for buttons.
     pub fn fraction(self, state: &Snapshot) -> Option<f32> {
         let (id, control) = match self {
             Self::Crossfader => return Some(state.crossfader),
@@ -262,7 +257,6 @@ impl Control {
         Some(to_fraction(value, &self.range()?))
     }
 
-    /// Moves a slider to `fraction`.
     pub fn slide(self, fraction: f32, pace: Pace) -> Option<Command> {
         let value = fraction.clamp(0.0, 1.0);
         match self {
@@ -272,8 +266,8 @@ impl Control {
         }
     }
 
-    /// The same as part of a mix, which has no say in the headphones. The key only goes in steps, at
-    /// once.
+    /// `slide` as a step of a mix, which cannot change the headphones. The key moves instantly, in
+    /// whole steps.
     pub fn step(self, fraction: f32, pace: Pace) -> Option<Step> {
         let value = from_fraction(fraction.clamp(0.0, 1.0), &self.range()?);
         let (id, control) = match self {
@@ -294,7 +288,7 @@ impl Control {
         Some(Step::Deck(id, command))
     }
 
-    /// Whether one deck can give this to the other: the same part of the sound, on both.
+    /// Whether one deck can trade this for the other's: the same EQ band or fader, on both.
     pub fn trades_with(self, other: Self) -> bool {
         use DeckControl::{Eq, Fader};
         matches!(
@@ -303,7 +297,7 @@ impl Control {
         )
     }
 
-    /// What a slider is set to, short enough to sit under it.
+    /// A slider's value, short enough to fit under it.
     pub fn value(self, state: &Snapshot) -> Option<String> {
         let (id, control) = match self {
             Self::Crossfader => {
