@@ -4,7 +4,12 @@
 //! that have been performed were edited, the mix is rehearsed again up to its current place. That happens once
 //! nothing is playing, or when the user asks.
 
-use super::{File, Next, Performance, difference::Difference, going::Going};
+use super::{
+    Next, Performance,
+    difference::Difference,
+    going::Going,
+    notifications::{MIX_FILE, changes_loaded},
+};
 use crate::{
     DjView, Mix,
     mix::{Act, Line},
@@ -95,7 +100,7 @@ impl Performance {
     }
 
     /// Replaces the lines and the text. By now the engine must have performed the same lines in both versions.
-    pub(super) fn take_in(&mut self, revision: Revision, cx: &mut Context<DjView>) {
+    pub(super) fn take_in(&mut self, revision: Revision) {
         self.target = revision.difference.follow(self.target);
         self.next = Next::Unread;
         self.lines = revision.lines;
@@ -105,7 +110,6 @@ impl Performance {
         }
         if let Some(file) = &mut self.file {
             file.is_cut_short = self.performed >= self.lines.len();
-            file.tell_taken_in(cx);
         }
     }
 
@@ -115,11 +119,6 @@ impl Performance {
         let revision = self.file.as_ref().and_then(|file| file.revision.as_ref());
         is_seen_to && revision.is_some()
     }
-
-    /// Whether an edit has just been applied.
-    pub(crate) fn has_taken_in(&self) -> bool {
-        self.file.as_ref().is_some_and(File::is_told)
-    }
 }
 
 impl DjView {
@@ -128,6 +127,7 @@ impl DjView {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
+        self.dismiss(MIX_FILE, cx);
         let revised = self.revise_performance(&mut performance, mix, cx);
         self.performance = Some(performance);
         match revised {
@@ -146,7 +146,7 @@ impl DjView {
     ) -> anyhow::Result<()> {
         // Any earlier edit is out of date.
         if let Some(file) = &mut performance.file {
-            file.forget_revision();
+            file.revision = None;
         }
         self.leave_revision(performance, cx);
         let mix = mix?;
@@ -233,7 +233,8 @@ impl DjView {
             Way::AtOnce => {
                 let file = performance.file.as_mut();
                 if let Some(revision) = file.and_then(|file| file.revision.take()) {
-                    performance.take_in(revision, cx);
+                    performance.take_in(revision);
+                    self.notify(changes_loaded(), cx);
                 }
                 cx.notify();
             }

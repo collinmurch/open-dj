@@ -1,6 +1,6 @@
 //! Goes to any line of a mix, using an engine that has rehearsed that far.
 
-use super::{Next, Performance, revising::Revision};
+use super::{Next, Performance, notifications::changes_loaded, revising::Revision};
 use crate::{DjView, rehearsal::Rehearsal};
 use engine::{Command, Engine, Timeline};
 use gpui::{Context, Task};
@@ -128,7 +128,8 @@ impl DjView {
         performance.skipped.clear();
         performance.replaced = [false; 2];
         if let Some(revision) = revision {
-            performance.take_in(revision, cx);
+            performance.take_in(revision);
+            self.notify(changes_loaded(), cx);
         }
         if is_opening {
             // The pause was of what was there before, not of the mix.

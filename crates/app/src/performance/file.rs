@@ -8,10 +8,7 @@ use gpui::{AppContext as _, Context, Task};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Duration,
 };
-
-const TOLD: Duration = Duration::from_secs(3);
 
 /// The file of the mix being performed.
 pub(crate) struct File {
@@ -20,34 +17,7 @@ pub(crate) struct File {
     pub(super) revision: Option<Revision>,
     /// An edit removed the rest of the mix. The next edit may put it back.
     pub(super) is_cut_short: bool,
-    /// Set while the notice that changes were loaded is shown.
-    told: Option<Task<()>>,
     _following: Task<()>,
-}
-
-impl File {
-    /// Also hides the notice that changes were loaded.
-    pub(super) fn forget_revision(&mut self) {
-        (self.revision, self.told) = (None, None);
-    }
-
-    /// Shows the notice that changes were loaded.
-    pub(super) fn tell_taken_in(&mut self, cx: &mut Context<DjView>) {
-        self.told = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(TOLD).await;
-            view.update(cx, |view, cx| {
-                if let Some(file) = view.file_mut() {
-                    file.told = None;
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
-    pub(super) fn is_told(&self) -> bool {
-        self.told.is_some()
-    }
 }
 
 fn read(path: &Path) -> anyhow::Result<String> {
@@ -91,7 +61,6 @@ impl DjView {
                     let file = File {
                         revision: None,
                         is_cut_short: false,
-                        told: None,
                         _following: view.follow_file(path.clone(), text, cx),
                         path,
                     };

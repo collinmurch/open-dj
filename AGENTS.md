@@ -49,7 +49,8 @@ It should feel like part of macOS, and respond at once. Each decision is made in
   and a white one around the board means a mix can. Selected is always brighter than hovered.
 - **`popup.rs`** has the one open menu. To give a control a right click menu, add it to `menu_for`. Each item
   names an action.
-- **`notices.rs`** has the messages shown over a mix's text, and the button in each.
+- **`notifications.rs`** shows notifications at the bottom right. Call `notify` to show one for a while. Add one
+  that lasts while something is true to `lasting`.
 - **`list.rs`** draws lists with a selected row, for both music and mixes. **`scroll.rs`** scrolls every list.
 - **`layout.rs`** sizes each `Pane`, from one table of their differences. **`panes.rs`** draws them.
 - **`tabs.rs`** decides which bottom tab is shown, and **`sidebar.rs`** draws them. To add one, start from `Tab`.

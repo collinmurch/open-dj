@@ -10,7 +10,7 @@ e2e.test "Edited both before and after where it is, a mix still keeps its place"
   expect current line == 14
   edit "  # glass.mid to -3db" to "  glass.mid to -3db"
   edit "glass.low to -6db" to "glass.low to -9db"
-  expect notice == "File has changed"
+  expect notification == "File has changed"
   click load changes
   wait 1 second
   expect position on deck a == 0:10.2 within 0.3
@@ -19,23 +19,35 @@ e2e.test "Edited both before and after where it is, a mix still keeps its place"
 
 e2e.test "What was too late to change by itself is changed on going back to before it"
   edit "glass.high to -6db" to "glass.high to -9db"
-  expect notice == "File has changed"
+  expect notification == "File has changed"
   click line 9
   wait 0.2 seconds
-  expect notice == "Changes loaded"
+  expect notification == "Changes loaded"
   wait 6 seconds
   expect high on deck a == -9db
 
 e2e.test "Or as soon as all is silent"
   edit "glass.high to -9db" to "glass.high to -12db"
-  expect notice == "File has changed"
+  expect notification == "File has changed"
   click play everything
   wait 0.2 seconds
-  expect notice == "Changes loaded"
+  expect notification == "Changes loaded"
   expect high on deck a == -12db
   click play everything
   wait 0.2 seconds
   expect play on deck a == on
+
+e2e.test "What has just happened is told anywhere, and what there is to decide only beside the mix"
+  click music tab
+  edit "# Near the end" to "# Nearly the end"
+  wait 0.1 seconds
+  expect notification == "Changes loaded"
+  shot "browsing"
+  edit "glass.mid to -3db" to "glass.mid to -4db"
+  wait 0.1 seconds
+  expect no notification
+  click performance tab
+  expect notification == "File has changed"
 
 e2e.test "So close to a moment that it could be heard, it stays as it was"
   click line 14
@@ -43,7 +55,7 @@ e2e.test "So close to a moment that it could be heard, it stays as it was"
   edit "glass.trim to -2db" to "glass.trim to -4db"
   wait 0.5 seconds
   expect trim on deck a == -2db
-  expect notice == "File has changed"
+  expect notification == "File has changed"
 
 e2e.test "With its end taken away, it goes on being followed for as long as there is something to hear"
   click load changes

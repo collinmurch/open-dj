@@ -17,7 +17,7 @@ mod mixer;
 mod mixes;
 mod mixing;
 mod motion;
-mod notices;
+mod notifications;
 mod outputs;
 mod page;
 mod panes;

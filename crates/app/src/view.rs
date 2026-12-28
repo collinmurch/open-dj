@@ -9,6 +9,7 @@ use crate::{
     loops::Loops,
     mixes::Mixes,
     motion::{Glow, Motion},
+    notifications::Notifications,
     outputs::Outputs,
     panes::Arrangement,
     performance::Performance,
@@ -65,6 +66,7 @@ pub struct DjView {
     pub(crate) loops: Loops,
     pub(crate) pointer: Pointer,
     pub(crate) popup: Popup,
+    pub(crate) notifications: Notifications,
     pub(crate) hands: Hands,
     pub(crate) status: Status,
     pub(crate) bounds: Rc<RefCell<HashMap<Control, Bounds<Pixels>>>>,
@@ -148,7 +150,7 @@ impl DjView {
             // It is at the side of the list.
             Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),
-            Control::LoadChanges | Control::ResetMix => !self.is_noticed(control),
+            Control::LoadChanges | Control::ResetMix => !self.is_offered(control),
             Control::Scrollbar => !self.has_scrollbar(),
             Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
             Control::Mix(_) | Control::PlayMix | Control::EditMix => {
@@ -214,6 +216,7 @@ impl DjView {
             loops: Loops::default(),
             pointer: Pointer::default(),
             popup: Popup::default(),
+            notifications: Notifications::default(),
             hands: Hands::default(),
             status: Status::new(),
             bounds: Rc::default(),
@@ -409,6 +412,7 @@ impl Render for DjView {
             .child(self.title_bar(window, cx))
             .child(self.board(cx))
             .child(self.library(has_moved, cx))
+            .child(self.notification_stack(cx))
             .children(self.popups_at_pointer(cx))
             .child(keep_moving.absolute().size_0())
     }

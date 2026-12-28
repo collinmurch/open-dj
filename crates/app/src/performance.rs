@@ -4,6 +4,7 @@ mod beside;
 mod difference;
 mod file;
 mod going;
+mod notifications;
 mod revising;
 
 use crate::{
@@ -17,6 +18,7 @@ use engine::{Command, DeckCommand, Pace, Snapshot, Step, Track};
 use file::File;
 use going::Going;
 use gpui::{Context, Task};
+use notifications::MIX_FILE;
 use std::{
     collections::HashSet,
     mem,
@@ -213,6 +215,7 @@ impl DjView {
     /// Leaves the music playing.
     fn put_mix_away(&mut self, cx: &mut Context<Self>) {
         if self.performance.take().is_some() {
+            self.dismiss(MIX_FILE, cx);
             self.drop_score(cx);
         }
     }

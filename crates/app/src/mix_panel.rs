@@ -91,19 +91,13 @@ impl DjView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap_2()
         };
         div()
             .relative()
             .size_full()
             .children(list)
             .child(side().top(px(theme::INSET)).children(above))
-            .child(
-                side()
-                    .bottom(px(theme::INSET))
-                    .children(self.notice_boxes(cx))
-                    .children(below),
-            )
+            .child(side().bottom(px(theme::INSET)).children(below))
     }
 
     /// `letter` is the width of each.
