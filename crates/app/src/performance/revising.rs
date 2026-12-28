@@ -1,18 +1,21 @@
 //! Goes on as the file of a mix now says, once somebody has edited it.
 //!
 //! What is heard never changes by itself. Lines that are still to come are swapped for the new ones. For
-//! what has been already, the mix has to go back over it: at once if all is silent, or else when asked to.
+//! what has been already, the mix has to go back over it: once all is silent, or when asked to.
 
-use super::{File, Next, Performance, going::Going};
+use super::{File, Next, Performance, difference::Difference, going::Going};
 use crate::{
     DjView, Mix,
     mix::{Act, Line},
     page::Page,
-    rehearsal::{Load, Rehearsal},
+    rehearsal::{Load, Rehearsal, SOON_SECONDS},
 };
 use engine::{Command, Moment, Snapshot, Step};
 use gpui::Context;
 use std::sync::Arc;
+
+/// The engine may do what it was sent for so long until it has the new lines instead.
+const REWRITING_SECONDS: f64 = 0.25;
 
 /// A mix as its file says now, beside the one being performed.
 pub(crate) struct Revision {
@@ -20,90 +23,70 @@ pub(crate) struct Revision {
     lines: Arc<[Line]>,
     loads: Arc<[Load]>,
     difference: Difference,
-    /// Nobody has seen yet how the mix can go so. After that, it is on its way there, or up to the user.
-    is_new: bool,
-}
-
-/// Which lines of a mix have changed: those from `first` until where the ends of both are the same.
-#[derive(Clone, Copy, Debug)]
-struct Difference {
-    first: usize,
-    before: usize,
-    after: usize,
-}
-
-impl Difference {
-    fn between(before: &[Line], after: &[Line]) -> Self {
-        let same = |(one, other): &(&Line, &Line)| one.does_as(other);
-        let first = before.iter().zip(after).take_while(same).count();
-        let ends = before[first..]
-            .iter()
-            .rev()
-            .zip(after[first..].iter().rev());
-        let end = ends.take_while(same).count();
-        Self {
-            first,
-            before: before.len() - end,
-            after: after.len() - end,
-        }
-    }
-
-    /// Whether only what is there to be read has changed, if anything.
-    fn is_none(&self) -> bool {
-        (self.before, self.after) == (self.first, self.first)
-    }
-
-    /// Where a line is now, or else the nearest to where it was.
-    fn follow(&self, line: usize) -> usize {
-        match line < self.before {
-            true => line.min(self.after),
-            false => line - self.before + self.after,
-        }
-    }
 }
 
 /// How a revision can be taken in.
 enum Way {
     AtOnce,
-    /// The engine has some of the old lines, and is to forget them first.
-    Rewriting,
-    /// From an engine that has rehearsed it.
-    Rehearsing,
-    /// Not without being heard.
+    /// The engine has the old lines from this one on, and is to forget them first.
+    Rewriting(usize),
+    /// From an engine that has rehearsed it as far as `lead` seconds before the line at `target`.
+    Rehearsing {
+        target: usize,
+        lead: f64,
+    },
+    /// Not without being heard, or not yet.
     Offered,
 }
 
 impl Performance {
     /// How to go on as `revision` says without anybody hearing it.
     fn way_to(&self, revision: &Revision, snapshot: &Snapshot) -> Way {
-        let first = revision.difference.first;
+        let Some(first) = revision.difference.first else {
+            return Way::AtOnce;
+        };
         let is_silent = snapshot.paused && snapshot.decks.iter().all(|deck| !deck.playing);
-        if revision.difference.is_none() && !self.is_going_to_revision() {
-            Way::AtOnce
-        } else if !self.is_going() && self.is_to_come(first, revision.lines.get(first), snapshot) {
+        // Wherever it is asked to go, it goes there in the mix as it is now.
+        let is_free = self.is_going() || is_silent && !snapshot.strays;
+        if !self.is_going() && self.is_to_come(first, revision, snapshot) {
             match self.sent <= first {
                 true => Way::AtOnce,
-                false => Way::Rewriting,
+                false => Way::Rewriting(first),
             }
-        } else if self.is_going() || is_silent && !snapshot.strays {
-            Way::Rehearsing
+        } else if let Some((target, lead)) = self.place().filter(|_| is_free) {
+            Way::Rehearsing { target, lead }
         } else {
             Way::Offered
         }
     }
 
-    /// Whether the moment of a line is still to come if `new` is put there.
-    fn is_to_come(&self, line: usize, new: Option<&Line>, snapshot: &Snapshot) -> bool {
-        if line != self.performed {
-            return line > self.performed;
+    /// Whether all that a revision changes is still to come, by the time that the engine knows of it.
+    fn is_to_come(&self, first: usize, revision: &Revision, snapshot: &Snapshot) -> bool {
+        let is_sent = self.sent > first;
+        let is_far = |line, least| self.until(line).is_some_and(|seconds| seconds > least);
+        if is_sent {
+            // What was read for the old lines has to be read again.
+            let mut loads = revision.loads.iter().filter(|load| load.line >= first);
+            let mut are_read = loads.all(|load| {
+                let before = revision.difference.before(load.line);
+                before >= self.lines.len() || is_far(before, SOON_SECONDS)
+            });
+            are_read &= is_far(first, REWRITING_SECONDS);
+            if !are_read || first > self.performed && !is_far(first - 1, REWRITING_SECONDS) {
+                return false;
+            }
         }
-        match new.map(|line| &line.act) {
+        if first != self.performed {
+            return first > self.performed;
+        }
+        let least = if is_sent { REWRITING_SECONDS } else { 0.0 };
+        match revision.lines.get(first).map(|line| &line.act) {
             None => true,
             Some(Act::Step(Step::Wait(Moment::Beats(beats)))) => {
-                beats * snapshot.beat > snapshot.waited
+                beats * snapshot.beat > snapshot.waited + least
             }
             Some(Act::Step(Step::Wait(Moment::Reaches(deck, time)))) => {
-                !snapshot.strays && snapshot.deck(*deck).position < *time
+                !snapshot.strays && snapshot.deck(*deck).position + least < *time
             }
             // It would have been with the last that was performed.
             Some(_) => false,
@@ -111,30 +94,25 @@ impl Performance {
     }
 
     /// Goes by what the file says now, once the engine does or cannot tell the two apart.
-    pub(super) fn take_in(&mut self, cx: &mut Context<DjView>) {
-        let Some(file) = &mut self.file else { return };
-        let Some(revision) = file.revision.take() else {
-            return;
-        };
-        file.tell_taken_in(cx);
-        let is_same = revision.difference.is_none();
+    pub(super) fn take_in(&mut self, revision: Revision, cx: &mut Context<DjView>) {
         self.target = revision.difference.follow(self.target);
         self.next = Next::Unread;
         self.lines = revision.lines;
         self.loads = Some(revision.loads);
         if let Some(page) = &mut self.page {
-            page.revise(revision.page, is_same);
+            page.revise(revision.page, revision.difference.first.is_none());
+        }
+        if let Some(file) = &mut self.file {
+            file.is_cut_short = self.performed >= self.lines.len();
+            file.tell_taken_in(cx);
         }
     }
 
     /// Whether the user can say when the mix goes as its file says.
     pub(crate) fn has_offer(&self) -> bool {
+        let is_seen_to = self.is_ready && !self.is_rewriting;
         let revision = self.file.as_ref().and_then(|file| file.revision.as_ref());
-        revision.is_some_and(|revision| !revision.is_new) && !self.is_going_to_revision()
-    }
-
-    fn is_going_to_revision(&self) -> bool {
-        self.going.as_ref().is_some_and(|going| going.is_revised)
+        is_seen_to && revision.is_some()
     }
 
     /// Whether the mix has just been made to go as its file says.
@@ -147,110 +125,128 @@ impl DjView {
     /// Goes on as the file of the mix now says, as far as nobody can hear that. With a mistake in it, the mix
     /// goes on as it was.
     pub(super) fn revise(&mut self, mix: anyhow::Result<Mix>, cx: &mut Context<Self>) {
-        let Some(performance) = &mut self.performance else {
+        let Some(mut performance) = self.performance.take() else {
             return;
         };
-        let (Some(file), Some(page)) = (&mut performance.file, &mut performance.page) else {
-            return;
-        };
-        if performance.loads.is_none()
-            && let Ok(mix) = &mix
-        {
-            // The mix has yet to begin, and may as well do so as it is now.
-            page.revise(Page::new(page.name.clone(), mix), false);
-            performance.lines = mix.lines.clone().into();
-            return;
+        let revised = self.revise_performance(&mut performance, mix, cx);
+        self.performance = Some(performance);
+        match revised {
+            Ok(()) => self.status.clear(),
+            Err(error) => self.report(error, cx),
         }
-        // Whatever it said before, it no longer does.
-        file.forget_revision();
-        let entries = &self.music.list.items;
-        let read = mix.and_then(|mix| Ok((Load::find_all(&mix.lines, entries)?, mix)));
-        let (loads, mix) = match read {
-            Ok(read) => read,
-            Err(error) => {
-                self.go_as_before(cx);
-                return self.report(error, cx);
-            }
-        };
-        file.revision = Some(Revision {
-            page: Page::new(page.name.clone(), &mix),
-            difference: Difference::between(&performance.lines, &mix.lines),
-            lines: mix.lines.into(),
-            loads,
-            is_new: true,
-        });
-        self.status.clear();
         self.advance_performance(cx);
         cx.notify();
     }
 
-    /// The way to a revision that is no more leads to the same place in the mix as it was.
-    fn go_as_before(&mut self, cx: &mut Context<Self>) {
-        if let Some(mut performance) = self.performance.take() {
-            if performance.is_going_to_revision() {
-                let target = performance.target;
-                self.go_to(&mut performance, target, cx);
+    fn revise_performance(
+        &self,
+        performance: &mut Performance,
+        mix: anyhow::Result<Mix>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        // Whatever it said before, it no longer does.
+        if let Some(file) = &mut performance.file {
+            file.forget_revision();
+        }
+        self.leave_revision(performance, cx);
+        let mix = mix?;
+        let (Some(file), Some(page)) = (&mut performance.file, &mut performance.page) else {
+            return Ok(());
+        };
+        let new = Page::new(page.name.clone(), &mix);
+        if performance.loads.is_none() {
+            // The mix has yet to begin, and may as well do so as it is now.
+            page.revise(new, false);
+            performance.lines = mix.lines.into();
+            return Ok(());
+        }
+        file.revision = Some(Revision {
+            page: new,
+            loads: Load::find_all(&mix.lines, &self.music.list.items)?,
+            difference: Difference::between(&performance.lines, &mix.lines),
+            lines: mix.lines.into(),
+        });
+        Ok(())
+    }
+
+    /// Goes nowhere for the sake of a revision that is no more. Where a hand wants to go, it still does.
+    fn leave_revision(&self, performance: &mut Performance, cx: &mut Context<Self>) {
+        match performance.going.take() {
+            Some(Going {
+                revision: Some(_),
+                lead,
+                ..
+            }) => {
+                if let Some(lead) = lead {
+                    self.go_to(performance, performance.target, lead, cx);
+                }
             }
-            self.performance = Some(performance);
+            going => performance.going = going,
         }
     }
 
     /// Goes back over the mix as its file says it, to where it is now. What is playing goes on until then.
     pub(crate) fn load_changes(&mut self, cx: &mut Context<Self>) {
         if let Some(mut performance) = self.performance.take() {
-            self.rehearse_revision(&mut performance, cx);
+            // Until it is known when everything happens, somewhat before the next line is as near as it gets.
+            let last = performance.lines.len().saturating_sub(1);
+            let place = (performance.marked().min(last), self.lead());
+            let (target, lead) = performance.place().unwrap_or(place);
+            self.rehearse_revision(&mut performance, target, lead, cx);
             self.performance = Some(performance);
         }
     }
 
-    fn rehearse_revision(&self, performance: &mut Performance, cx: &mut Context<Self>) {
-        let file = performance.file.as_ref();
-        let Some(revision) = file.and_then(|file| file.revision.as_ref()) else {
+    fn rehearse_revision(
+        &self,
+        performance: &mut Performance,
+        target: usize,
+        lead: f64,
+        cx: &mut Context<Self>,
+    ) {
+        let file = performance.file.as_mut();
+        let Some(revision) = file.and_then(|file| file.revision.take()) else {
             return;
         };
         let rehearsal = Rehearsal::new(revision.lines.clone(), revision.loads.clone());
-        let target = revision.difference.follow(performance.marked());
-        let lead = performance.until_marked().unwrap_or(self.lead());
-        performance.target = performance.marked();
+        let target = revision.difference.follow(target);
         performance.going = Some(Going {
-            is_revised: true,
+            lead: performance.going.take().and_then(|going| going.lead),
+            revision: Some(revision),
             _task: self.rehearse(rehearsal, target, lead, None, cx),
         });
         cx.notify();
     }
 
-    /// Finds out how to go as a new revision says, and does if nobody can hear that. Returns whether the
-    /// engine has yet to hear of it.
+    /// Goes as a revision says as soon as nobody can hear that. Returns whether the engine has yet to hear
+    /// of it.
     pub(super) fn see_to_revision(
         &mut self,
         performance: &mut Performance,
         cx: &mut Context<Self>,
     ) -> bool {
         let file = performance.file.as_ref();
-        let revision = file.and_then(|file| file.revision.as_ref());
-        let Some(revision) = revision.filter(|revision| revision.is_new) else {
+        let Some(revision) = file.and_then(|file| file.revision.as_ref()) else {
             return false;
         };
-        let way = performance.way_to(revision, &self.snapshot);
-        let first = revision.difference.first as u64;
-        match way {
-            Way::AtOnce => performance.take_in(cx),
-            Way::Rewriting => {
-                self.send(Command::Rewrite(first), cx);
+        match performance.way_to(revision, &self.snapshot) {
+            Way::AtOnce => {
+                let file = performance.file.as_mut();
+                if let Some(revision) = file.and_then(|file| file.revision.take()) {
+                    performance.take_in(revision, cx);
+                }
+                cx.notify();
+            }
+            Way::Rewriting(first) => {
+                self.send(Command::Rewrite(first as u64), cx);
                 (performance.is_rewriting, performance.is_ready) = (true, false);
                 return true;
             }
-            Way::Rehearsing | Way::Offered => {
-                let file = performance.file.as_mut();
-                if let Some(revision) = file.and_then(|file| file.revision.as_mut()) {
-                    revision.is_new = false;
-                }
-                if matches!(way, Way::Rehearsing) {
-                    self.rehearse_revision(performance, cx);
-                }
+            Way::Rehearsing { target, lead } => {
+                self.rehearse_revision(performance, target, lead, cx);
             }
+            Way::Offered => {}
         }
-        cx.notify();
         false
     }
 }

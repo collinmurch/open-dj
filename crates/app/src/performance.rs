@@ -1,6 +1,7 @@
 //! Performs a mix: hands it to the engine a little ahead of time, and goes to any line of it.
 
 mod beside;
+mod difference;
 mod file;
 mod going;
 mod revising;
@@ -12,7 +13,7 @@ use crate::{
     rehearsal::{AHEAD, Load, Rehearsal},
     tabs::Tab,
 };
-use engine::{Command, DeckCommand, Pace, Step, Track};
+use engine::{Command, DeckCommand, Pace, Snapshot, Step, Track};
 use file::File;
 use going::Going;
 use gpui::{Context, Task};
@@ -80,7 +81,7 @@ enum Next {
 impl Performance {
     /// The line to look out for: the one asked for until it has happened, then the one being waited on.
     pub(crate) fn marked(&self) -> usize {
-        match self.is_going() {
+        match self.is_elsewhere() {
             true => self.target,
             false => self.target.max(self.performed),
         }
@@ -93,6 +94,32 @@ impl Performance {
 
     pub(crate) fn is_going(&self) -> bool {
         self.going.is_some()
+    }
+
+    /// The mix is on its way to a line that was asked for, so where it is now no longer matters.
+    fn is_elsewhere(&self) -> bool {
+        self.going
+            .as_ref()
+            .is_some_and(|going| going.lead.is_some())
+    }
+
+    /// Where to go on from to be where the mix is, or is about to be: a line, and how many seconds before it.
+    /// `None` until it is known when everything happens.
+    fn place(&self) -> Option<(usize, f64)> {
+        match self.going.as_ref().and_then(|going| going.lead) {
+            Some(lead) => Some((self.target, lead)),
+            None => Some((self.marked(), self.until(self.marked())?)),
+        }
+    }
+
+    /// Whether the last line has been, and nothing can come after it.
+    fn is_over(&self, snapshot: &Snapshot) -> bool {
+        // Someone following along sees the last move to its end.
+        let is_still = self.page.is_none() || !snapshot.easing;
+        let is_cut_short = self.file.as_ref().is_some_and(|file| file.is_cut_short);
+        let is_waited_for = is_cut_short && snapshot.decks.iter().any(|deck| deck.playing);
+        let is_done = self.performed == self.lines.len();
+        is_done && is_still && !is_waited_for && !snapshot.paused && !self.is_going()
     }
 
     /// The way to the start is still to be found, and until then the engine is where it was.
@@ -271,7 +298,7 @@ impl DjView {
             performance.loads = Some(Load::find_all(&performance.lines, &self.music.list.items)?);
             // However the decks were left, a mix begins as if it were gone back to.
             if performance.page.is_some() {
-                self.go_to(performance, 0, cx);
+                self.go_to(performance, 0, self.lead(), cx);
             }
         }
         if performance.is_opening() {
@@ -311,10 +338,7 @@ impl DjView {
             self.send(Command::Later(step), cx);
             performance.sent += 1;
         }
-        // Someone following along sees the last move to its end.
-        let is_still = performance.page.is_none() || !self.snapshot.easing;
-        let is_over = performance.performed == lines.len();
-        Ok(is_over && is_still && !self.snapshot.paused && performance.going.is_none())
+        Ok(performance.is_over(&self.snapshot))
     }
 
     fn show_performed(&mut self, performance: &mut Performance, cx: &mut Context<Self>) {

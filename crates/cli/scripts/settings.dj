@@ -12,7 +12,7 @@ e2e.test "They open in a text editor, and are followed on coming back"
   expect edited file == "settings.toml"
   settings "library.folder = '{here}/mixes'"
   expect message == ""
-  expect mix names == "bass_swap, cuts, late_song, long_opening, rounds, three_songs"
+  expect mix names == "bass_swap, cuts, late_song, long_opening, moments, rounds, three_songs"
   settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
   expect track count == 2
   expect track 1 == "Night Bus"
@@ -39,7 +39,7 @@ e2e.test "Put right, there is nothing left to say"
   # Neither is there if the file was only looked at.
   settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
   expect track count == 2
-  expect mix names == "bass_swap, cuts, late_song, long_opening, rounds, three_songs"
+  expect mix names == "bass_swap, cuts, late_song, long_opening, moments, rounds, three_songs"
 
 e2e.test "A folder that is missing is named, and the library stays as it was"
   settings "library.folder = '/no/such/folder'"

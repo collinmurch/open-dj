@@ -113,8 +113,8 @@ the mix in your text editor.
 
 Save a mix that is open, and it follows. What is still to come changes without a sound, even while it plays.
 If something that has been already is different, the music goes on as it was, and Load Changes, over the
-text, takes the mix to the same place as it is written now. With nothing playing, that happens by itself. A
-mistake is pointed out in the title bar, and changes nothing.
+text, takes the mix to the same place as it is written now. With nothing playing, or once you go to another
+line, that happens by itself. A mistake is pointed out in the title bar, and changes nothing.
 
 ```
 section "Trade the bass"

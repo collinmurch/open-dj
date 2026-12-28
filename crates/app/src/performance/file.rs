@@ -18,6 +18,8 @@ pub(crate) struct File {
     path: PathBuf,
     /// What it says now, if the mix does not go so yet.
     pub(super) revision: Option<Revision>,
+    /// The mix was past its end when the rest of it was taken away, which may only be for now.
+    pub(super) is_cut_short: bool,
     /// Lasts for as long as it is worth saying that the mix goes as the file now says.
     told: Option<Task<()>>,
     _following: Task<()>,
@@ -88,6 +90,7 @@ impl DjView {
                     let page = Page::new(title.into_owned().into(), &mix);
                     let file = File {
                         revision: None,
+                        is_cut_short: false,
                         told: None,
                         _following: view.follow_file(path.clone(), text, cx),
                         path,
