@@ -1,8 +1,8 @@
 use anyhow::ensure;
-use desktop::{Desktop, Heard, MediaKey, NowPlaying};
+use desktop::{Changed, Desktop, Heard, MediaKey, NowPlaying, Watch};
 use std::{
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, Weak},
 };
 
 /// A pretend system, with a text editor and media keys, that remembers what it is told.
@@ -11,6 +11,8 @@ pub struct Desk {
     edited: Mutex<Option<PathBuf>>,
     heard: Mutex<Option<Heard>>,
     playing: Mutex<Option<NowPlaying>>,
+    /// The files that something is to be told of, for as long as it wants to know.
+    watched: Mutex<Vec<(PathBuf, Weak<Changed>)>>,
 }
 
 impl Desk {
@@ -21,6 +23,16 @@ impl Desk {
 
     pub fn playing(&self) -> Option<NowPlaying> {
         get(&self.playing)
+    }
+
+    /// Tells whoever watches a file that it has changed.
+    pub fn tell_of(&self, file: &Path) {
+        let mut watched = self.watched.lock().unwrap_or_else(PoisonError::into_inner);
+        watched.retain(|(_, changed)| changed.strong_count() > 0);
+        let of_file = watched.iter().filter(|(path, _)| path == file);
+        for changed in of_file.filter_map(|(_, changed)| changed.upgrade()) {
+            changed();
+        }
     }
 
     pub fn press(&self, key: MediaKey) {
@@ -36,6 +48,13 @@ impl Desktop for Desk {
         ensure!(file.exists(), "{} does not exist", file.display());
         set(&self.edited, Some(file.to_owned()));
         Ok(())
+    }
+
+    fn watch(&self, file: &Path, changed: Changed) -> anyhow::Result<Watch> {
+        let changed = Arc::new(changed);
+        let mut watched = self.watched.lock().unwrap_or_else(PoisonError::into_inner);
+        watched.push((file.to_owned(), Arc::downgrade(&changed)));
+        Ok(Box::new(changed))
     }
 
     fn hear_keys(&self, heard: Heard) {

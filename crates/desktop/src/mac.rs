@@ -1,14 +1,14 @@
 //! macOS, through the few functions of `mac.swift`.
 #![expect(unsafe_code, reason = "Swift is called through C")]
 
-use crate::{Desktop, Heard, MediaKey, NowPlaying};
-use anyhow::{Context as _, ensure};
+use crate::{Changed, Desktop, Heard, MediaKey, NowPlaying, Watch};
+use anyhow::{Context as _, bail, ensure};
 use std::{
-    ffi::{CStr, CString, OsStr, c_char},
+    ffi::{CStr, CString, OsStr, c_char, c_void},
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     process::Command,
-    ptr,
+    ptr::{self, NonNull},
     sync::{Mutex, PoisonError},
 };
 
@@ -17,6 +17,12 @@ unsafe extern "C" {
     fn desktop_app_for(file: *const c_char, app: *mut c_char, size: isize) -> bool;
     safe fn desktop_hear_keys(heard: extern "C" fn(u8));
     fn desktop_show(title: *const c_char, is_paused: bool);
+    fn desktop_watch(
+        file: *const c_char,
+        changed: extern "C" fn(*const c_void),
+        context: *const c_void,
+    ) -> Option<NonNull<c_void>>;
+    fn desktop_unwatch(watcher: NonNull<c_void>);
 }
 
 /// In the order that Swift numbers them.
@@ -49,6 +55,31 @@ fn app_for(file: &Path) -> Option<PathBuf> {
     is_found.then(|| OsStr::from_bytes(app.to_bytes()).into())
 }
 
+/// What Swift watches a file with, and what it calls.
+struct Watcher {
+    swift: NonNull<c_void>,
+    changed: *mut Changed,
+}
+
+// SAFETY: Swift lets any thread end it, and what it calls can be called on any.
+unsafe impl Send for Watcher {}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        // SAFETY: both were made by `watch`, for this alone, and nothing is called once Swift has stopped.
+        unsafe {
+            desktop_unwatch(self.swift);
+            drop(Box::from_raw(self.changed));
+        }
+    }
+}
+
+extern "C" fn file_changed(changed: *const c_void) {
+    // SAFETY: this is what `watch` gave to Swift, and a `Watcher` keeps it for as long as it is called.
+    let changed = unsafe { &*changed.cast::<Changed>() };
+    changed();
+}
+
 /// The real system.
 pub struct Mac {
     /// A file that the user's text editor opens. macOS has an editor for each kind of file, and the one
@@ -74,6 +105,22 @@ impl Desktop for Mac {
         let problem = String::from_utf8_lossy(&output.stderr);
         ensure!(output.status.success(), "{}", problem.trim());
         Ok(())
+    }
+
+    fn watch(&self, file: &Path, changed: Changed) -> anyhow::Result<Watch> {
+        // News is of where files really are.
+        let file = file.canonicalize()?;
+        let path = CString::new(file.as_os_str().as_bytes())?;
+        let changed = Box::into_raw(Box::new(changed));
+        // SAFETY: the path ends with a zero, and `changed` is there for as long as the watcher.
+        match unsafe { desktop_watch(path.as_ptr(), file_changed, changed.cast()) } {
+            Some(swift) => Ok(Box::new(Watcher { swift, changed })),
+            None => {
+                // SAFETY: it was made above, and Swift has not kept it.
+                drop(unsafe { Box::from_raw(changed) });
+                bail!("macOS does not say when {} changes", file.display());
+            }
+        }
     }
 
     fn hear_keys(&self, heard: Heard) {
