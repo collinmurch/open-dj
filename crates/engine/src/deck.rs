@@ -10,10 +10,10 @@ use core::mem;
 use loops::Loop;
 use sound::Ghost;
 
-/// How soon a bend is over, and the most it changes the speed.
+/// How long a bend lasts, and the most it changes the speed.
 const BEND_SECONDS: f64 = 0.08;
 const STEEPEST_BEND: f64 = 0.08;
-/// How closely a held track follows the hand: smooth between screen frames, but not sluggish.
+/// Smoothing for a held track: hides the steps between screen frames without feeling sluggish.
 const HAND_SECONDS: f64 = 0.015;
 
 #[derive(Clone, Debug)]
@@ -21,30 +21,28 @@ pub struct Deck {
     pub track: Option<Arc<Track>>,
     /// Playhead in source frames. Negative before the track starts.
     pub position: f64,
-    /// How many source frames the sound is ahead of the playhead. It goes at the speed that puts it
-    /// in the wanted key, while the playhead goes at the tempo.
+    /// How many source frames the sound is ahead of the playhead. They differ because the key
+    /// changes the sound's speed, and the tempo the playhead's.
     drift: f64,
     /// In semitones.
     key: f64,
     pub playing: bool,
-    /// Stopped only until everything goes on again.
+    /// Stopped by `pause`, and restarts on `resume`.
     pub resumes: bool,
-    /// Closed to silence what goes on after a deck has stopped, such as an echo, while all is paused.
+    /// Closed while paused, to silence anything that outlasts the deck, such as an echo.
     gate: Smooth,
     pub tempo: Tempo,
     looping: Option<Loop>,
     /// Seconds still to be made up by bending.
     bend: f64,
-    /// The change of speed that is making them up.
+    /// Change of speed from bending.
     pub nudge: f64,
-    /// Where the user's hand wants the playhead, while they hold the track.
     held: Option<f64>,
-    /// Silences a held track as it comes to rest, as a stopped record is silent.
+    /// Silences a held track at rest, like a stopped record.
     motion: Smooth,
-    /// Source frames per output frame, most recently.
     step: f64,
     cue: f64,
-    /// Playing only until the cue button is released.
+    /// Playing only while the cue button is held.
     pub listening: bool,
     output_rate: f64,
     ghost: Option<Ghost>,
@@ -78,7 +76,7 @@ impl Deck {
         }
     }
 
-    /// `beat` is how many seconds one lasts, for moves measured in them.
+    /// `beat` is its length in seconds, for paces given in beats.
     pub fn apply(&mut self, command: DeckCommand, beat: f64) {
         match command {
             DeckCommand::Load(track) => self.load(track),
@@ -114,7 +112,7 @@ impl Deck {
             DeckCommand::Loop(None) => self.looping = None,
             DeckCommand::Loop(Some(beats)) => self.start_loop(beats, false),
             DeckCommand::Roll(Some(beats)) => self.start_loop(beats, true),
-            // The mixer ends it, as sync has to know how far that jumps.
+            // Handled by the mixer, since sync needs the size of the jump.
             DeckCommand::Roll(None) => {}
             DeckCommand::Grab => self.grab(),
             DeckCommand::Drag(seconds) => {
@@ -148,7 +146,7 @@ impl Deck {
             DeckCommand::Echo(amount, pace) => {
                 self.channel.echo.dial.go(amount, pace.seconds(beat));
             }
-            // Sync sets the tempo from here on.
+            // Sync sets the tempo from here.
             DeckCommand::ToggleSync | DeckCommand::Sync(_) => self.tempo.settle(),
         }
     }
@@ -203,7 +201,7 @@ impl Deck {
         }
     }
 
-    /// Plays from the cue until its button is let go.
+    /// Plays from the cue point while the button is held.
     fn listen(&mut self) {
         self.playing = self.track.is_some();
         self.listening = self.playing;
@@ -228,10 +226,8 @@ impl Deck {
         self.track.as_ref().map(|track| track.id)
     }
 
-    /// Whether it plays the same as `other`, from the same place. If not, one could be told from the
-    /// other whatever their sliders were.
+    /// Whether it is audibly the same as `other`, apart from the sliders.
     pub fn is_in_place(&self, other: &Self) -> bool {
-        /// Too little to notice.
         const APART_SECONDS: f64 = 0.01;
         let most = APART_SECONDS * self.source_frames(self.output_rate);
         let plays = |deck: &Self| deck.playing || deck.resumes;
@@ -245,12 +241,11 @@ impl Deck {
             && (self.cue - other.cue).abs() <= most
     }
 
-    /// Whether every slider but the tempo is where it is on `other`.
     pub fn is_set_like(&self, other: &Self) -> bool {
         self.key == other.key && self.channel.is_set_like(&other.channel)
     }
 
-    /// Goes on with what `other` plays, from where it is, or `waits` there for `resume`.
+    /// Takes over from `other` where it is, or `waits` there for `resume`.
     pub fn take_place(&mut self, other: &Self, waits: bool) {
         self.leave_ghost();
         self.track = other.track.clone();
@@ -268,14 +263,13 @@ impl Deck {
         (self.bend, self.nudge) = (other.bend, other.nudge);
     }
 
-    /// Goes to where the sliders of `other` are, and on with them.
+    /// Copies `other`'s sliders, including moves in progress.
     pub fn put_like(&mut self, other: &Self) {
         self.channel.put_like(&other.channel);
         self.key = other.key;
         self.tempo = other.tempo;
     }
 
-    /// Stops everything that is on its way somewhere.
     pub fn settle(&mut self) {
         self.tempo.settle();
         self.channel.settle();
@@ -290,7 +284,7 @@ impl Deck {
         self.gate.target = 0.0;
     }
 
-    /// At once, for one that has not been heard yet.
+    /// Without a fade, for a deck not heard yet.
     pub fn silence(&mut self) {
         self.ghost = None;
         self.gate.set(0.0);
@@ -307,25 +301,26 @@ impl Deck {
         self.gate.target = 1.0;
     }
 
-    /// Whether what a score is moving waits, or goes on.
+    /// Pauses or resumes the score's moves.
     pub fn hold(&mut self, is_held: bool) {
         self.channel.hold(is_held);
         self.tempo.hold(is_held);
     }
 
-    /// The source frame of the beat nearest to `seconds` in, or of `seconds` if there are no beats.
+    /// The source frame of the beat nearest to `seconds`, or of `seconds` itself without a beat
+    /// grid.
     pub fn nearest_beat(&self, seconds: f64) -> Option<f64> {
         let track = self.track.as_ref()?;
         let frame = seconds * track.sample_rate;
         let nearest = track.grid.as_ref().map_or(frame, |grid| {
             let beat = grid.frame_at(libm::round(grid.beat_at(frame)));
-            // The beats go on before the track does.
+            // The grid extends to before the track.
             if beat < 0.0 { grid.frame_at(0.0) } else { beat }
         });
         Some(nearest.clamp(0.0, track.len()))
     }
 
-    /// Where the user, or a score, sends the playhead.
+    /// A jump by the user or a score.
     fn seek(&mut self, position: f64) {
         self.looping = None;
         self.jump(position);
@@ -356,7 +351,7 @@ impl Deck {
         self.channel.is_easing() || self.tempo.is_easing()
     }
 
-    /// And not only until the cue button is released.
+    /// Excludes playing only while the cue button is held.
     pub fn is_playing(&self) -> bool {
         self.playing && !self.listening
     }
@@ -365,7 +360,7 @@ impl Deck {
         self.playing || self.is_held()
     }
 
-    /// Sets the speed change for the next `count` output frames. Call once for each chunk.
+    /// Sets the speed change for the next `count` output frames. Call once per chunk.
     pub fn bend(&mut self, count: f64) {
         const DONE: f64 = 1e-7;
         if !self.playing || self.bend.abs() < DONE {
@@ -375,7 +370,7 @@ impl Deck {
         self.bend -= self.nudge * count / self.output_rate;
     }
 
-    /// Where the playhead will be after `count` output frames, left to itself.
+    /// Where the playhead will be after `count` output frames, without sync.
     pub fn position_after(&self, count: f64) -> f64 {
         if let Some(target) = self.held {
             let reach = 1.0 - libm::exp(-count / (HAND_SECONDS * self.output_rate));
@@ -404,8 +399,7 @@ impl Deck {
         Some(track.grid.as_ref()?.bpm(track.sample_rate))
     }
 
-    /// Goes at this many beats per minute, or as near as half or twice as many come. `beat` is as for
-    /// `apply`.
+    /// Plays at `bpm`, or at half or double if nearer. `beat` is as for `apply`.
     pub fn go_at(&mut self, bpm: f64, pace: Pace, beat: f64) {
         if let Some(native) = self.native_bpm() {
             self.tempo
@@ -417,14 +411,14 @@ impl Deck {
         Some(self.grid()?.beat_at(self.position))
     }
 
-    /// Moves every control that is on its way somewhere. `beat` is how many seconds one lasts.
+    /// Advances every move in progress. `beat` is as for `apply`.
     fn move_controls(&mut self, frames: f64, beat: f64) {
         let seconds = frames / self.output_rate;
         self.channel.advance(seconds, beat);
         self.tempo.advance(seconds);
     }
 
-    /// Goes to the end of a chunk, and stops at the end of the track.
+    /// Moves the playhead to the end of a chunk, stopping at the end of the track.
     fn arrive(&mut self, end: f64) {
         self.position = end;
         if let Some(track) = &self.track
@@ -437,7 +431,7 @@ impl Deck {
         }
     }
 
-    /// As `render`, but nothing is heard, which is most of the work.
+    /// `render` without sound, which is most of the work.
     pub fn pass(&mut self, end: f64, beat: f64, frames: f64) {
         self.move_controls(frames, beat);
         self.channel.echo.pass();

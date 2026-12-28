@@ -9,7 +9,7 @@ pub struct Track {
     pub id: TrackId,
     pub sample_rate: f64,
     pub grid: Option<BeatGrid>,
-    /// None, in an outline.
+    /// Empty in an outline.
     frames: Box<[Frame]>,
     length: usize,
 }
@@ -38,13 +38,12 @@ impl Track {
         }
     }
 
-    /// The same track without its sound, which is nearly all of its size. It is enough to know where
-    /// playing it leads.
+    /// This track without its sound, which is most of its size. Enough to predict playback.
     pub fn outline(&self) -> Self {
         Self::remembered(self.id, self.sample_rate, self.length, self.grid.clone())
     }
 
-    /// An outline of what is known from before.
+    /// An outline from stored analysis.
     pub fn remembered(
         id: TrackId,
         sample_rate: f64,
@@ -60,7 +59,6 @@ impl Track {
         }
     }
 
-    /// All of its sound.
     pub fn frames(&self) -> &[Frame] {
         &self.frames
     }
@@ -77,13 +75,12 @@ impl Track {
         self.length == 0
     }
 
-    /// The place near `to` from which the track sounds most as it does from `from`, for `length`
-    /// frames. Changing from one to the other is then hard to hear. If something is struck just
-    /// after, that hides the change, and being on time matters more.
+    /// The place near `to` that sounds most like `from` over `length` frames, to hide a jump
+    /// between them. Stays on time if a hit follows, since that hides the jump.
     pub(crate) fn most_alike(&self, from: f64, to: f64, length: f64) -> f64 {
-        /// Enough to tell the shape of a wave.
+        /// Enough to capture the shape of a wave.
         const STRIDE: usize = 4;
-        /// How much more alike somewhere has to be to be worth going `reach` away for.
+        /// How much more alike a place must be to justify moving `reach` away.
         const FAR: f32 = 0.3;
         let (from, middle) = (libm::floor(from) as i64, libm::floor(to) as i64);
         let at = |index: i64| {
@@ -154,7 +151,7 @@ pub fn interpolate([y0, y1, y2, y3]: [Frame; 4], t: f32) -> Frame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BeatGrid {
     beats: Box<[f64]>,
-    /// How many frames a beat lasts, on average.
+    /// Average frames per beat.
     period: f64,
 }
 
@@ -179,7 +176,7 @@ impl BeatGrid {
     pub fn beat_at(&self, frame: f64) -> f64 {
         let beats = &self.beats;
         let last = beats.len() - 2;
-        // They are nearly always evenly spaced, and then there is no need to search.
+        // Beats are nearly always evenly spaced, so this guess usually avoids a search.
         let guess = (((frame - beats[0]) / self.period) as usize).min(last);
         let index = match beats[guess] <= frame && frame < beats[guess + 1] {
             true => guess,

@@ -1,7 +1,7 @@
-//! The one menu that is open over the window, and what is in the menu of each control.
+//! The one open menu, and the items in each control's menu.
 //!
-//! What has a menu is decided in `menu_for`. A control that is pressed for its menu has it underneath, and
-//! draws it there. Any other has one at the pointer, after a right click.
+//! To give a control a menu, add it to `menu_for`. Menu buttons draw theirs underneath. Any other control's menu
+//! opens at the pointer after a right click.
 
 use crate::{
     Bus, Control, DjView,
@@ -18,12 +18,12 @@ use gpui::{
 
 const ICON: f32 = 12.0;
 const LEAST_WIDTH: f32 = 180.0;
-/// Under a control, menus are all as wide as each other, however long the names in them.
+/// Menus under a button are all this wide, whatever is in them.
 const WIDTH_UNDER: f32 = 280.0;
 
-/// One thing to choose in a menu.
+/// An item in a menu.
 pub(crate) struct Item {
-    /// Without one, its words are still in line with those of the others.
+    /// Without one, the label still lines up with the others.
     pub(crate) icon: Option<&'static str>,
     pub(crate) label: SharedString,
     pub(crate) action: Box<dyn Action>,
@@ -42,19 +42,19 @@ impl Item {
 #[derive(Clone, Copy, Debug)]
 struct Menu {
     of: Control,
-    /// Where the pointer asked for it, unless it is under the control.
+    /// Where it was right clicked. `None` if it is under its button.
     at: Option<Point<Pixels>>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Popup {
     open: Option<Menu>,
-    /// The one before, which can still be seen as it fades.
+    /// The previous menu, while it fades.
     closed: Option<Menu>,
 }
 
 impl Popup {
-    /// To be called before drawing, as a menu goes with what it is about.
+    /// Closes the menu if its control is gone. Call before drawing.
     pub(crate) fn begin(&mut self, is_there: impl Fn(Control) -> bool) {
         if self.of().is_some_and(|control| !is_there(control)) {
             self.close();
@@ -89,7 +89,7 @@ impl Popup {
 }
 
 impl DjView {
-    /// What can be chosen in the menu of a control. Most have none.
+    /// The items in a control's menu. Most controls have none.
     pub(crate) fn menu_for(&self, control: Control) -> Vec<Item> {
         match control {
             Control::Output(bus) => self.outputs.menu(bus),
@@ -101,7 +101,7 @@ impl DjView {
         }
     }
 
-    /// What is over the items, for a menu that has more than those.
+    /// What is above the items, in a menu that has more than items.
     fn menu_head(&self, control: Control, cx: &mut Context<Self>) -> Option<Div> {
         let has_volume =
             control == Control::Output(Bus::Headphones) && self.outputs.has_headphones();
@@ -118,7 +118,7 @@ impl DjView {
         })
     }
 
-    /// The words on an item of the menu that is open.
+    /// The label of an item in the open menu.
     pub(crate) fn menu_label(&self, index: usize) -> Option<SharedString> {
         let items = self.menu_for(self.popup.of()?);
         items.into_iter().nth(index).map(|item| item.label)
@@ -132,8 +132,7 @@ impl DjView {
         cx.notify();
     }
 
-    /// Opens the menu of a control, if it has one, after a right click on it. Without one, that is for whatever
-    /// the control is on.
+    /// Opens a control's menu after a right click. Without one, the click passes to what is behind it.
     pub(crate) fn right_click(
         &mut self,
         control: Control,
@@ -147,7 +146,7 @@ impl DjView {
         }
     }
 
-    /// For the control to draw at its lower right corner.
+    /// Drawn by the button, at its lower right corner.
     pub(crate) fn popup_under(&self, control: Control, cx: &mut Context<Self>) -> Option<Deferred> {
         let mut seen = self.popup.seen();
         let menu = seen.find(|menu| menu.of == control && menu.at.is_none())?;
@@ -155,7 +154,7 @@ impl DjView {
         Some(over_all(anchored().anchor(Anchor::TopRight).child(list)))
     }
 
-    /// For the window to draw, so that they fade even if what they are about has gone.
+    /// Drawn by the window, so that they fade even if their control is gone.
     pub(crate) fn popups_at_pointer(&self, cx: &mut Context<Self>) -> Vec<Deferred> {
         let popups = self.popup.seen().filter_map(|menu| {
             let at = menu.at?;
@@ -165,7 +164,7 @@ impl DjView {
         popups.collect()
     }
 
-    /// Once closed it cannot be used, though it can still be seen as it fades.
+    /// Once closed, the menu can be seen as it fades, but not used.
     fn menu(&self, menu: Menu, cx: &mut Context<Self>) -> Option<Div> {
         let is_open = self.popup.of() == Some(menu.of);
         let glow = self.motion.glow(menu.of, Glow::Open, is_open);
@@ -182,7 +181,7 @@ impl DjView {
             .when(is_open, |list| {
                 list.occlude()
                     .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
-                        // The button that it is under closes it too, and must not find it already closed.
+                        // Its own button closes it too, and must not find it already closed.
                         if menu.at.is_some() || view.pointer.over() != Some(menu.of) {
                             view.popup.close();
                             cx.notify();
@@ -219,7 +218,7 @@ impl DjView {
         self.area(control, cx)
             .role(Role::MenuItem)
             .rounded(theme::SLIGHTLY_ROUND)
-            // At once: in a menu, two rows never look chosen.
+            // Without a fade, so that two rows never look chosen.
             .when(self.pointer.is_on(control), |area| area.bg(theme::handle()))
             .child(row)
             .on_click(cx.listener(move |view, _, window, cx| {
@@ -231,7 +230,7 @@ impl DjView {
     }
 }
 
-/// Drawn after everything else, and never past the edge of the window.
+/// Drawn above everything else, and kept inside the window.
 fn over_all(menu: Anchored) -> Deferred {
     deferred(menu.snap_to_window_with_margin(px(8.0))).with_priority(1)
 }

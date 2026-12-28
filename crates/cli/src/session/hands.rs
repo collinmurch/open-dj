@@ -27,7 +27,6 @@ impl Session {
         }))
     }
 
-    /// Moves the pointer over a control.
     pub fn hover(&mut self, control: Control) -> anyhow::Result<()> {
         let target = self.bounds(control)?.center();
         self.move_to(target)
@@ -48,7 +47,7 @@ impl Session {
         self.input(self.mouse_up(MouseButton::Right, 1))
     }
 
-    /// Presses the mouse button on a control and keeps it down.
+    /// Presses the mouse button on a control without releasing it.
     pub fn grab(&mut self, control: Control) -> anyhow::Result<()> {
         self.hover(control)?;
         self.press(1)
@@ -63,7 +62,7 @@ impl Session {
         self.lift(1)
     }
 
-    /// Drags a file in from another app, as far as a control, and keeps hold of it.
+    /// Drags a file from another app onto a control, without dropping it.
     pub fn bring_file(&mut self, path: PathBuf, control: Control) -> anyhow::Result<()> {
         let position = self.bounds(control)?.center();
         self.pointer = position;
@@ -83,7 +82,7 @@ impl Session {
         self.settle()
     }
 
-    /// Moves the pointer, steadily, while time passes.
+    /// Moves the pointer steadily while time passes.
     pub fn move_by(&mut self, (right, up): (f32, f32), seconds: f64) -> anyhow::Result<()> {
         self.recent = self.main.len();
         let steps = (seconds * f64::from(FRAMES_PER_SECOND)).round().max(1.0) as u16;
@@ -94,7 +93,7 @@ impl Session {
         Ok(())
     }
 
-    /// Slides two fingers on the trackpad and lifts them. Like a real one, it then coasts.
+    /// Slides two fingers on the trackpad and lifts them. Coasts afterwards, like a real one.
     pub fn swipe(
         &mut self,
         (right, up): (f32, f32),
@@ -123,7 +122,7 @@ impl Session {
         (0..COASTING).try_for_each(|_| scroll(step, TouchPhase::Moved))
     }
 
-    /// Takes a slider's handle and moves it in a few steps, like a hand, to where it shows `level`.
+    /// Drags a slider's handle in a few steps, to where it shows `level`.
     pub fn slide(&mut self, control: Control, level: &Level) -> anyhow::Result<()> {
         let Level::Amount(amount, scale) = level else {
             bail!("{control} does not slide");
@@ -194,7 +193,7 @@ impl Session {
     }
 }
 
-/// What macOS reports for a key, which may be written after `shift-` or `alt-`.
+/// What macOS reports for a key, which may follow `shift-` or `alt-`.
 fn keystroke(key: &str) -> anyhow::Result<Keystroke> {
     let (shift, alt, name) = match key.split_once('-') {
         Some(("shift", name)) => (true, false, name),

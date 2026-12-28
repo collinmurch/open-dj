@@ -1,9 +1,9 @@
-//! What a package declares. It has no parser of its own: all of this is data, which the one there is
-//! reads, and which help, errors and highlighting are made from.
+//! What a package declares. All of it is data, which one parser reads, and from which help, errors
+//! and highlighting are made.
 
 use std::ops::RangeInclusive;
 
-/// Words that belong together. Outside its own block, they are written after its name and a dot.
+/// Words that belong together. Outside the package's own block, they follow its name and a dot.
 #[derive(Clone, Debug)]
 pub struct Package {
     pub name: &'static str,
@@ -11,49 +11,45 @@ pub struct Package {
     pub things: Vec<Thing>,
 }
 
-/// One way to say one thing.
+/// One kind of line.
 #[derive(Clone, Debug)]
 pub struct Form {
-    /// Where it can be written.
     pub places: &'static [Place],
-    /// The line itself. What is in capitals stands for something:
-    /// - `LENGTH`: some bars or beats
-    /// - `DURATION`: the same, or seconds
+    /// The line itself, which also identifies the form. Capitals stand for values:
+    /// - `LENGTH`: bars or beats
+    /// - `DURATION`: bars, beats or seconds
     /// - `TIME`: a place in a track, such as 2:25
     /// - `NUMBER`
     /// - `TEXT`: anything, in quotes
     /// - `DECK`: a or b
     /// - `NAME`: a new name
-    /// - `MARK`: one in the song that the line is about
+    /// - `MARK`: one in the line's song
     /// - `SONG.MARK`: one in any song
-    /// - `CONTROL`: the name of one of the package's `things`
-    /// - `VALUE`: what the `CONTROL` before it holds
+    /// - `CONTROL`: one of the package's `things`
+    /// - `VALUE`: a value of the `CONTROL` before it
     ///
-    /// With `, ...` after it, there may be several.
-    ///
-    /// Whoever declared it knows it again by this.
+    /// `, ...` after one allows several.
     pub pattern: &'static str,
     pub about: &'static str,
-    /// Something it could say.
     pub example: &'static str,
     pub moves: Moves,
 }
 
-/// What a line leaves behind.
+/// What a line leaves changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moves {
-    /// Nothing that anything goes back to.
+    /// Nothing to go back to.
     Nothing,
-    /// The `CONTROL` that it starts with is at its `VALUE` from then on.
+    /// The `CONTROL` it starts with stays at its `VALUE`.
     There,
-    /// It is over after the `LENGTH` that it ends with, and whoever declared it is told. If it starts with
-    /// a `CONTROL`, that goes back to where it was last put.
+    /// Ends after its final `LENGTH`, and the package is told. A `CONTROL` that it starts with
+    /// returns to where it was last put.
     ThereAndBack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
-    /// At the left.
+    /// Not indented.
     Left,
     /// Under `prepare`.
     Setting,
@@ -61,19 +57,18 @@ pub enum Place {
     Moment,
     /// Under a moment, after a song's name and a dot.
     Song,
-    /// In the package's own block, which is under a line that it has at the left.
+    /// In the package's own block, under one of its unindented lines.
     Block,
 }
 
-/// Something that can be named in a line, and perhaps read or moved.
+/// Something a line can name, and perhaps read or move.
 #[derive(Clone, Debug)]
 pub struct Thing {
-    /// Where it can be written.
     pub places: &'static [Place],
     /// `N` stands for a whole number.
     pub name: String,
     pub holds: Holds,
-    /// Where it is unless something else is said.
+    /// Its value until something sets it.
     pub rest: Option<f64>,
 }
 
@@ -91,22 +86,21 @@ pub enum Holds {
     Text,
 }
 
-/// How an amount is written.
 #[derive(Debug)]
 pub struct Scale {
-    /// With a space before it if it is a word of its own.
+    /// Starts with a space if it is a separate word.
     pub unit: &'static str,
     pub range: RangeInclusive<f64>,
-    /// Whether what is over 0 has a plus.
+    /// Whether amounts over 0 have a plus.
     pub is_signed: bool,
-    /// How many digits of it there are to see, after the dot.
+    /// Decimal places shown.
     pub decimals: usize,
-    /// Amounts that have a name, which is then the only way to write them.
+    /// Amounts with names. The name is then the only way to write them.
     pub names: &'static [(&'static str, f64)],
 }
 
 impl Scale {
-    /// How far along its range an amount is, from 0 to 1.
+    /// An amount's place in its range, from 0 to 1.
     pub fn fraction(&self, amount: f64) -> f64 {
         let (start, end) = (self.range.start(), self.range.end());
         ((amount - start) / (end - start)).clamp(0.0, 1.0)
@@ -133,7 +127,7 @@ impl Scale {
         format!("{plus}{amount}{unit}")
     }
 
-    /// All that can be written.
+    /// Describes every amount that can be written.
     pub(crate) fn describe(&self) -> String {
         let names = self.names.iter().map(|(name, _)| format!("{name}, "));
         let bare = |amount: f64| {

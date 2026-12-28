@@ -1,5 +1,5 @@
-//! Puts what macOS is told about the app into the program itself, so that it goes by its name in the menu
-//! bar however it is started, and not only from `Open DJ.app`.
+//! Embeds the app's `Info.plist` in the program, so that the menu bar shows its name even when it
+//! is not started from `Open DJ.app`.
 
 use std::env;
 

@@ -1,4 +1,5 @@
-//! When everything happens: blocks one after another, and what goes on side by side in one, in order.
+//! When everything happens: blocks in sequence, with whatever is concurrent within each put in
+//! order.
 
 use crate::{
     Grammar, Say, Song,
@@ -9,33 +10,31 @@ use crate::{
 };
 use std::collections::HashMap;
 
-/// More things than this are a mistake, of which there would be no end.
+/// The most things in a mix, so that a mistake cannot fill the memory.
 const MOST: usize = 50_000;
 
-/// Something that happens, or is waited for.
 #[derive(Clone, Debug)]
 pub struct Line {
-    /// Where it is in the text, counted from 0.
+    /// Row in the text, from 0.
     pub row: usize,
     pub does: Does,
 }
 
 #[derive(Clone, Debug)]
 pub enum Does {
-    /// Puts a song on its deck.
     Prepare(usize),
-    /// Waits for the start, or for a song to get to a place, in seconds.
+    /// Waits for the start, or for a song to reach a place, in seconds.
     At(Option<(usize, f64)>),
-    /// Waits so many beats from the last time that anything was waited for. It is a moment in the text, or
-    /// else the end of something that had to be waited for.
+    /// Waits this many beats from the last wait, either for a moment in the text or for something
+    /// to end.
     Wait {
         beats: f64,
         is_moment: bool,
     },
     Say(Say),
-    /// What was only so `for` a while is over. If it is a control, it goes back to this.
+    /// Something done `for` a while is over. A control returns to this level.
     Back(Say, Option<Level>),
-    /// Everything in the block of a package.
+    /// A package's block.
     Block(Say, Vec<Say>),
 }
 
@@ -95,11 +94,11 @@ struct Moment<'a> {
     row: usize,
     /// Since the `at`.
     beats: f64,
-    /// `None` for the end of the last round, which is waited for though nothing happens then.
+    /// `None` for the end of the last round, which is waited for though nothing happens.
     says: Option<&'a [Say]>,
 }
 
-/// Everything under a moment that is so many beats after the `at`.
+/// Collects everything under a moment that is `from` beats after the `at`.
 fn find<'a>(body: &'a Body, from: f64, moments: &mut Vec<Moment<'a>>) -> Result<(), Problem> {
     for later in body.beats.iter().chain(&body.after) {
         let beats = from + later.beats;
@@ -134,7 +133,7 @@ fn too_much() -> String {
     format!("more than {MOST} things happen by then, which is more than a mix can hold")
 }
 
-/// A control: the package that has it, the song that it is of, and its name.
+/// A control: its package, its song and its name.
 type Held = (&'static str, Option<usize>, String);
 
 struct Plan<'a> {
@@ -142,9 +141,9 @@ struct Plan<'a> {
     lines: Vec<Line>,
     /// In beats since the `at`.
     now: f64,
-    /// Where each control was last put, for those that are held elsewhere to go back to.
+    /// Where each control was last put, to return to after a hold.
     put: HashMap<Held, Level>,
-    /// What goes back, and when. The soonest is first.
+    /// What ends and when, soonest first.
     held: Vec<(f64, Say, Option<Level>)>,
 }
 
@@ -159,7 +158,7 @@ impl Plan<'_> {
         self.add(row, Does::Wait { beats, is_moment });
     }
 
-    /// Lets go of whatever is held until then.
+    /// Advances to `beats`, ending every hold that is over by then.
     fn go_to(&mut self, beats: f64) {
         let due = self
             .held
@@ -196,7 +195,7 @@ impl Plan<'_> {
         Ok(())
     }
 
-    /// Where a control goes back to.
+    /// The level that a control returns to.
     fn level_before(&self, say: &Say, control: Held) -> Result<Level, Problem> {
         if let Some(level) = self.put.get(&control) {
             return Ok(level.clone());

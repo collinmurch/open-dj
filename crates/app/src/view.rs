@@ -35,7 +35,6 @@ use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, sync::Arc}
 
 const SILENT: f32 = 1e-3;
 
-/// What the interface stands on.
 pub struct Parts {
     pub remote: Remote,
     pub audio: Arc<dyn Audio>,
@@ -53,10 +52,9 @@ pub struct DjView {
     pub(crate) snapshot: Snapshot,
     pub(crate) music: Music,
     pub(crate) mixes: Mixes,
-    /// The settings last followed. `None` until there are some that can be read.
+    /// The settings last applied. `None` until some can be read.
     pub(crate) settings: Option<Settings>,
     pub(crate) tabs: Tabs,
-    /// The mix being performed.
     pub(crate) performance: Option<Performance>,
     pub(crate) outputs: Outputs,
     pub(crate) system: System,
@@ -87,7 +85,7 @@ impl DjView {
         open.copied().collect()
     }
 
-    /// The words on a control whose words change.
+    /// The label of a control whose label changes.
     pub fn label(&self, control: Control) -> Option<SharedString> {
         match control {
             Control::Deck(id, DeckControl::Panel) => Some(match self.snapshot.deck(id).track {
@@ -116,7 +114,6 @@ impl DjView {
         self.music.list.selected()
     }
 
-    /// Of the row that is selected in the list that keys act on.
     pub(crate) fn selected_name(&self) -> Option<SharedString> {
         match self.tab() {
             Tab::Mixes => self.mixes.list.selected_name(),
@@ -124,24 +121,23 @@ impl DjView {
         }
     }
 
-    /// How many are in the list.
     pub fn tracks(&self) -> usize {
         self.music.list.items.len()
     }
 
-    /// Whether each deck shows the waveform of the track that is on it.
+    /// Whether each deck shows its track's waveform.
     pub fn shows_every_track(&self) -> bool {
         DeckId::ALL
             .into_iter()
             .all(|id| self.snapshot.deck(id).track.is_none() || self.drawn(id).is_some())
     }
 
-    /// Whether a control is out of sight because its pane is closed.
+    /// Whether a control is hidden because its pane is closed.
     pub fn is_closed(&self, control: Control) -> bool {
         let is_closed = |pane| !self.arrangement.is_open(pane);
         let is_list_closed = is_closed(Pane::Library);
         match control {
-            // What is opening is not there to be used yet.
+            // Nothing can be used while a pane is opening.
             _ if self.arrangement.is_settling() => true,
             Control::EjectMix => self.page().is_none(),
             Control::EjectTab => {
@@ -181,7 +177,6 @@ impl DjView {
         }
     }
 
-    /// Where a control was last drawn.
     pub fn bounds_of(&self, control: Control) -> Option<Bounds<Pixels>> {
         self.bounds.borrow().get(&control).copied()
     }
@@ -227,7 +222,7 @@ impl DjView {
                 cx.observe_global::<SettingsStore>(Self::follow_settings),
                 cx.observe_window_activation(window, |view, window, cx| {
                     if window.is_window_active() {
-                        // It is in another app that they are edited, and mixes too.
+                        // Settings and mixes are edited in another app.
                         if view.tab() == Tab::Mixes {
                             view.find_mixes(cx);
                         }
@@ -257,7 +252,6 @@ impl DjView {
         view
     }
 
-    /// Does what an action asks for, even while the window is minimized.
     fn obey<A: Action>(cx: &mut Context<Self>, act: fn(&mut Self, &A, &mut Context<Self>)) {
         let view = cx.weak_entity();
         App::on_action(cx, move |action: &A, cx| {
@@ -317,7 +311,7 @@ impl DjView {
         }
     }
 
-    /// Ends a press, by mouse or key.
+    /// Ends a press by mouse or key.
     pub(crate) fn lift(&mut self, control: Control, cx: &mut Context<Self>) {
         match control {
             Control::Deck(id, DeckControl::Cue) => self.send_deck(id, DeckCommand::ReleaseCue, cx),
@@ -326,7 +320,7 @@ impl DjView {
         }
     }
 
-    /// Whether anything changes by itself, from one frame to the next.
+    /// Whether anything changes by itself between frames.
     fn is_moving(&mut self) -> bool {
         let mut decks = self.snapshot.decks.iter();
         decks.any(|deck| deck.playing || deck.held || deck.peak > SILENT)
@@ -335,8 +329,8 @@ impl DjView {
             || !self.remote.is_settled()
     }
 
-    /// Hears the trackpad before whatever is under the pointer does, and follows the pointer over
-    /// anything while it holds something.
+    /// Gets trackpad events before whatever is under the pointer, and follows the pointer anywhere
+    /// while it holds something.
     fn feel(cx: &Context<Self>) -> impl IntoElement + use<> {
         let view = cx.entity();
         canvas(
@@ -383,7 +377,7 @@ impl Render for DjView {
             window.request_animation_frame();
         }
 
-        // Last, as rows are made while the lists they are in are laid out.
+        // Last, since rows are made while their lists are laid out.
         let view = cx.entity();
         let keep_moving = canvas(
             move |_, window, cx| {

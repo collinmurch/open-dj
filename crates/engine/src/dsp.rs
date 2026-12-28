@@ -4,7 +4,7 @@ use core::{f32::consts::PI, ops::RangeInclusive};
 
 const SMOOTHING_SECONDS: f32 = 0.005;
 const SETTLED: f32 = 1e-5;
-/// How long easing a control takes from one end to the other.
+/// Time to ease a control across its full range.
 pub const EASE_SECONDS: f64 = 0.5;
 
 pub fn db_to_gain(db: f32) -> f32 {
@@ -51,15 +51,14 @@ impl Smooth {
     }
 }
 
-/// A control's setting, which can move at once or ease to where it is going.
+/// A control's setting, which can change at once or ease to a target.
 #[derive(Clone, Debug)]
 pub struct Dial {
     range: RangeInclusive<f32>,
     pub value: f32,
     goal: f32,
-    /// How far it moves in a second, if that is not left to `EASE_SECONDS`.
+    /// Change per second. `None` eases over `EASE_SECONDS`.
     speed: Option<f32>,
-    /// Paused on its way.
     is_held: bool,
 }
 
@@ -74,7 +73,7 @@ impl Dial {
         }
     }
 
-    /// Sets out for `goal`, to be there in so many seconds, or as quickly as such a control goes.
+    /// Heads for `goal`, arriving in `seconds`, or at the default pace.
     pub fn go(&mut self, goal: f32, seconds: Option<f64>) {
         let goal = goal.clamp(*self.range.start(), *self.range.end());
         if seconds == Some(0.0) {
@@ -85,20 +84,18 @@ impl Dial {
         self.speed = seconds.map(|seconds| (goal - self.value).abs() / seconds.max(1e-3) as f32);
     }
 
-    /// Whether it is where `other` is, and going to the same place.
     pub fn is_like(&self, other: &Self) -> bool {
         let most = 1e-3 * (self.range.end() - self.range.start());
         let apart = (self.value - other.value).abs();
         apart.max((self.goal - other.goal).abs()) <= most
     }
 
-    /// Stays where it has got to.
     pub fn settle(&mut self) {
         self.goal = self.value;
     }
 
-    /// Waits where it has got to, or goes on from there. Only a score has moves that are long enough to
-    /// wait: one left to `EASE_SECONDS` is a hand's, and soon over.
+    /// Pauses or resumes a move. Skips those at the default pace, which are made by hand and soon
+    /// over.
     pub fn hold(&mut self, is_held: bool) {
         self.is_held = is_held && self.speed.is_some();
     }
@@ -112,7 +109,8 @@ impl Dial {
             return;
         }
         let left = self.goal - self.value;
-        // Left to itself it sets off at once and arrives gently, in less than that from any distance.
+        // The default pace starts at once and arrives gently, within `EASE_SECONDS` from any
+        // distance.
         let speed = self.speed.unwrap_or_else(|| {
             let range = self.range.end() - self.range.start();
             (0.3 * range + 3.0 * left.abs()) / EASE_SECONDS as f32
@@ -172,7 +170,7 @@ impl Biquad {
         self.a = [a[1] / a[0], a[2] / a[0]];
     }
 
-    /// Audio EQ Cookbook low pass, or high pass.
+    /// Audio EQ Cookbook low-pass or high-pass.
     fn cut(&mut self, frequency: f32, keep_lows: bool, sample_rate: f32) {
         const Q: f32 = 0.9;
         let omega = 2.0 * PI * (frequency / sample_rate).min(0.45);
@@ -235,12 +233,11 @@ impl Eq {
         dials.all(|(dial, other)| dial.is_like(other))
     }
 
-    /// Goes to where the knobs of `other` are, and on with them.
+    /// Copies `other`'s knobs, including moves in progress.
     pub fn put_like(&mut self, other: &Self) {
         self.dials.clone_from(&other.dials);
     }
 
-    /// Leaves every band where it has got to.
     pub fn settle(&mut self) {
         self.dials.iter_mut().for_each(Dial::settle);
     }
@@ -257,7 +254,6 @@ impl Eq {
         self.dials.each_ref().map(|dial| dial.value)
     }
 
-    /// Moves the knobs.
     pub fn advance(&mut self, seconds: f64) {
         self.dials.iter_mut().for_each(|dial| dial.advance(seconds));
     }
@@ -283,21 +279,21 @@ impl Eq {
     }
 }
 
-/// Repeats the last beat, each time quieter.
+/// Repeats the last beat, quieter each time.
 #[derive(Clone, Debug)]
 pub struct Echo {
     sample_rate: f64,
     pub dial: Dial,
     amount: Smooth,
-    /// Always recording, so that turning it up repeats what was heard before.
+    /// Always recording, so that turning it up repeats what was just heard.
     memory: Box<[Frame]>,
     at: usize,
-    /// How many frames ago it repeats.
+    /// Delay in frames.
     length: usize,
 }
 
 impl Echo {
-    /// More than any beat, at usual sample rates.
+    /// Longer than any beat at usual sample rates.
     const MOST: usize = 1 << 17;
 
     pub fn new(sample_rate: f64) -> Self {
@@ -315,20 +311,20 @@ impl Echo {
         self.sample_rate = sample_rate;
     }
 
-    /// Forgets all it has heard, and can hear more or not.
+    /// Clears the memory. Without `has_room`, frees it too.
     pub fn empty(&mut self, has_room: bool) {
         let length = if has_room { Self::MOST } else { 0 };
         self.memory = vec![Frame::default(); length].into();
     }
 
-    /// How much it fades in so many frames, as a power of e. `None` while it is off.
+    /// Decay over `frames`, as a power of e. `None` while off.
     pub fn fades(&self, frames: usize) -> Option<f32> {
         let repeats = frames as f32 / self.length as f32;
         (self.dial.value > 0.0).then(|| -libm::logf(self.dial.value) * repeats)
     }
 
-    /// Follows the knob. Call once per chunk. The beat, in seconds, is taken when it is turned up, as
-    /// it may be another track's before the last repeat.
+    /// Follows the knob. Call once per chunk. `beat`, in seconds, is only read while the echo is
+    /// silent, since a new track may change it before the last repeat.
     pub fn glide(&mut self, beat: f64) {
         if self.amount.current() == 0.0 {
             let length = libm::round(beat * self.sample_rate) as usize;
@@ -350,7 +346,7 @@ impl Echo {
             let before = self.memory[(self.at + Self::MOST - self.length) % Self::MOST];
             for ch in 0..2 {
                 output[ch] += before[ch] * amount;
-                // Never louder than what was put in, however long it goes on.
+                // Never louder than the input, however long it repeats.
                 remembered[ch] += (before[ch] - frame[ch]) * amount;
             }
         }
@@ -360,18 +356,18 @@ impl Echo {
     }
 }
 
-/// One knob that takes away the highs one way, and the lows the other.
+/// One knob that removes highs one way, and lows the other.
 #[derive(Clone, Debug)]
 pub struct Filter {
     sample_rate: f32,
     pub dial: Dial,
     amount: Smooth,
-    /// One after the other, for a steeper cut.
+    /// In series, for a steeper cut.
     stages: [Biquad; 2],
 }
 
 impl Filter {
-    /// Fades in over this much of the knob, so passing the middle is silent.
+    /// Fades in over this much of the knob, so that crossing the middle is silent.
     const FADE: f32 = 0.05;
 
     pub fn new(sample_rate: f64) -> Self {

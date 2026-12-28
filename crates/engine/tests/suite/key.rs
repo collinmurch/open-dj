@@ -19,7 +19,7 @@ fn playing(tempo: f64, wave: impl Fn(f64) -> Frame) -> Rig {
     rig
 }
 
-/// How much of `frequency` there is, where a steady wave of height 1 has 1.
+/// Level of `frequency`, where a steady wave of height 1 has 1.
 fn amount(frames: &[Frame], frequency: f64) -> f64 {
     let (mut sine, mut cosine) = (0.0, 0.0);
     for (index, frame) in frames.iter().enumerate() {

@@ -4,7 +4,6 @@ use crate::{Control, DeckControl, DjView, layout::Edge, waveform};
 use engine::{DeckCommand, DeckId};
 use gpui::{Context, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, px};
 
-/// What the pressed mouse button took hold of.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Grip {
     Button(Control),
@@ -16,12 +15,12 @@ pub(crate) enum Grip {
     Waveform {
         id: DeckId,
         at: Pixels,
-        /// Until the pointer moves this may only be a click, and the music goes on.
+        /// Until the pointer moves this may be a click, so the music continues.
         moving: bool,
     },
     Edge {
         edge: Edge,
-        /// How big what it resizes was, and where the pointer was.
+        /// The size of what it resizes, and the pointer's place, when grabbed.
         from: f32,
         at: Point<Pixels>,
     },
@@ -36,33 +35,32 @@ pub(crate) enum Grip {
 pub(crate) enum Cargo {
     /// Goes on a deck.
     Music,
-    /// Takes over both decks.
+    /// Replaces both decks.
     Mix,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Pointer {
     over: Option<Control>,
-    /// The row or tab under it, which it still is over a button on that.
+    /// The row or tab under it, even over a button on that.
     row: Option<Control>,
     grip: Option<Grip>,
     /// What is being dragged over the window.
     cargo: Option<Cargo>,
     /// How far along the overview under it.
     along: f32,
-    /// The title bar is held, and moving would take the window along.
+    /// The title bar is held, and moving would drag the window.
     holds_window: bool,
 }
 
 impl Pointer {
-    /// To be called before drawing, as nothing says that it has left what is no longer there.
+    /// Call before drawing, since nothing reports the pointer leaving what is gone.
     pub(crate) fn begin(&mut self, is_there: impl Fn(Control) -> bool, is_dragging: bool) {
         self.over = self.over.filter(|control| is_there(*control));
         self.row = self.row.filter(|row| is_there(*row));
         self.cargo = self.cargo.filter(|_| is_dragging);
     }
 
-    /// It has come over a control, or left it.
     pub(crate) fn cross(&mut self, control: Control, is_inside: bool) {
         let cross = |place: &mut Option<Control>| {
             if is_inside {
@@ -111,7 +109,7 @@ impl Pointer {
         self.cargo
     }
 
-    /// Returns whether that is news.
+    /// Returns whether that changed anything.
     pub(crate) fn carry(&mut self, cargo: Cargo) -> bool {
         self.cargo.replace(cargo) != Some(cargo)
     }

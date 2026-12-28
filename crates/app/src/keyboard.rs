@@ -1,4 +1,4 @@
-//! What keys do as they go down and come up.
+//! Key presses and releases.
 
 use crate::{
     Control, DeckControl, DjView,
@@ -39,8 +39,8 @@ impl DjView {
         }
         self.hands.chord = keys::chord_of(key).or(self.hands.chord);
         match action {
-            // It acts at once, unless option says not to. While it is down, fingers and arrows make it
-            // longer or shorter.
+            // Acts at once, unless option is held. While down, fingers and arrow keys resize the
+            // loop.
             KeyAction::Press(control @ Control::Deck(id, DeckControl::Loop)) => {
                 if shift {
                     self.roll(id, ROLL_BEATS, cx);
@@ -81,7 +81,7 @@ impl DjView {
             self.hands.chord = None;
             cx.notify();
         }
-        // Whatever the key did as it went down, only these need ending.
+        // Whatever the key did on the way down, only these need ending.
         match keys::action_for(key, None) {
             Some(KeyAction::Press(control)) => {
                 self.end_ride(control, cx);

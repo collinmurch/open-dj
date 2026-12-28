@@ -13,10 +13,10 @@ use gpui::{
 
 const ENDING_SECONDS: f64 = 30.0;
 
-/// What of a deck's looks depends on how it looked before.
+/// What a deck's drawing keeps between frames.
 pub(crate) struct Look {
     track: Option<TrackId>,
-    /// How far the waveform of that track has come into sight.
+    /// How far the waveform has faded in.
     clear: Glide,
     peak: Peak,
     mark: f32,
@@ -32,7 +32,7 @@ impl Look {
         }
     }
 
-    /// To be called before drawing.
+    /// Call before drawing.
     pub(crate) fn begin(&mut self, deck: &DeckSnapshot, motion: &Motion) {
         self.mark = self.peak.hear(deck.peak, motion);
         if self.track != deck.track {
@@ -42,7 +42,6 @@ impl Look {
         }
     }
 
-    /// The loudest it has been lately.
     pub(crate) fn mark(&self) -> f32 {
         self.mark
     }
@@ -90,7 +89,7 @@ impl DjView {
             .children(self.deck_drop_target(id, cx))
     }
 
-    /// Over the waveform of a track that has just been loaded, clearing.
+    /// Covers the waveform of a newly loaded track, and clears.
     fn waveform_veil(&self, id: DeckId) -> Option<Div> {
         let clear = self.looks[id as usize].clear.place(&self.motion);
         let veil = || {
@@ -102,7 +101,6 @@ impl DjView {
         (clear < 1.0).then(veil)
     }
 
-    /// The track, and how fast it goes.
     fn heading(&self, id: DeckId) -> Div {
         let deck = self.snapshot.deck(id);
         let named = deck.track.is_some() && !self.is_loading_deck(id);
@@ -215,7 +213,7 @@ impl DjView {
             .children(self.deck_drop_target(id, cx))
     }
 
-    /// Goes round as many beats as it says, with a button on either side for half as many and twice.
+    /// The loop's length, between buttons that halve and double it.
     fn loop_buttons(&self, id: DeckId, cx: &mut Context<Self>) -> Div {
         const STEP: f32 = 20.0;
         const WIDTH: f32 = 46.0;
@@ -247,7 +245,7 @@ fn beats_label(beats: f64) -> SharedString {
     }
 }
 
-/// Says so when pressing would move the cue point, rather than go to it.
+/// Says when pressing would move the cue point instead of going to it.
 pub fn cue_label(action: CueAction) -> &'static str {
     match action {
         CueAction::Set => "Set Cue",

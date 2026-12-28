@@ -64,7 +64,7 @@ impl Rig {
     }
 }
 
-/// An engine that is `lead` seconds from having performed the first `count` of `steps`.
+/// An engine `lead` seconds before the first `count` of `steps` are done.
 pub fn rehearse(rate: f64, steps: &[Step], count: usize, lead: f64) -> Option<Engine> {
     let timeline = Timeline::new(rate, steps);
     let way = timeline.way(count, lead)?;
@@ -78,7 +78,7 @@ pub fn peak(frames: &[Frame]) -> f32 {
         .fold(0.0, |peak, sample| peak.max(sample.abs()))
 }
 
-/// What does not depend on how long an engine has been going.
+/// The snapshot, without what depends on how long an engine has been running.
 pub fn place(rig: &Rig) -> Snapshot {
     let mut snapshot = rig.engine.snapshot();
     (snapshot.frames, snapshot.commands) = (0, 0);

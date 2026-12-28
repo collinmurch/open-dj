@@ -1,11 +1,11 @@
-// What `mac.rs` asks of macOS. Each function here is declared there too.
+// The macOS calls that `mac.rs` uses. Each is declared there too.
 
 import AppKit
 import CoreServices
 import MediaPlayer
 
-/// Writes the path of the app that opens a double click on `file` into `app`, which has room for `size`
-/// bytes. Returns whether there is one.
+/// Writes the path of the default app for `file` into `app`, which has room for `size` bytes.
+/// Returns whether there is one.
 @_cdecl("desktop_app_for")
 public func appFor(file: UnsafePointer<CChar>, app: UnsafeMutablePointer<CChar>, size: Int) -> Bool {
     let file = URL(fileURLWithPath: String(cString: file))
@@ -13,7 +13,7 @@ public func appFor(file: UnsafePointer<CChar>, app: UnsafeMutablePointer<CChar>,
     return found.path.withCString { strlcpy(app, $0, size) < size }
 }
 
-/// Calls `heard` with the number of each media key that is pressed, from now on.
+/// Calls `heard` with the number of each media key pressed.
 @_cdecl("desktop_hear_keys")
 public func hearKeys(heard: @escaping @convention(c) (UInt8) -> Void) {
     let center = MPRemoteCommandCenter.shared()
@@ -27,7 +27,7 @@ public func hearKeys(heard: @escaping @convention(c) (UInt8) -> Void) {
     }
 }
 
-/// Says that `title` is playing, or is paused, or without one, that nothing is.
+/// Reports `title` as playing or paused. Without a title, nothing is playing.
 @_cdecl("desktop_show")
 public func show(title: UnsafePointer<CChar>?, isPaused: Bool) {
     let center = MPNowPlayingInfoCenter.default()
@@ -40,7 +40,7 @@ public func show(title: UnsafePointer<CChar>?, isPaused: Bool) {
     center.playbackState = isPaused ? .paused : .playing
 }
 
-/// Hears of changes in the folder of a file, as a file that is replaced is not the one that was there.
+/// Watches the folder of a file, since many editors save by replacing the file.
 private final class Watcher {
     private let folder: String
     private let changed: () -> Void
@@ -48,7 +48,7 @@ private final class Watcher {
     private var stream: FSEventStreamRef?
 
     init?(file: URL, changed: @escaping () -> Void) {
-        /// Saving is several changes, which are heard of as one.
+        /// Groups the several changes of one save.
         let latency = 0.1
 
         folder = file.deletingLastPathComponent().path
@@ -75,7 +75,7 @@ private final class Watcher {
         }
     }
 
-    /// There is news of every folder in this one too. After too much of it at once, only of one above.
+    /// Subfolders are reported too, and ignored. After too many changes, macOS only names a parent folder.
     private func hear(_ path: String, _ flags: FSEventStreamEventFlags) {
         let isMissed = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0
         if isMissed || URL(fileURLWithPath: path).standardizedFileURL.path == folder {
@@ -83,7 +83,7 @@ private final class Watcher {
         }
     }
 
-    /// Once this returns, nothing is called any more.
+    /// `changed` is never called after this returns.
     func stop() {
         queue.sync {
             guard let stream else { return }
@@ -95,8 +95,7 @@ private final class Watcher {
     }
 }
 
-/// Calls `changed` with `context` when `file` may have changed, until `desktop_unwatch` is given what this
-/// returns.
+/// Calls `changed` with `context` when `file` may have changed, until the result is passed to `desktop_unwatch`.
 @_cdecl("desktop_watch")
 public func watch(
     file: UnsafePointer<CChar>, changed: @escaping @convention(c) (UnsafeRawPointer) -> Void,

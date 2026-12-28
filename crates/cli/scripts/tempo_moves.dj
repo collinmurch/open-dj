@@ -1,4 +1,4 @@
-# A song that is prepared while the tempo is on its way goes there too, though the one that led it stops.
+# A song prepared during a tempo move joins it, even if the song that led it stops.
 import e2e
 
 e2e.test "Prepare the next song while the tempo rises"

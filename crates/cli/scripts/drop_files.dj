@@ -1,7 +1,7 @@
 import e2e
 
 e2e.test "Files dragged in from the Finder do what they are for"
-  # Music joins the library, and goes on the deck it is dropped on.
+  # Music joins the library, and loads on the deck it is dropped on.
   library "house, 124 bpm, 40 seconds", "techno, 131 bpm, 40 seconds"
   drop "visitor, 128 bpm, 40 seconds" on deck a
   expect deck a == "visitor"

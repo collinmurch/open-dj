@@ -13,7 +13,7 @@ fn rig() -> Rig {
     rig
 }
 
-/// Synced decks, with a score that has a move, a wait and a stop under way.
+/// Synced decks, with a move, a wait and a stop under way in the score.
 fn mixing() -> Rig {
     let mut rig = rig();
     let steps = [
@@ -47,7 +47,7 @@ fn a_pause_changes_nothing_that_comes_after_it() {
     assert_eq!(later.crossfader, held.crossfader);
     assert_eq!(later.waited, held.waited);
     assert_eq!(later.decks[0].eq_db, held.decks[0].eq_db);
-    // Again, it does not forget what is to go on.
+    // A second pause does not forget what the first stopped.
     paused.set([Command::Pause, Command::Resume]);
     for seconds in [0.5, 2.0] {
         straight.run(seconds);
@@ -80,7 +80,7 @@ fn only_what_was_paused_goes_on() {
     let [a, b] = rig.engine.snapshot().decks;
     assert_eq!((a.playing, b.playing), (true, false));
 
-    // One started by hand meanwhile is all that the next pause is about.
+    // A deck started by hand meanwhile is all that the next pause affects.
     rig.set([Command::Pause]);
     rig.send(B, [Play(true)]);
     rig.run(0.5);
@@ -91,7 +91,7 @@ fn only_what_was_paused_goes_on() {
     let [a, b] = rig.engine.snapshot().decks;
     assert_eq!((a.playing, b.playing), (false, true));
 
-    // Another track is not what was paused.
+    // A new track is not what was paused.
     rig.set([Command::Pause]);
     rig.send(B, [Load(track(RATE, 9.0, Vec::new(), tone))]);
     rig.set([Command::Resume]);
@@ -129,7 +129,7 @@ fn hands_still_work_while_all_is_paused() {
     let paused = rig.engine.snapshot();
     assert_eq!(paused.decks[0].fader, 0.3);
     assert!((paused.decks[0].position - 20.0).abs() < 1e-6);
-    // Without its score, what is paused still goes on.
+    // Without its score, what is paused still resumes.
     rig.set([Command::DropScore, Command::Settle]);
     rig.run(0.1);
     assert!(!rig.engine.snapshot().paused);
@@ -154,7 +154,7 @@ fn a_song_is_paused_even_if_it_is_the_last_thing_a_mix_does() {
     let held = place(&rig);
     rig.run(5.0);
     assert_eq!(place(&rig), held);
-    // Once the mix is put away, a deck is only a deck.
+    // Once the mix is gone, a deck is only a deck.
     rig.set([Command::DropScore, Command::Settle]);
     rig.send(B, [TogglePlay]);
     rig.run(0.5);

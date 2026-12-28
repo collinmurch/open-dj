@@ -1,4 +1,4 @@
-//! Finds the way to a line of a mix, which the engine can then go on from.
+//! Works out the way to a line of a mix, for the engine to continue from.
 
 use crate::{
     DjView,
@@ -10,17 +10,16 @@ use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use library::Entry;
 use std::{collections::HashMap, sync::Arc};
 
-/// The engine holds a thousand steps, and a mix may be longer.
+/// Steps to send ahead. The engine holds a thousand, and a mix may be longer.
 pub(crate) const AHEAD: usize = 256;
-/// The least to stop before a line, so that it is still to happen. It is too little to notice.
+/// The least to stop before a line, so that it still happens. Too short to notice.
 const JUST_BEFORE_SECONDS: f64 = 0.01;
-/// A track to be loaded sooner than this may not be read in time if the mix goes on without it.
+/// A track needed sooner than this may not be read in time if left until the mix continues.
 pub(crate) const SOON_SECONDS: f64 = 2.0;
 
-/// A line of a mix that loads a track.
 #[derive(Clone, Debug)]
 pub(crate) struct Load {
-    /// Which of the mix's lines it is.
+    /// Its index in the mix's lines.
     pub(crate) line: usize,
     pub(crate) deck: DeckId,
     pub(crate) entry: Entry,
@@ -43,13 +42,12 @@ impl Load {
 
 type Read = fn(&DjView, Entry, &mut Context<DjView>) -> Task<anyhow::Result<Arc<Track>>>;
 
-/// Reads as much of the music in a mix as it takes to get somewhere in it.
+/// Reads only as much music as it takes to reach a place in a mix.
 pub(crate) struct Rehearsal {
     lines: Arc<[Line]>,
     loads: Arc<[Load]>,
-    /// How many of `lines` to give the engine.
     end: usize,
-    /// Those that matter, with their sound only where that is heard.
+    /// The tracks that matter, with sound only where it is heard.
     tracks: HashMap<TrackId, Arc<Track>>,
 }
 
@@ -63,8 +61,8 @@ impl Rehearsal {
         }
     }
 
-    /// An engine that is about `lead` seconds from performing the line at `target`. Quickest with the
-    /// `timeline` of the whole mix.
+    /// An engine about `lead` seconds before the line at `target`. Fastest with the `timeline` of
+    /// the whole mix.
     pub(crate) async fn go_to(
         mut self,
         target: usize,
@@ -80,11 +78,11 @@ impl Rehearsal {
             Some(timeline) => timeline,
             None => Arc::new(self.timeline(view, cx).await?),
         };
-        // A moment has come once the wait for it is over.
+        // A moment is reached once the wait for it is over.
         let waits = self.lines.get(target).is_some_and(Line::waits);
         let way = timeline.way(target + usize::from(waits), lead.max(JUST_BEFORE_SECONDS));
         let way = way.context("The mix never gets to that line")?;
-        // The engine is sent the rest as usual, once it goes on from there.
+        // The engine gets the rest as usual, once it continues.
         let is_later = |load: &&Load| {
             let soon = way.seconds + SOON_SECONDS;
             load.line >= way.performed && timeline.time(load.line).is_none_or(|time| time > soon)
@@ -115,7 +113,7 @@ impl Rehearsal {
         self.loads.iter().filter(|load| load.line < self.end)
     }
 
-    /// Reads the tracks on the decks once so many lines have been performed, and any loaded later.
+    /// Reads the tracks on the decks after this many lines, and any loaded later.
     async fn read(
         &mut self,
         performed: usize,
@@ -152,7 +150,7 @@ impl Rehearsal {
                 Act::Say(_) | Act::Block(..) => Some(Step::Event),
                 Act::Load(deck, _) => {
                     let id = loads.next()?.entry.id;
-                    // One that is off the decks again before it matters only has to be there.
+                    // A track replaced before it matters only needs to exist.
                     let gone = || Arc::new(Track::remembered(id, 1.0, 0, None));
                     let track = self.tracks.get(&id).cloned().unwrap_or_else(gone);
                     Some(Step::Deck(*deck, DeckCommand::Load(track)))

@@ -9,25 +9,25 @@ use crate::{
     value::{BEATS_IN_A_BAR, NEARLY, Value},
 };
 
-/// More rounds than this are a mistake.
+/// More rounds than this must be a mistake.
 const MOST_ROUNDS: f64 = 1_000.0;
 
-/// What lines are under, which says what they can be.
+/// What lines are under, which determines what they can be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Under {
     At,
     After,
-    /// With how many beats are in a round.
+    /// With the number of beats in a round.
     Every(f64),
     Beat,
 }
 
 impl Reader<'_> {
-    /// Everything that is under a moment: what happens then, on its beats, in rounds, and later.
+    /// Reads everything under a moment: what happens then, on beats, in rounds, and later.
     pub(super) fn body(&mut self, node: &Node<'_>, over: Under) -> Result<Body, Error> {
         self.something_under(node, "what happens then")?;
         let mut body = Body::default();
-        // What each line is, in the order that they go in.
+        // Kinds of line must come in this order.
         let mut last = 0;
         for under in &node.under {
             let words = texts(&under.words);
@@ -49,7 +49,7 @@ impl Reader<'_> {
         Ok(body)
     }
 
-    /// Something that says when, under a moment. Returns where it goes among those beside it.
+    /// Reads a line that says when, under a moment. Returns its place in the order.
     fn head(&mut self, node: &Node<'_>, over: Under, body: &mut Body) -> Result<usize, Error> {
         let sentence = self.structure(node, Place::Moment)?;
         let row = node.row;

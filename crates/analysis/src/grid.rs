@@ -7,7 +7,7 @@ const RATE: f64 = 400.0;
 const SLOWEST_BPM: f64 = 60.0;
 const FASTEST_BPM: f64 = 200.0;
 const USUAL_BPM: f64 = 125.0;
-/// A kick drum is deeper than nearly everything else.
+/// Kick drums are deeper than nearly everything else.
 const KICK_HZ: f64 = 100.0;
 
 /// Fits one steady tempo to the whole track. `None` when nothing repeats.
@@ -16,7 +16,7 @@ pub fn find_beats(audio: &Audio) -> Option<BeatGrid> {
     let coarse = coarse_period(&onsets)?;
     let (mut first, mut period) = fit(&onsets, coarse, clearest_beat(&onsets, coarse));
 
-    // What is loudest may be between the beats, but the kick is on them.
+    // The loudest sounds may fall between beats, but kicks fall on them.
     let kicks = onsets_of_kicks(audio);
     let off_beat = first + period / 2.0;
     if strength(&kicks, period, off_beat) > strength(&kicks, period, first) {
@@ -33,7 +33,7 @@ pub fn find_beats(audio: &Audio) -> Option<BeatGrid> {
 }
 
 fn onsets_of_kicks(audio: &Audio) -> Vec<f32> {
-    /// So deep a sound is as clear in this fraction of the samples.
+    /// Sounds this deep need only this fraction of the samples.
     const FEWER: usize = 16;
     let sample_rate = audio.sample_rate / FEWER as f64;
     let follow = (1.0 - (-TAU * KICK_HZ / sample_rate).exp()) as f32;
@@ -53,7 +53,6 @@ fn onsets_of_kicks(audio: &Audio) -> Vec<f32> {
     })
 }
 
-/// How strong the onsets are around every beat of the track.
 fn strength(onsets: &[f32], period: f64, first: f64) -> f32 {
     let reach = period * 0.12;
     let first = first - (first / period).floor() * period;
@@ -105,7 +104,7 @@ fn coarse_period(onsets: &[f32]) -> Option<f64> {
     (near(best) > 0.1 * by_lag[0]).then_some(best as f64)
 }
 
-/// The sum of `a[i] * b[i]`, in lanes so that it vectorises: this is most of the work.
+/// Dot product, in lanes so that it vectorises. This is most of the work.
 fn product(a: &[f32], b: &[f32]) -> f64 {
     const LANES: usize = 16;
     let mut sums = [0.0f32; LANES];
@@ -118,8 +117,8 @@ fn product(a: &[f32], b: &[f32]) -> f64 {
     sums.into_iter().map(f64::from).sum()
 }
 
-/// The time of a beat in the middle of the 32 that stand out most. An intro or a break may have
-/// no kick, and something else that repeats.
+/// The time of a beat in the middle of the strongest 32. An intro or a break may have no kick, and
+/// repeat something else.
 fn clearest_beat(onsets: &[f32], period: f64) -> f64 {
     let strength = |first: usize| {
         (0..32)
@@ -132,8 +131,8 @@ fn clearest_beat(onsets: &[f32], period: f64) -> f64 {
     first as f64 + 16.0 * period
 }
 
-/// Least-squares line through the onset nearest each predicted beat, over ever longer spans around
-/// the first guess, so the tempo is known well enough at each length to predict the next.
+/// Least-squares line through the onset nearest each predicted beat. The span grows around the
+/// first guess, so that each length gives a tempo accurate enough to predict the next.
 fn fit(onsets: &[f32], mut period: f64, mut first: f64) -> (f64, f64) {
     let total = onsets.len() as f64;
     let mut beats = 16;

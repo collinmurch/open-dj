@@ -1,4 +1,4 @@
-//! What a user would do, and what has to be true of the code.
+//! End-to-end scripts, and checks on the code's structure.
 
 mod architecture;
 mod language;

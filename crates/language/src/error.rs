@@ -1,9 +1,8 @@
 use std::fmt;
 
-/// What is wrong with a line, and what to write instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
-    /// Where it is, counted from 0.
+    /// Counted from 0.
     pub row: usize,
     pub problem: String,
     line: String,

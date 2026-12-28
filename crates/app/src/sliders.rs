@@ -1,4 +1,4 @@
-//! Everything that slides: how it is drawn, taken hold of and moved.
+//! Draws, grabs and moves sliders.
 
 use crate::{
     Control, DeckControl, DjView, keys, motion::Glow, pointer::Grip, theme, widgets::key_hint,
@@ -10,10 +10,10 @@ use gpui::{
 };
 use std::ops::Range;
 
-/// How long a slider's handle is, along its slider.
+/// Length of the handle, along the slider.
 pub const HANDLE: f32 = 14.0;
 
-/// What a slider's handle goes along, filled from where it rests to where it is.
+/// A slider's groove, filled from its resting place to its value.
 struct Track {
     is_across: bool,
     fraction: f32,
@@ -95,7 +95,7 @@ impl DjView {
         }
     }
 
-    /// What a slider's handle travels along, end to end.
+    /// The path of a slider's handle.
     fn travel(&self, control: Control) -> Option<Bounds<Pixels>> {
         let bounds = self.bounds_of(control)?;
         let has_handle = control.resting_fraction().is_some();
@@ -131,7 +131,7 @@ impl DjView {
         })
     }
 
-    /// The pointer's place along a slider, and how long the slider is.
+    /// The pointer's place along a slider, and the slider's length.
     pub(crate) fn fraction_at(
         &self,
         control: Control,
@@ -150,14 +150,14 @@ impl DjView {
         })
     }
 
-    /// Takes hold of a slider's handle where it is, or brings the handle to the pointer.
+    /// Grabs a slider's handle, or brings it to the pointer.
     pub(crate) fn grip_slider(
         &mut self,
         control: Control,
         pointer: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        // A menu can still be seen as it closes.
+        // A closing menu can still be seen.
         if self.is_closed(control) {
             return;
         }
@@ -175,7 +175,6 @@ impl DjView {
         cx.notify();
     }
 
-    /// Eases a slider back to where it rests.
     pub(crate) fn rest(&mut self, control: Control, cx: &mut Context<Self>) {
         if let Some(rest) = control.resting_fraction() {
             self.slide_at(control, rest, Pace::Gentle, cx);
@@ -185,7 +184,7 @@ impl DjView {
         }
     }
 
-    /// Something that slides, however it is drawn.
+    /// The part of a slider that can be dragged, however it is drawn.
     pub(crate) fn slider_area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         let fraction = control.fraction(&self.snapshot).unwrap_or_default();
         let value = control.value(&self.snapshot);
@@ -206,7 +205,7 @@ impl DjView {
             )
     }
 
-    /// Filled from where it rests to where it is. Its caption is its value while in use.
+    /// Filled from its resting place to its value. Its caption shows the value while in use.
     pub(crate) fn slider(
         &self,
         control: Control,
@@ -260,10 +259,10 @@ impl DjView {
             .gap_1()
             .map(|column| match control.is_horizontal() {
                 true => column.w_full(),
-                // As wide as any value, so nothing moves when the caption changes.
+                // Fits any value, so that nothing moves when the caption changes.
                 false => column.h_full().w(px(36.0)),
             })
-            // Clear of the caption, which is as wide as there is room for.
+            // Clear of the caption, which takes the full width.
             .children(
                 self.mix_ring(control, theme::ROUND)
                     .map(|ring| ring.bottom(CAPTION)),

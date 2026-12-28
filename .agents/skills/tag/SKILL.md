@@ -5,32 +5,25 @@ description: Take a piece of work from a request to a pull request that has been
 
 # Tag
 
-Somebody hands over work, leaves, and comes back to a pull request that is ready. They read what it says and
-look at its pictures before they read any code. The work is done when that is enough for them to trust it.
+Somebody hands over work, leaves, and comes back to a finished pull request. Its description and pictures should
+be enough for them to trust it before they read any code. [AGENTS.md](../../../AGENTS.md) applies here too.
 
-[AGENTS.md](../../../AGENTS.md) says how the code is organised, and holds here too.
-
-1. **Say what will be true.** Read the request and the code it touches. List what will be different when
-   it is done, each as something that can be seen, heard or run. Keep one checklist, and tick it off in
-   place. Ask only if two readings lead to different products, and then everything at once. Otherwise
-   choose, and say so in the pull request.
-2. **Work in a worktree of your own**, on a branch named after the work. If you did not start in one, make
-   it with the tools you were given, or with git if there are none.
-3. **Show that it is missing.** Read [verifying.md](verifying.md) and choose how much to test. Write that
-   first, and see it fail for the right reason.
-4. **Make it so.** If the change is awkward, first make it easy, in a commit that changes no behaviour.
-   When a lint stops you, it is the design that it is about: do what its message says. Never raise a
-   limit, or split something only to fit under one.
+1. **Define done.** Read the request and the code it touches. List what will be different, each as something
+   that can be seen, heard or run, and tick it off as you go. Ask only if two readings lead to different
+   products, and then ask everything at once. Otherwise choose, and say so in the pull request.
+2. **Work in your own worktree**, on a branch named after the work.
+3. **Write the test first.** Read [verifying.md](verifying.md) to choose how much to test, and see it fail for
+   the right reason.
+4. **Make the change.** If it is awkward, first refactor in a commit that changes no behaviour. When a lint
+   stops you, fix the design as its message says. Never raise a limit, or split something only to fit one.
 5. **Verify.** Run it, look at it and listen to it, as [verifying.md](verifying.md) says.
-6. **Have it reviewed.** Give a fresh agent the list from step 1, the diff and the pictures, but not your
-   reasons. Without one, read the diff yourself from the top, as a stranger. Ask what is missing, what
-   can go, and what a next change would trip over. Fix that, and verify again.
-7. **Open a pull request**, as [pull-request.md](pull-request.md) says. Replies to it continue the same
-   work, on the same branch.
+6. **Get a review.** Give a fresh agent the list from step 1, the diff and the pictures, but not your reasons.
+   Without one, read the diff yourself from the top. Ask what is missing, what can go, and what the next change
+   would trip over. Fix that, and verify again.
+7. **Open a pull request**, as [pull-request.md](pull-request.md) says. Handle replies on the same branch.
 
-Only if you are blocked is it a draft: first what is in the way and what you tried, then what works. A
-check is never weakened to get past it.
+Open a draft only if you are blocked. Start it with what is in the way and what you tried, then what works.
+Never weaken a check to get past it.
 
-If you make the same mistake twice, or have to be told something, change what let it happen, in this
-order: the code, so that it cannot be written; a lint, whose message says what to do; and only then a
-sentence in AGENTS.md or here.
+If you repeat a mistake, or have to be told something, prevent it: in the code, or else with a lint, or else with
+a sentence in AGENTS.md or here.

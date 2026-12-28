@@ -1,4 +1,4 @@
-//! A mix as it was written: its rows, and which lines each of them is.
+//! The text of a mix: its rows, and which of the mix's lines each one is.
 
 mod guides;
 mod outline;
@@ -22,11 +22,11 @@ pub(crate) enum Kind {
 pub(crate) struct Row {
     pub(crate) text: SharedString,
     pub(crate) highlights: Vec<(Range<usize>, HighlightStyle)>,
-    /// All but its indent, and what is noted after it.
+    /// Without its indent or comment.
     pub(crate) code: Range<usize>,
-    /// How many characters in it starts, or `None` if it is empty.
+    /// Its indent in characters, or `None` if empty.
     pub(crate) column: Option<usize>,
-    /// The columns of the blocks that it is in.
+    /// Columns of the blocks that it is in.
     pub(crate) guides: Vec<usize>,
     pub(crate) kind: Kind,
 }
@@ -52,7 +52,7 @@ impl Row {
         let shades = shades.iter().filter(|_| matches!(kind, Kind::Code));
         let shades = shades.map(|(range, shade)| (range.clone(), color(*shade).into()));
         let mut highlights = shades.collect::<Vec<(Range<usize>, HighlightStyle)>>();
-        // They are drawn from the left.
+        // Drawn from the left.
         highlights.sort_by_key(|(range, _)| range.start);
         Self {
             text: text.to_owned().into(),
@@ -64,28 +64,27 @@ impl Row {
         }
     }
 
-    /// `None` if it is only to be read.
+    /// `None` for headings, comments and empty rows.
     fn indent(&self) -> Option<usize> {
         let is_code = matches!(self.kind, Kind::Code) && !self.code.is_empty();
         is_code.then_some(self.code.start)
     }
 }
 
-/// A mix as it was written, and when everything in it happens.
+/// A mix as written, and when everything in it happens.
 pub(crate) struct Page {
     pub(crate) name: SharedString,
     pub(crate) rows: Vec<Row>,
     pub(crate) outline: Outline,
-    /// When each line is performed, once that is known.
+    /// When each line is performed, once known.
     pub(crate) timeline: Option<Arc<Timeline>>,
-    /// Finds `timeline`.
+    /// Works out `timeline`.
     pub(crate) timing: Option<Task<()>>,
     pub(crate) scroll: Scroll,
-    /// The row that was happening when last drawn.
     pub(crate) row_drawn: Option<usize>,
     /// Since it was last drawn.
     pub(crate) is_scrolled_by_hand: bool,
-    /// Someone is looking at another part, so the text stays where it is.
+    /// The user is looking at another part, so the text stays where it is.
     pub(crate) is_elsewhere: bool,
 }
 
@@ -114,8 +113,8 @@ impl Page {
         }
     }
 
-    /// Has the text of `other` from now on, in the place of its own. That `is_timed_alike` if the same things
-    /// happen in it.
+    /// Replaces the text with that of `other`, but stays scrolled where it is. The timeline is kept if the text
+    /// `is_timed_alike`.
     pub(crate) fn revise(&mut self, other: Self, is_timed_alike: bool) {
         (self.rows, self.outline) = (other.rows, other.outline);
         if !is_timed_alike {
@@ -123,8 +122,8 @@ impl Page {
         }
     }
 
-    /// Keeps the row that is happening in sight, unless someone is looking at another. To be called
-    /// before drawing. Returns whether the text has moved.
+    /// Keeps the current row in sight, unless the user is looking elsewhere. Call before drawing.
+    /// Returns whether the text has moved.
     pub(crate) fn follow(&mut self, row: Option<usize>, height: f32, motion: &Motion) -> bool {
         let has_moved = self.scroll.advance(self.rows.len(), height, motion);
         let Some(row) = row else { return has_moved };

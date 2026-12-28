@@ -1,17 +1,16 @@
 use crate::{DeckCommand, Step, Track};
 use alloc::{collections::VecDeque, sync::Arc};
 
-/// Steps waiting to be performed, and the time since the last moment among them.
+/// Steps waiting to be performed, and the time since the last moment.
 #[derive(Clone, Debug)]
 pub struct Score {
     steps: VecDeque<Step>,
     pub seconds: f64,
     pub beats: f64,
-    /// How many steps are finished.
     pub performed: u64,
-    /// More steps are on their way, so time goes by even if there is none to wait for.
+    /// More steps are coming, so time counts even with none waiting.
     is_unfinished: bool,
-    /// Paused, so nothing is performed and no time goes by.
+    /// Paused: no steps are performed and no time passes.
     pub is_held: bool,
 }
 
@@ -29,7 +28,7 @@ impl Default for Score {
 }
 
 impl Score {
-    /// All allocated at the start, as nothing may be while playing.
+    /// Allocated up front, since nothing may allocate while playing.
     const CAPACITY: usize = 1024;
 
     pub fn is_full(&self) -> bool {
@@ -40,7 +39,7 @@ impl Score {
         self.steps.len()
     }
 
-    /// Forgets the step if there is no room, which whoever sends them must see to.
+    /// Drops the step if full, so senders must check for room.
     pub fn add(&mut self, step: Step) {
         if !self.is_full() {
             self.steps.push_back(step);
@@ -48,7 +47,6 @@ impl Score {
         }
     }
 
-    /// Adds as many as there is room for.
     pub fn fill(&mut self, steps: &mut impl Iterator<Item = Step>) {
         while !self.is_full()
             && let Some(step) = steps.next()
@@ -57,7 +55,7 @@ impl Score {
         }
     }
 
-    /// Forgets the steps from this one on, counted from the first ever performed. Others come instead.
+    /// Drops the steps from this one on, counted from the start of the score. Others follow in their place.
     pub fn rewrite(&mut self, from: u64) {
         self.steps
             .truncate(from.saturating_sub(self.performed) as usize);
@@ -72,13 +70,12 @@ impl Score {
         self.is_held = false;
     }
 
-    /// Lets go of its steps, and has room for others or not.
+    /// Drops all steps. Without `has_room`, frees their memory too.
     pub fn empty(&mut self, has_room: bool) {
         let capacity = if has_room { Self::CAPACITY } else { 0 };
         self.steps = VecDeque::with_capacity(capacity);
     }
 
-    /// Those still to be loaded.
     pub fn tracks(&self) -> impl Iterator<Item = &Arc<Track>> {
         self.steps.iter().filter_map(|step| match step {
             Step::Deck(_, DeckCommand::Load(track)) => Some(track),
@@ -97,7 +94,7 @@ impl Score {
     }
 
     pub fn advance(&mut self, seconds: f64, beat: f64) {
-        // With nothing to wait for, the last moment is not to count from.
+        // Time only counts while a step is waiting, or on its way.
         if self.is_held || self.steps.is_empty() && !self.is_unfinished {
             return;
         }
@@ -105,7 +102,7 @@ impl Score {
         self.beats += seconds / beat;
     }
 
-    /// Counts from now on from a moment that was `late` seconds ago.
+    /// Restarts the count from a moment `late` seconds ago.
     pub fn moment_passed(&mut self, late: f64, beat: f64) {
         (self.seconds, self.beats) = (late, late / beat);
     }

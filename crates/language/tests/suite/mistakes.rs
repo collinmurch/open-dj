@@ -1,10 +1,10 @@
-//! What is wrong is found on its own line, and says what to write.
+//! Errors are on the right line, and say what to write.
 
 use crate::rig::read;
 
-/// What follows a line that imports and one that prepares, so the first of these is line 3.
+/// What follows an import and a `prepare`, so the first line here is line 3.
 const MISTAKES: &[(&str, usize, &str)] = &[
-    // Lines and what is under them.
+    // Lines and indentation.
     (
         "at start\n  one.play\n    one.stop",
         5,
@@ -25,7 +25,7 @@ const MISTAKES: &[(&str, usize, &str)] = &[
     ("section \"A\"\"B\"", 3, "a space goes before"),
     ("section \"\"", 3, "has a title"),
     ("prepare \"\" as two on deck b", 3, "has a title"),
-    // Where things go.
+    // Places.
     ("one.play", 3, "goes under a moment"),
     ("play", 3, "such as: somebody.play"),
     ("tempo to 120", 3, "goes under a moment"),
@@ -94,7 +94,7 @@ const MISTAKES: &[(&str, usize, &str)] = &[
         "cannot be a name",
     ),
     ("prepare two on deck b", 3, "in double quotes"),
-    // What it says to write can be written there.
+    // Suggested fixes are valid there.
     (
         "at start\n  one.low to off over 0.5 bars",
         4,
@@ -282,7 +282,7 @@ fn a_mistake_is_found_where_it_is() {
 fn an_import_is_checked_too() {
     let mistakes = [
         ("import dance", "no package called dance here, only lab"),
-        // Neither is a package that anyone has to import.
+        // Built-in packages cannot be imported.
         ("import mixing", "no package called mixing"),
         ("import language", "no package called language"),
         ("import lab as lab", "it is written: import lab"),
@@ -296,7 +296,7 @@ fn an_import_is_checked_too() {
         let error = read(text).expect_err(text);
         assert!(error.problem.contains(expected), "{text}\n{error}");
     }
-    // A package is only called what it is called here.
+    // An imported package goes only by its name here.
     let error = read("import lab as test\nlab.test \"A\"\n  expect no row 1").unwrap_err();
     assert!(
         error.problem.contains("nothing is called lab, only test"),

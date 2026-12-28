@@ -1,5 +1,4 @@
-//! The words for mixing: what can be said of a song or of all that is heard, and what that is for the
-//! engine.
+//! The words for mixing, and what the engine does for each.
 
 use crate::{Control, DeckControl};
 use engine::{DeckCommand, DeckId, Pace, Step, range};
@@ -18,7 +17,7 @@ const PUT: &str = "CONTROL to VALUE";
 const MOVE: &str = "CONTROL to VALUE over LENGTH";
 const HOLD: &str = "CONTROL to VALUE for LENGTH";
 
-/// What all songs go at, in beats per minute.
+/// Shared by all songs, in BPM.
 const TEMPO: &str = "tempo";
 static BPM: Scale = Scale {
     unit: "",
@@ -28,7 +27,7 @@ static BPM: Scale = Scale {
     names: &[],
 };
 
-/// What a song has of its own to move. Its tempo is that of the mix.
+/// The sliders of a song. Its tempo is the mix's.
 fn sliders(deck: DeckId) -> impl Iterator<Item = (DeckControl, Control)> {
     let own = DeckControl::ALL.into_iter();
     own.filter(|own| *own != DeckControl::Tempo)
@@ -171,15 +170,15 @@ pub(crate) fn package() -> Package {
     }
 }
 
-/// What the engine is told, and what to watch while it happens.
+/// A step for the engine, and the controls to highlight while it happens.
 pub(crate) struct Move {
     pub(crate) step: Step,
     pub(crate) controls: Vec<Control>,
     pub(crate) pace: Pace,
 }
 
-/// What a line does, of a song on `deck` or of the whole mix. What it does only for a while is undone by
-/// `back`.
+/// What a line does to the song on `deck`, or to the whole mix. `back` undoes what is only for a
+/// while.
 pub(crate) fn begin(say: &Say, deck: Option<DeckId>) -> Result<Move, &'static str> {
     let of_deck = |control, command, pace| {
         let deck = deck.ok_or("it is of a song")?;
@@ -221,7 +220,7 @@ pub(crate) fn begin(say: &Say, deck: Option<DeckId>) -> Result<Move, &'static st
     }
 }
 
-/// Undoes what was only for a while. A slider goes back to `level`.
+/// Undoes what was only for a while. A slider returns to `level`.
 pub(crate) fn back(
     say: &Say,
     deck: Option<DeckId>,
@@ -283,7 +282,7 @@ fn slide(
     })
 }
 
-/// Where everything is on a deck that has just been given a song, but for its tempo, which loading sees to.
+/// The state of a deck with a new song, except its tempo, which loading sets.
 pub(crate) fn at_rest(deck: DeckId) -> impl Iterator<Item = Step> {
     sliders(deck)
         .filter_map(|(_, control)| control.step(control.resting_fraction()?, Pace::AT_ONCE))

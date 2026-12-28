@@ -1,5 +1,4 @@
-//! What the app asks of the system besides sound: the user's text editor, the media
-//! keys, and news of a file.
+//! What the app asks of macOS besides sound: the user's text editor, the media keys, and file changes.
 
 mod mac;
 
@@ -12,7 +11,7 @@ use std::path::Path;
 pub enum MediaKey {
     Play,
     Pause,
-    /// Whichever of the two it is time for.
+    /// Play if paused, or pause if playing.
     PlayPause,
 }
 
@@ -28,22 +27,22 @@ pub type Heard = Box<dyn Fn(MediaKey) + Send + Sync>;
 /// Called when a file may have changed, on any thread.
 pub type Changed = Box<dyn Fn() + Send + Sync>;
 
-/// Goes on watching a file until it is dropped.
+/// Watches a file until dropped.
 pub type Watch = Box<dyn Send>;
 
-/// The system of this machine, or a pretend one.
+/// This machine's system, or a fake one.
 pub trait Desktop: Send + Sync {
-    /// Opens a file in the user's text editor. It may take a while, so ask away from the interface.
+    /// Opens a file in the user's text editor. May be slow, so call it in the background.
     fn edit(&self, file: &Path) -> anyhow::Result<()>;
 
-    /// Hears of every change to a file, even one that puts another file in its place, as many text editors
-    /// do. There may be news without a change. It may take a while to begin.
+    /// Reports every change to a file, even when a text editor saves by replacing it. May report too often.
+    /// Slow to start, so call it in the background.
     fn watch(&self, file: &Path, changed: Changed) -> anyhow::Result<Watch>;
 
-    /// From now on, and instead of whatever heard them before.
+    /// Replaces any previous listener.
     fn hear_keys(&self, heard: Heard);
 
-    /// Says what is playing, or that nothing is. The system gives the media keys to whichever app last
-    /// said that it is playing something.
+    /// Reports what is playing, if anything. macOS sends media keys to the app that last reported
+    /// playing.
     fn show(&self, playing: Option<&NowPlaying>);
 }

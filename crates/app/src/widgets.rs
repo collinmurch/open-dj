@@ -1,4 +1,4 @@
-//! The parts everything is built from. There is one of each, so that all of a kind look and act alike.
+//! The parts that everything is built from, one of each kind.
 
 use crate::{
     Control, DjView, keys,
@@ -14,11 +14,11 @@ use gpui::{
 pub enum Face {
     Text(SharedString),
     Icon(&'static str),
-    /// Both, for what has a state besides being on or off.
+    /// Both, for controls with more state than on or off.
     Both(&'static str, SharedString),
 }
 
-/// What something is, and how to work it from the keyboard.
+/// A control's name, and how to use it from the keyboard.
 struct Tip(Control);
 
 impl Render for Tip {
@@ -39,7 +39,7 @@ impl Render for Tip {
 }
 
 impl DjView {
-    /// An element that is `control`, and knows where it is drawn.
+    /// An element for `control` that records where it is drawn.
     pub(crate) fn place(&self, control: Control) -> Stateful<Div> {
         let bounds = self.bounds.clone();
         let locate = canvas(
@@ -67,7 +67,7 @@ impl DjView {
             )
     }
 
-    /// An `area` that is worked, which says what it is to those who wait over it or cannot see it.
+    /// An `area` that can be used, with a tooltip and a name for screen readers.
     pub(crate) fn worked(
         &self,
         control: Control,
@@ -93,14 +93,14 @@ impl DjView {
         plain.blend(pointed.opacity(glow))
     }
 
-    /// Around whatever the mix is moving, whichever control that is.
+    /// Around whatever the mix is moving.
     pub(crate) fn mix_ring(&self, control: Control, corners: Pixels) -> Option<Div> {
         let is_shown = self.is_shown_by_mix(control);
         let glow = self.motion.glow(control, Glow::Performed, is_shown);
         (glow > 0.0).then(|| ring(theme::text().opacity(glow), corners))
     }
 
-    /// Acts as it goes down, not as it comes up: timing matters on a deck.
+    /// Acts on press, not release: timing matters on a deck.
     pub(crate) fn button(
         &self,
         control: Control,
@@ -126,7 +126,7 @@ impl DjView {
         let hint = keys::key_for(control, self.hands.chord).map(|key| {
             key_hint(key, ink.opacity(0.7))
                 .absolute()
-                // Clear of the word, however narrow the button.
+                // Clear of the label, however narrow the button.
                 .top(px(1.0))
                 .right(px(4.0))
         });
@@ -134,7 +134,7 @@ impl DjView {
             div()
                 .min_w_0()
                 .text_size(theme::LABEL)
-                // Two words share a narrow button as two lines.
+                // Two words on a narrow button take two lines.
                 .line_height(px(13.0))
                 .text_center()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -168,7 +168,7 @@ impl DjView {
             )
     }
 
-    /// A button in the title bar, or floating. It acts as it is let go, as the system's do.
+    /// A button in the title bar, or floating. Acts on release, like the system's.
     pub(crate) fn plain_button(
         &self,
         control: Control,
@@ -194,11 +194,11 @@ impl DjView {
             .active(|style| style.bg(theme::handle()))
             .children(name.map(|name| icon(name, 13.0, theme::muted())))
             .children(label.map(|label| div().truncate().child(label)))
-            // What is under it would take this for a press of its own.
+            // Do not press what is underneath too.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
 
-    /// Whether a row is the one with buttons on it: the one pointed at, or else the one selected.
+    /// Whether a row shows its buttons: the one pointed at, or else the one selected.
     pub(crate) fn is_row_in_hand(&self, row: Control, is_selected: bool) -> bool {
         match self.pointer.row() {
             // A tab is not in the list.
@@ -207,7 +207,7 @@ impl DjView {
         }
     }
 
-    /// A small button on a row, which it selects first, as it is for what is there. `key` works it.
+    /// A small button on a row, which it selects first. `key` works it too.
     pub(crate) fn row_button(
         &self,
         row: Control,
@@ -237,7 +237,7 @@ impl DjView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, _, cx| {
-                    // Not also a press on the row, which a second one would load elsewhere.
+                    // Not a press on the row too: a second one would load it elsewhere.
                     cx.stop_propagation();
                     view.press(row, cx);
                     view.press(control, cx);
@@ -245,7 +245,7 @@ impl DjView {
             )
     }
 
-    /// A line in a list, as wide as the list is.
+    /// A row in a list, as wide as the list.
     pub(crate) fn list_row(
         &self,
         control: Control,
@@ -269,7 +269,7 @@ impl DjView {
     }
 }
 
-/// Between two groups in one list. It stops short of both sides, unlike the line between two panes.
+/// Between groups in a list. Stops short of both sides, unlike the line between panes.
 pub fn separator() -> Div {
     div()
         .flex_none()
@@ -280,7 +280,7 @@ pub fn separator() -> Div {
         .child(div().w_full().h(px(theme::HAIRLINE)).bg(theme::handle()))
 }
 
-/// Drawn over the edge of what it is put in, without moving anything.
+/// Drawn over the edge of its parent, without moving anything.
 pub fn ring(color: Hsla, corners: Pixels) -> Div {
     div()
         .absolute()
@@ -290,7 +290,7 @@ pub fn ring(color: Hsla, corners: Pixels) -> Div {
         .border_color(color)
 }
 
-/// What a menu, or anything else over the panes, is drawn on.
+/// The background of a menu, or anything else over the panes.
 pub fn floating() -> Div {
     div()
         .rounded(theme::ROUND)
@@ -299,7 +299,6 @@ pub fn floating() -> Div {
         .bg(theme::raised())
 }
 
-/// The small letter that says which key does this.
 pub fn key_hint(key: &'static str, color: Hsla) -> Div {
     let hint = div()
         .text_size(theme::CAPTION)
@@ -307,7 +306,7 @@ pub fn key_hint(key: &'static str, color: Hsla) -> Div {
         .font_family(theme::CODE_FONT)
         .text_color(color);
     match key {
-        // Drawn as on a keyboard, and the word would not fit.
+        // Drawn as on a keyboard, since the word would not fit.
         "space" => hint
             .w(px(8.0))
             .h(px(4.0))
@@ -315,7 +314,7 @@ pub fn key_hint(key: &'static str, color: Hsla) -> Div {
             .border_l_1()
             .border_r_1()
             .border_b_1(),
-        // Such a small mark at the top of its line is lost at the usual size.
+        // This mark is too small at the usual size.
         "`" => hint
             .text_size(theme::BODY)
             .line_height(theme::BODY)

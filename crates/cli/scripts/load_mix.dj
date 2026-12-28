@@ -1,7 +1,7 @@
 import e2e
 
 e2e.test "Loading a mix gets it ready, and nothing more"
-  # What was playing makes way for it.
+  # It replaces what was playing.
   library "Low Tide, 120 bpm, 60 seconds", "Glass Harbour, 124 bpm, 60 seconds", "Night Bus, 128 bpm, 60 seconds"
   settings "library.folder = '{output}/music'", "mixes.folder = '{here}/mixes'"
   double click track 1

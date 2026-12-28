@@ -34,7 +34,7 @@ fn house(bpm: f64, first: f64, seconds: f64, pickup: Option<f64>) -> Audio {
     }
 }
 
-/// The furthest any detected beat is from a true one, in milliseconds.
+/// The largest error of any detected beat, in milliseconds.
 fn worst_error(audio: &Audio, bpm: f64, first: f64) -> f64 {
     let grid = find_beats(audio).expect("a grid");
     let found = grid.bpm(RATE);
@@ -68,7 +68,7 @@ fn a_pickup_hit_does_not_move_the_grid() {
 
 #[test]
 fn an_intro_without_kicks_does_not_move_the_grid() {
-    // For its first minute, and again later, there is only a bass note between the beats.
+    // The first minute and a later break have only a bass note, between the beats.
     let (bpm, beat) = (126.0, 60.0 / 126.0);
     let mut audio = house(bpm, 0.5, 300.0, None);
     for (index, frame) in audio.frames.iter_mut().enumerate() {
@@ -85,7 +85,7 @@ fn an_intro_without_kicks_does_not_move_the_grid() {
 
 #[test]
 fn a_loud_off_beat_is_not_the_beat() {
-    // The song goes on between the kicks, louder than they are, but not as deep.
+    // The song is louder than the kicks between them, but not as deep.
     let (bpm, beat) = (124.0, 60.0 / 124.0);
     let mut audio = house(bpm, 0.5, 120.0, None);
     for (index, frame) in audio.frames.iter_mut().enumerate() {

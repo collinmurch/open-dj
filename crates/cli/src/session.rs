@@ -45,12 +45,12 @@ pub struct Session {
     /// What reached each output since the session began.
     main: Vec<Frame>,
     headphones: Vec<Frame>,
-    /// Where the most recent stretch of time began in those.
+    /// Where the latest stretch of time begins in those.
     recent: usize,
     size: Size<Pixels>,
     pointer: Point<Pixels>,
     pressed: bool,
-    /// A file from another app is in hand.
+    /// A file is being dragged in from another app.
     is_bringing: bool,
     is_redrawing: bool,
     output: PathBuf,
@@ -58,8 +58,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts as if on a new machine, but for music of its own. Recordings, screenshots and files go
-    /// in `output`.
+    /// Starts as if on a new machine, but with its own music. Writes everything to `output`.
     pub fn new(output: PathBuf) -> anyhow::Result<Self> {
         let output = path::absolute(output)?;
         if output.exists() {
@@ -95,7 +94,6 @@ impl Session {
         Ok(session)
     }
 
-    /// Quits and opens again, with the same files and devices.
     pub fn restart(&mut self) -> anyhow::Result<()> {
         let (cx, window, renderer) = start(&self.output, self.stage.clone(), self.desk.clone())?;
         self.window = window;
@@ -115,7 +113,6 @@ impl Session {
         self.settle()
     }
 
-    /// Opens a mix and starts it.
     pub fn play_mix(&mut self, path: &Path) -> anyhow::Result<()> {
         self.window.update(&mut self.cx, |view, _, cx| {
             view.play_mix(path.to_owned(), cx);
@@ -123,7 +120,7 @@ impl Session {
         self.settle()
     }
 
-    /// Chooses an item from the menu bar, by the names that lead to it.
+    /// Chooses a menu item by the names that lead to it.
     pub fn choose(&mut self, names: &[&str]) -> anyhow::Result<()> {
         let [names @ .., name] = names else {
             bail!("no menu item is named");
@@ -146,7 +143,7 @@ impl Session {
         self.settle()
     }
 
-    /// Performs lines of a mix, letting time pass until they are done. Each is `seen` once it is.
+    /// Performs lines of a mix until they are done, calling `seen` after each.
     pub fn perform(
         &mut self,
         lines: &[Line],
@@ -168,8 +165,8 @@ impl Session {
         })
     }
 
-    /// Lets time pass until nothing is left to perform. `unseen`, nothing is drawn meanwhile, as when
-    /// the window is hidden: the sound is the same, and sooner ready.
+    /// Lets time pass until nothing is left to perform. If `unseen`, draws nothing, as when the
+    /// window is hidden: faster, with the same sound.
     pub fn finish_performing(&mut self, unseen: bool) -> anyhow::Result<()> {
         self.go_on(unseen, |_| Ok(()))
     }
@@ -179,7 +176,7 @@ impl Session {
         unseen: bool,
         mut watch: impl FnMut(&Self) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        /// Nothing changing for this long, it is waiting for what will not come.
+        /// After this long without a change, nothing more will come.
         const STUCK_SECONDS: u32 = 30;
         self.recent = self.main.len();
         let mut quiet = 0;
@@ -223,7 +220,7 @@ impl Session {
         self.settle()
     }
 
-    /// How long something takes, by the beat of the music if it is in beats.
+    /// A length in seconds, by the beat of the music if it is in beats.
     pub fn seconds(&self, long: &Value) -> anyhow::Result<f64> {
         match long {
             Value::Seconds(seconds) => Ok(*seconds),
@@ -241,7 +238,7 @@ impl Session {
         Ok(())
     }
 
-    /// Of the whole window, or only as much of it as has all of `controls`.
+    /// Of the whole window, or only the part with `controls`.
     pub fn screenshot(&mut self, controls: &[Control]) -> anyhow::Result<RgbaImage> {
         const AROUND: Pixels = px(8.0);
 
@@ -259,10 +256,10 @@ impl Session {
         Ok(image::imageops::crop_imm(&shot, at.x, at.y, size.width, size.height).to_image())
     }
 
-    /// Keeps what is on screen from now on, for `save_recordings`.
+    /// Films from now on, until `save_recordings`.
     pub fn begin_film(&mut self) -> anyhow::Result<()> {
         self.film = Some(Film::begin(&self.output, FRAMES_PER_SECOND)?);
-        // It is as long as its sound.
+        // Keeps the film and its sound the same length.
         self.main.clear();
         self.headphones.clear();
         self.recent = 0;
@@ -293,7 +290,7 @@ impl Session {
         Ok(facts)
     }
 
-    /// The sound from the most recent stretch of time.
+    /// The sound from the latest stretch of time.
     pub fn heard(&self) -> Heard<'_> {
         Heard {
             main: &self.main[self.recent..],
@@ -335,7 +332,7 @@ impl Session {
         Ok(())
     }
 
-    /// Where a control is. Fails unless all of it is inside the window.
+    /// Where a control is. Fails unless it is fully inside the window.
     pub fn bounds(&self, control: Control) -> anyhow::Result<Bounds<Pixels>> {
         let bounds = self
             .read(|view| view.bounds_of(control))?
@@ -348,10 +345,10 @@ impl Session {
         Ok(bounds)
     }
 
-    /// Finishes background work and shows its effect.
+    /// Finishes background work and draws the result.
     fn settle(&mut self) -> anyhow::Result<()> {
         self.cx.run_until_parked();
-        // The engine has yet to hear of any of it, and what is on screen has to be right even so.
+        // The engine has not processed any of it yet, and the screen must be right even so.
         ensure!(
             self.read(DjView::shows_every_track)?,
             "a deck has a track, but its waveform is not shown"
@@ -360,7 +357,7 @@ impl Session {
         Ok(())
     }
 
-    /// One screen's worth of time. Returns how long the screen took to draw on this machine.
+    /// Advances one frame. Returns how long it took to draw on this machine.
     fn frame(&mut self) -> anyhow::Result<Duration> {
         self.pass_time();
         let started = Instant::now();
@@ -377,7 +374,7 @@ impl Session {
         Ok(took)
     }
 
-    /// As long as a screen lasts, in which sound is played.
+    /// Advances time by one frame, playing its sound.
     fn pass_time(&mut self) {
         let start = self.main.len();
         let end = start + AUDIO_PER_FRAME;
@@ -395,7 +392,6 @@ impl Session {
         self.cx.run_until_parked();
     }
 
-    /// How long each of the next `count` screens takes to draw.
     pub fn time_frames(&mut self, count: usize) -> anyhow::Result<Vec<Duration>> {
         (0..count).map(|_| self.frame()).collect()
     }
@@ -427,7 +423,6 @@ fn start(
     Ok((cx, window, renderer))
 }
 
-/// What is in the menu that `names` lead to.
 fn menu_items(cx: &App, names: &[&str]) -> anyhow::Result<Vec<OwnedMenuItem>> {
     let menus = cx.get_menus().unwrap_or_default().into_iter();
     let mut items = menus.map(OwnedMenuItem::Submenu).collect::<Vec<_>>();

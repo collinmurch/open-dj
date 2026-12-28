@@ -12,7 +12,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-// SAFETY: these are as `mac.swift` has them.
+// SAFETY: these match `mac.swift`.
 unsafe extern "C" {
     fn desktop_app_for(file: *const c_char, app: *mut c_char, size: isize) -> bool;
     safe fn desktop_hear_keys(heard: extern "C" fn(u8));
@@ -28,7 +28,7 @@ unsafe extern "C" {
 /// In the order that Swift numbers them.
 const KEYS: [MediaKey; 3] = [MediaKey::Play, MediaKey::Pause, MediaKey::PlayPause];
 
-/// There is one set of media keys, and so one listener.
+/// There is one set of media keys, so one listener.
 static HEARD: Mutex<Option<Heard>> = Mutex::new(None);
 
 extern "C" fn pressed(key: u8) {
@@ -38,7 +38,7 @@ extern "C" fn pressed(key: u8) {
     }
 }
 
-/// The app that opens after a double click on `file`, if there is one.
+/// The default app for `file`, if there is one.
 fn app_for(file: &Path) -> Option<PathBuf> {
     const LONGEST_PATH: usize = 1024;
     let file = CString::new(file.as_os_str().as_bytes()).ok()?;
@@ -55,18 +55,18 @@ fn app_for(file: &Path) -> Option<PathBuf> {
     is_found.then(|| OsStr::from_bytes(app.to_bytes()).into())
 }
 
-/// What Swift watches a file with, and what it calls.
+/// Swift's watcher, and the callback that it calls.
 struct Watcher {
     swift: NonNull<c_void>,
     changed: *mut Changed,
 }
 
-// SAFETY: Swift lets any thread end it, and what it calls can be called on any.
+// SAFETY: the watcher can be stopped from any thread, and the callback is `Send`.
 unsafe impl Send for Watcher {}
 
 impl Drop for Watcher {
     fn drop(&mut self) {
-        // SAFETY: both were made by `watch`, for this alone, and nothing is called once Swift has stopped.
+        // SAFETY: `watch` made both for this alone, and Swift never calls back once stopped.
         unsafe {
             desktop_unwatch(self.swift);
             drop(Box::from_raw(self.changed));
@@ -75,15 +75,14 @@ impl Drop for Watcher {
 }
 
 extern "C" fn file_changed(changed: *const c_void) {
-    // SAFETY: this is what `watch` gave to Swift, and a `Watcher` keeps it for as long as it is called.
+    // SAFETY: `watch` gave this to Swift, and the `Watcher` frees it only after Swift has stopped.
     let changed = unsafe { &*changed.cast::<Changed>() };
     changed();
 }
 
-/// The real system.
 pub struct Mac {
-    /// A file that the user's text editor opens. macOS has an editor for each kind of file, and the one
-    /// for plain text is often not the one that people choose.
+    /// A file whose default app is the user's text editor. The default for plain text is often not
+    /// the editor people chose.
     text: PathBuf,
 }
 
@@ -96,7 +95,7 @@ impl Mac {
 impl Desktop for Mac {
     fn edit(&self, file: &Path) -> anyhow::Result<()> {
         let mut open = Command::new("/usr/bin/open");
-        // Not whichever app the file belongs to, as a mix belongs to this one.
+        // Not the default app for `file`, since mixes open in this one.
         match app_for(&self.text) {
             Some(editor) => open.arg("-a").arg(editor),
             None => open.arg("-t"),
@@ -108,17 +107,17 @@ impl Desktop for Mac {
     }
 
     fn watch(&self, file: &Path, changed: Changed) -> anyhow::Result<Watch> {
-        // News is of where files really are.
+        // macOS reports real paths, not links.
         let file = file.canonicalize()?;
         let path = CString::new(file.as_os_str().as_bytes())?;
         let changed = Box::into_raw(Box::new(changed));
-        // SAFETY: the path ends with a zero, and `changed` is there for as long as the watcher.
+        // SAFETY: the path ends with a zero, and `changed` outlives the watcher.
         match unsafe { desktop_watch(path.as_ptr(), file_changed, changed.cast()) } {
             Some(swift) => Ok(Box::new(Watcher { swift, changed })),
             None => {
-                // SAFETY: it was made above, and Swift has not kept it.
+                // SAFETY: it was made above, and Swift did not keep it.
                 drop(unsafe { Box::from_raw(changed) });
-                bail!("macOS does not say when {} changes", file.display());
+                bail!("macOS cannot watch {} for changes", file.display());
             }
         }
     }

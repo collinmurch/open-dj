@@ -1,11 +1,11 @@
-//! What the README of the language says of it is so.
+//! Keeps the language's README true.
 
 use app::Mix;
 use cli::e2e;
 
 const README: &str = include_str!("../../../language/README.md");
 
-/// The blocks of code in one language.
+/// The README's code blocks in one language.
 fn blocks(of: &str) -> Vec<&'static str> {
     let blocks = README.split("```").skip(1).step_by(2);
     blocks.filter_map(|block| block.strip_prefix(of)).collect()
@@ -29,7 +29,7 @@ fn its_code_is_from_a_package() {
     }
 }
 
-/// So that nothing is built in without its reasons being looked at again.
+/// Building in another word means going over the README's reasons again.
 #[test]
 fn it_names_all_that_is_built_in() {
     let help = e2e::grammar().unwrap().help();

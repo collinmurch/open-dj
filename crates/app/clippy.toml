@@ -1,4 +1,4 @@
-# Clippy reads only the nearest of these files, so the limits are those of the one for every crate.
+# Clippy reads only the nearest of these files, so these limits repeat the root's.
 cognitive-complexity-threshold = 20
 excessive-nesting-threshold = 6
 too-many-lines-threshold = 80

@@ -1,4 +1,4 @@
-//! What fingers on the trackpad do to whatever has its key held down.
+//! What the trackpad does to whatever has its key held.
 
 use crate::{Control, DeckControl, DjView, tabs::Tab};
 use engine::{DeckCommand, DeckId};
@@ -9,27 +9,27 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug)]
 struct Ride {
     control: Control,
-    /// Where the fingers have put it, once they move. They can move several times between snapshots.
+    /// Where the fingers have put it, once they move. They can move several times between
+    /// snapshots.
     fraction: Option<f32>,
-    /// Whether this is a track that the fingers have taken hold of.
+    /// Whether this is a track being pulled.
     pulling: bool,
-    /// How far they have gone towards the next length, for a loop.
+    /// For a loop, progress towards the next length.
     toward: f32,
-    /// Whether the fingers have moved it at all. If not, its key may only have been tapped.
+    /// Whether the fingers have moved it. If not, the key may only have been tapped.
     moved: bool,
     since: Instant,
 }
 
-/// Fingers on the trackpad.
 #[derive(Clone, Copy, Debug, Default)]
 struct Touch {
-    /// How far they have gone without it being clear which way.
+    /// Movement so far, while its direction is unclear.
     unclear: Point<Pixels>,
     sideways: Option<bool>,
 }
 
 impl Touch {
-    /// Keeps to the way the fingers first go, so that a crooked slide does one thing.
+    /// Keeps to the first direction, so that a crooked slide does one thing.
     fn along_one_axis(&mut self, moved: Point<Pixels>) -> Point<Pixels> {
         const CLEAR: Pixels = px(4.0);
 
@@ -53,13 +53,13 @@ impl Touch {
 #[derive(Debug, Default)]
 pub(crate) struct Hands {
     rides: Vec<Ride>,
-    /// The key being held that changes what others do.
+    /// The held key that changes what others do.
     pub(crate) chord: Option<&'static str>,
-    /// How far fingers have gone towards the next library row, while they move the selection.
+    /// Progress towards the next library row, while moving the selection.
     browsing: Option<Pixels>,
-    /// The sliders whose keys have just gone down, and when, until fingers move them.
+    /// Sliders whose keys have just gone down, and when, until fingers move them.
     tapped: Vec<(Control, Instant)>,
-    /// `None` once the fingers leave, though the trackpad goes on reporting movement.
+    /// `None` once the fingers leave, though the trackpad keeps reporting movement.
     touch: Option<Touch>,
 }
 
@@ -68,7 +68,7 @@ impl Hands {
         self.rides.iter().any(|ride| ride.control == control)
     }
 
-    /// Something else has put a slider at `fraction`, and fingers on it go on from there.
+    /// Something else has put a slider at `fraction`, so fingers continue from there.
     pub(crate) fn put(&mut self, control: Control, fraction: f32) {
         let mut rides = self.rides.iter_mut();
         if let Some(ride) = rides.find(|ride| ride.control == control) {
@@ -76,12 +76,12 @@ impl Hands {
         }
     }
 
-    /// Whether fingers move the selection.
+    /// Sets whether fingers move the selection.
     pub(crate) fn browse(&mut self, is_browsing: bool) {
         self.browsing = is_browsing.then_some(px(0.0));
     }
 
-    /// How far fingers have moved what is ridden. `None` once they have left.
+    /// How far to move what is ridden. `None` once the fingers have left.
     fn moved(&mut self, event: &ScrollEvent) -> Option<Point<Pixels>> {
         const FINE: f32 = 0.25;
 
@@ -96,7 +96,6 @@ impl Hands {
         Some(moved)
     }
 
-    /// Whether two decks give each other what is ridden.
     fn is_trading(&self) -> bool {
         matches!(
             self.rides.as_slice(),
@@ -145,16 +144,16 @@ impl DjView {
     }
 
     fn move_ride(&mut self, index: usize, moved: Point<Pixels>, cx: &mut Context<Self>) {
-        /// How far fingers move a slider from end to end.
+        /// Finger travel for a slider's full range.
         const TRAVEL: Pixels = px(400.0);
 
-        // Fingers push the page, as macOS does unless told otherwise, so up is negative.
+        // Fingers push the page, as macOS does by default, so up is negative.
         let (right, up) = (moved.x / TRAVEL, -moved.y / TRAVEL);
         let is_trading = right != 0.0 && self.hands.is_trading();
         let control = self.hands.rides[index].control;
         let distance = match control {
             Control::Crossfader | Control::Deck(_, DeckControl::Waveform) => right,
-            // Its buttons are side by side, and more is up everywhere else.
+            // Its buttons are side by side, and up means more everywhere else.
             Control::Deck(_, DeckControl::Loop) => right + up,
             Control::Deck(DeckId::A, _) if is_trading => -right,
             _ if is_trading => right,
@@ -191,7 +190,7 @@ impl DjView {
         let Some(from) = fraction.or_else(|| control.fraction(&self.snapshot)) else {
             return;
         };
-        // A trade gives back what was taken away, and does not boost.
+        // A trade gives back what was taken away, without boosting.
         let most = match control.resting_fraction() {
             Some(rest) if is_trading => from.max(rest),
             _ => 1.0,
@@ -202,7 +201,7 @@ impl DjView {
     }
 
     fn stretch_loop(&mut self, id: DeckId, index: usize, distance: f32, cx: &mut Context<Self>) {
-        /// How many times it doubles from one end of a slider to the other.
+        /// Doublings over a slider's full range.
         const LENGTHS: f32 = 8.0;
 
         let toward = self.hands.rides[index].toward + distance * LENGTHS;
@@ -210,8 +209,8 @@ impl DjView {
         self.resize_loop(id, 2.0f64.powf(toward.trunc().into()), cx);
     }
 
-    /// The waveform goes the way the fingers go. A playing track only bends, as the jog wheel of a
-    /// club player does, so that this cannot stop the music.
+    /// The waveform follows the fingers. A playing track only bends, like a club player's jog
+    /// wheel, so this cannot stop the music.
     fn move_track(&mut self, id: DeckId, index: usize, right: Pixels, cx: &mut Context<Self>) {
         const BEND_PER_PIXEL: f64 = 0.000_25;
 
@@ -230,7 +229,7 @@ impl DjView {
         self.send_deck(id, DeckCommand::Drag(seconds), cx);
     }
 
-    /// Lets go of a pulled track, which then plays on if it was playing.
+    /// Lets go of a pulled track, which resumes if it was playing.
     fn stop_pulling(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Control::Deck(id, _) = self.hands.rides[index].control
             && std::mem::take(&mut self.hands.rides[index].pulling)
@@ -267,7 +266,7 @@ impl DjView {
         cx.notify();
     }
 
-    /// Whether this is the second of two quick taps, whatever else is tapped between them.
+    /// Whether this is the second of two quick taps. Others may be tapped between them.
     pub(crate) fn is_double_tap(&mut self, control: Control, cx: &mut Context<Self>) -> bool {
         const DOUBLE_TAP: Duration = Duration::from_millis(350);
 
@@ -282,7 +281,7 @@ impl DjView {
         is_second
     }
 
-    /// Ends a ride. Returns whether it was only a tap: short, and without moving anything.
+    /// Ends a ride. Returns whether it was only a tap: short, without moving anything.
     pub(crate) fn end_tap(&mut self, control: Control, cx: &mut Context<Self>) -> bool {
         const TAP: Duration = Duration::from_millis(500);
 
@@ -301,7 +300,7 @@ impl DjView {
         cx.notify();
     }
 
-    /// The system does not report keys or buttons released while another window has focus.
+    /// macOS does not report keys or buttons released while another window has focus.
     pub(crate) fn take_hands_off(&mut self, cx: &mut Context<Self>) {
         self.let_go(cx);
         self.hands.chord = None;

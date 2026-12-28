@@ -1,4 +1,4 @@
-//! Reads a line by the forms that it could have, of which each word leaves fewer.
+//! Reads a line, narrowing down its possible forms with each word.
 
 use super::{Grammar, KINDS, Kind, Part, Sentence, checked_name, of_kind};
 use crate::{
@@ -6,31 +6,28 @@ use crate::{
     value::{self, Value},
 };
 
-/// A mistake is hard to find among more names than this.
+/// The most names to list in an error.
 const MOST_NAMED: usize = 20;
 
-/// A line, as far as it has been read.
 struct Reading<'a> {
     grammar: &'a Grammar,
     package: usize,
     place: Place,
     words: &'a [&'a str],
-    /// How many of those have been read.
     at: usize,
-    /// How many parts of a pattern they were.
+    /// Pattern parts read so far.
     step: usize,
-    /// The forms that it may still have.
+    /// Forms still possible.
     forms: Vec<usize>,
     values: Vec<Value>,
     fixed: Vec<usize>,
-    /// What was read, as it would be written.
+    /// The standard spelling of what was read.
     written: String,
-    /// The control that was named last.
     thing: Option<&'a Thing>,
 }
 
 impl Grammar {
-    /// Reads a line, or what is left of it after a name and a dot.
+    /// Reads a line, or the rest of one after a name and a dot.
     pub(crate) fn read(
         &self,
         package: usize,
@@ -58,7 +55,7 @@ impl Grammar {
 }
 
 impl Reading<'_> {
-    /// Reads the next part of whichever forms go on with what is there.
+    /// Reads the next part of whichever forms still match.
     fn go_on(&mut self) -> Result<(), String> {
         let word = self.words[self.at];
         let nexts = self.nexts();
@@ -82,7 +79,7 @@ impl Reading<'_> {
         Ok(())
     }
 
-    /// There are no more words, so one of the forms has to be over.
+    /// At the end of the line, one of the forms must be complete.
     fn finish(self) -> Result<Sentence, String> {
         let parts = &self.grammar.parts[self.package];
         let mut forms = self.forms.iter();
@@ -90,7 +87,7 @@ impl Reading<'_> {
             let (expected, such_as) = (self.expected(), self.such_as());
             return Err(format!("it goes on with {expected}{such_as}"));
         };
-        // There is one way to write everything, which is how what it means is written.
+        // Only the standard spelling is allowed.
         let is_so = self.written == joined(self.words);
         let form = &self.grammar.packages[self.package].forms[*form];
         let sentence = Sentence {
@@ -105,7 +102,7 @@ impl Reading<'_> {
             .ok_or_else(|| format!("it is written: {written}"))
     }
 
-    /// What may come next, each once.
+    /// What may come next, without duplicates.
     fn nexts(&self) -> Vec<Part> {
         let parts = &self.grammar.parts[self.package];
         let mut nexts = Vec::new();
@@ -121,7 +118,7 @@ impl Reading<'_> {
         nexts
     }
 
-    /// One value, or several with commas between them.
+    /// One value, or several separated by commas.
     fn values(&mut self, kind: Kind, may_be_several: bool) -> Result<(), String> {
         loop {
             let (value, used) = self.value(kind)?;
@@ -139,7 +136,7 @@ impl Reading<'_> {
         }
     }
 
-    /// The value that is next, and how many words it is.
+    /// The next value, and how many words it takes.
     fn value(&mut self, kind: Kind) -> Result<(Value, usize), String> {
         let left = &self.words[self.at..];
         let word = left.first().copied().unwrap_or_default();
@@ -176,7 +173,7 @@ impl Reading<'_> {
         write(&mut self.written, text);
     }
 
-    /// What is wrong with the next word, when it is nothing that could come here.
+    /// The error for a next word that fits nothing.
     fn unexpected(&self) -> String {
         let (written, such_as) = (&self.written, self.such_as());
         match self.expected() {
@@ -195,7 +192,6 @@ impl Reading<'_> {
         example.map_or_else(String::new, |example| format!(", such as: {example}"))
     }
 
-    /// Everything that could come next, in words.
     fn expected(&self) -> String {
         let mut expected = Vec::new();
         for part in self.nexts() {
@@ -224,7 +220,7 @@ impl Reading<'_> {
     }
 }
 
-/// With one space between words, and none before a comma.
+/// Puts a space between words, but not before a comma.
 fn write(written: &mut String, text: &str) {
     if !written.is_empty() && text != "," {
         written.push(' ');

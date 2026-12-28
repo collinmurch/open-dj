@@ -9,14 +9,14 @@ use alloc::{boxed::Box, sync::Arc};
 use core::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
 pub const CHUNK: usize = 64;
-/// How many beats before its end a loop may as well have ended. Counting them is not exact.
+/// How many beats before its end a loop counts as finished, to absorb rounding.
 const NEARLY_ROUND: f64 = 0.02;
-/// The length of a beat while no track has any.
+/// Beat length while no track has a beat.
 const USUAL_BEAT: f64 = 0.5;
 
 pub struct Output<'a> {
     pub main: &'a mut [Frame],
-    /// Headphones: monitored decks, before their faders, and as much of `main` as is wanted.
+    /// Headphones: monitored decks before their faders, blended with `main`.
     pub cue: &'a mut [Frame],
 }
 
@@ -29,15 +29,15 @@ pub struct Engine {
     /// One slot, so sync cannot chain or be mutual.
     sync: Option<Sync>,
     pub(crate) score: Score,
-    /// An outline of this engine that only the score has a say in. While hands change what is heard, it
-    /// goes on as written, so moments come when they should, and there is something to go back to.
-    /// Only an engine that has rehearsed has one.
+    /// An outline of this engine that only the score changes. It keeps moments on time when hands
+    /// change what is heard, and is what a reset goes back to. Only set in an engine that has
+    /// rehearsed.
     written: Option<Box<Engine>>,
-    /// The engine this one took over from, fading out, and how much is left of it.
+    /// The previous engine, fading out, and its remaining level.
     leaving: Option<(Box<Engine>, f32)>,
-    /// The same once it is silent, for whoever may free it.
+    /// Previous engines that are now silent, to be freed by the caller.
     left: Option<Box<Engine>>,
-    /// Audio is always mixed in whole chunks, so the caller's block size cannot change the mix.
+    /// Always mixed in whole chunks, so that the caller's block size cannot change the mix.
     main: Box<[Frame]>,
     cue: Box<[Frame]>,
     unread: usize,
@@ -85,7 +85,7 @@ impl Engine {
         }
     }
 
-    /// For moving to an output that runs at another rate. The mix carries on where it was.
+    /// For an output with another rate. The mix carries on.
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.sample_rate = sample_rate;
         for deck in &mut self.decks {
@@ -96,7 +96,7 @@ impl Engine {
         }
     }
 
-    /// Holding these keeps the engine from being the one to free them.
+    /// Hold these, so that the engine is never the one to free them.
     pub fn tracks(&self) -> impl Iterator<Item = &Arc<Track>> {
         let written = self.written.iter().flat_map(|written| &written.decks);
         let decks = self.decks.iter().chain(written);
@@ -104,8 +104,7 @@ impl Engine {
         on_decks.chain(self.score.tracks())
     }
 
-    /// How much the echo that lasts longest fades in a chunk, as a power of e. `None` while there is
-    /// none.
+    /// Decay per chunk of the longest echo, as a power of e. `None` without echoes.
     pub(crate) fn echo_fades(&self) -> Option<f32> {
         let fades = self
             .decks
@@ -114,8 +113,8 @@ impl Engine {
         fades.reduce(f32::min)
     }
 
-    /// Where it has got to, without what takes up nearly all of its size: sound, tracks and steps
-    /// still to do. It can go on, but not be heard.
+    /// A copy without sound, tracks or remaining steps, which are most of its size. It can advance,
+    /// but not be heard.
     pub(crate) fn outline(&self) -> Self {
         let mut outline = self.clone();
         outline.score.empty(false);
@@ -127,7 +126,7 @@ impl Engine {
         outline
     }
 
-    /// The engine this is an outline of, after it did the steps `before`, with none still to do.
+    /// The engine this outlines, after the steps `before` and with none left.
     pub(crate) fn filled_in(&self, before: &[Step]) -> Self {
         let Self { main, cue, .. } = Self::new(self.sample_rate);
         let mut engine = Self {
@@ -182,7 +181,7 @@ impl Engine {
         self.apply_in(command, self.beat());
     }
 
-    /// `beat` is how many seconds one lasts, for moves measured in them.
+    /// `beat` is its length in seconds, for paces given in beats.
     fn apply_in(&mut self, command: Command, beat: f64) {
         match command {
             Command::Crossfader(value, pace) => {
@@ -209,7 +208,7 @@ impl Engine {
                 }
                 self.hold(false);
             }
-            // Again, it must not forget what it stopped.
+            // A second pause must not forget what the first stopped.
             Command::Pause if self.score.is_held && self.decks.iter().all(|deck| !deck.playing) => {
             }
             Command::Pause => {
@@ -236,7 +235,7 @@ impl Engine {
         }
     }
 
-    /// Tells a deck, and sync as much of it as matters there.
+    /// Applies a command to a deck, and updates sync to match.
     fn apply_to_deck(&mut self, id: DeckId, command: DeckCommand, beat: f64) {
         match command {
             DeckCommand::Roll(None) => {
@@ -246,7 +245,7 @@ impl Engine {
                 }
                 return;
             }
-            // Let go just as it comes round, a loop has come round.
+            // A loop released right at its end counts as having gone round.
             DeckCommand::Loop(None) => self.go_round(id, NEARLY_ROUND),
             _ => {}
         }
@@ -265,7 +264,7 @@ impl Engine {
             }
             DeckCommand::Tempo(..) => {
                 self.sync.take_if(|sync| sync.follower() == id);
-                // It may have been on its way somewhere with this one.
+                // It may have been moving in step with this one.
                 self.decks[id.other() as usize].tempo.settle();
             }
             DeckCommand::ReleaseCue if !self.decks[id as usize].listening => {}
@@ -294,7 +293,7 @@ impl Engine {
         }
     }
 
-    /// Sends a deck where the tempo of the other is going, to get there even if that one stops.
+    /// Sends a deck to the other's target tempo, so that it arrives even if the other stops.
     fn go_along(&mut self, id: DeckId) {
         let leader = &self.decks[id.other() as usize];
         if let Some(((tempo, pace), native)) = leader.tempo.going().zip(leader.native_bpm()) {
@@ -304,7 +303,7 @@ impl Engine {
         }
     }
 
-    /// Whether what a score is moving waits, or goes on.
+    /// Pauses or resumes the score's moves.
     fn hold(&mut self, is_held: bool) {
         self.crossfader.hold(is_held);
         for deck in &mut self.decks {
@@ -319,7 +318,7 @@ impl Engine {
         }
     }
 
-    /// How long a beat lasts now, on the deck that sets the tempo.
+    /// Current beat length in seconds, on the deck that sets the tempo.
     fn beat(&self) -> f64 {
         let deck = &self.decks[self.leader() as usize];
         deck.native_bpm()
@@ -337,7 +336,6 @@ impl Engine {
         if leads(&b) > leads(&a) { b } else { a }
     }
 
-    /// Does whatever in the score is due.
     pub(crate) fn perform(&mut self) {
         if self.score.is_held {
             return;
@@ -345,12 +343,12 @@ impl Engine {
         while let Some(step) = self.score.next() {
             if let Step::Wait(moment) = *step {
                 let late = self.late_for(moment);
-                // A rounding error is not a reason to wait for another chunk.
+                // Do not wait another chunk over a rounding error.
                 if late < -1e-6 {
                     return;
                 }
                 let beat = self.as_written().beat();
-                // Passed long ago, it was a place to be beyond, not a moment to count from.
+                // A place passed over a beat ago is not a moment to count from, so count from now.
                 let late = if late < beat { late.max(0.0) } else { 0.0 };
                 self.score.moment_passed(late, beat);
             }
@@ -360,7 +358,7 @@ impl Engine {
         }
     }
 
-    /// How many seconds ago a moment was. Negative while it is still to come.
+    /// How many seconds ago a moment was. Negative if still to come.
     fn late_for(&self, moment: Moment) -> f64 {
         match moment {
             Moment::Seconds(length) => self.score.seconds - length,
@@ -386,7 +384,7 @@ impl Engine {
         self.fade_from_other();
     }
 
-    /// Goes on by one chunk, and mixes it if it is to be heard.
+    /// Advances one chunk, mixing it if `heard`.
     pub(crate) fn advance(&mut self, heard: bool) {
         let mut frames = CHUNK as f64;
         if !self.score.is_held {
@@ -400,7 +398,7 @@ impl Engine {
         self.score.advance(frames / self.sample_rate, beat);
     }
 
-    /// Moves everything on by so many frames, which are a chunk if they are to be heard.
+    /// Advances by `frames`, which must be one chunk if `heard`.
     fn go_on(&mut self, frames: f64, heard: bool) {
         for deck in &mut self.decks {
             deck.bend(frames);
@@ -427,10 +425,10 @@ impl Engine {
         }
     }
 
-    /// Mixes a chunk of the decks while each goes to its end of it.
+    /// Mixes a chunk as each deck moves to its end of it.
     fn mix(&mut self, ends: [f64; 2], beat: f64) {
-        // In the middle both decks are as loud as they get, so that cutting one in leaves the other
-        // alone. Two at once are twice as strong, which leaves this much for each.
+        // Both decks are at full level in the middle, so cutting one in leaves the other alone.
+        // This leaves headroom for the two together.
         let toward_b = self.crossfader.value * 2.0 - 1.0;
         let crossfade =
             [toward_b, -toward_b].map(|away| libm::cosf(away.max(0.0) * FRAC_PI_2) * FRAC_1_SQRT_2);

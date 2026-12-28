@@ -1,4 +1,4 @@
-//! Everything that can be written, for people to read.
+//! Describes everything that can be written.
 
 use crate::{Grammar, Holds, Package, Place};
 use std::fmt::Write as _;
@@ -13,12 +13,12 @@ const PLACES: [(Place, &str); 5] = [
     ),
     (Place::Block, "in a block of its own"),
 ];
-/// How far in what is said of a line starts, and where that ends.
+/// Column where descriptions start, and where they end.
 const INDENT: usize = 34;
 const WIDTH: usize = 100;
 
 impl Grammar {
-    /// Every line there is, by its package and where it goes, and then all that a `CONTROL` can be.
+    /// Every line, by package and place, then every possible `CONTROL`.
     pub fn help(&self) -> String {
         let mut help = String::new();
         for package in self.packages() {

@@ -1,7 +1,5 @@
-//! Everything the app can be told to do by name, however it is asked: from a menu or with a shortcut.
-//!
-//! What happens is up to whoever has what it takes: the view for the music, and here for the app and
-//! its window.
+//! Every named action, for menus and shortcuts. The view handles those about music, and this module
+//! those about the app and its window.
 
 use gpui::{App, PromptLevel, Window, actions};
 
@@ -9,21 +7,17 @@ actions!(
     open_dj,
     [
         About,
-        /// Opens the settings file in a text editor.
         OpenSettings,
         Hide,
         HideOthers,
         ShowAll,
         Quit,
-        /// Asks for a folder of music, and opens it.
         OpenFolder,
-        /// Asks for a mix, and loads it.
         OpenMix,
-        /// Opens the mix being performed in a text editor.
+        /// Opens the mix being performed in the text editor.
         EditMix,
-        /// Stops the mix being performed, and puts it away.
         EjectMix,
-        /// Plays or pauses the mix being performed, or else the decks.
+        /// Plays or pauses the mix, or else the decks.
         PlayOrPause,
         ShowMusic,
         ShowMixes,
@@ -54,7 +48,7 @@ pub(crate) fn init(cx: &mut App) {
 
 fn in_window(cx: &mut App, act: impl FnOnce(&mut Window, &mut App) + 'static) {
     if let Some(window) = cx.active_window() {
-        // Not at once, as the action may have come from the window itself.
+        // Deferred, since the action may have come from the window itself.
         cx.defer(move |cx| {
             window.update(cx, |_, window, cx| act(window, cx)).ok();
         });

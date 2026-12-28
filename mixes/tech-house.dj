@@ -1,7 +1,5 @@
-# Eight songs in thirteen minutes, after Crossfader's "How To Mix Tech & Deep House on the DDJ-FLX4".
+# After "How To Mix Tech & Deep House on the DDJ-FLX4", by Crossfader.
 # https://www.youtube.com/watch?v=vpIXTmMvEPg
-# Two hands can play all of it: no more than two things are touched at once, and
-# knobs are turned, not flipped; an echo is a button. Every trim is down, to leave room for two songs.
 
 section "Start in the break"
 
@@ -11,7 +9,6 @@ prepare "Somebody That I Used To Know" as somebody on deck a
   mark 2:43.2 as last_beat
   mark 3:28.4 as second_drop
 
-# It will come in underneath: no bass, and quiet in the middle.
 prepare "I Love You So" as sugar on deck b
   trim to -3db
   low to off
@@ -25,27 +22,22 @@ prepare "I Love You So" as sugar on deck b
 at start
   tempo to 127.03
   somebody.play
-  # Thin the break out, so that the drop has something to bring back.
   after 4 bars
     somebody.filter to +60% over 5 bars
 
-# Open up on the last beat before the drop, so that all of the drop is heard.
 at somebody.last_beat
   somebody.filter to center over 1 beat
 
 section "Slip the second song in"
 
-# Its first beats are only drums, so they go under the second drop.
 at somebody.second_drop
   sugar.play
   after 6 bars
     sugar.mid to flat over 2 bars
     sugar.high to flat over 2 bars
-  # Two whole basses would be too much, so each gives up some.
   after 8 bars
     somebody.low to -5db over 1 beat
     sugar.low to -5db over 1 beat
-  # Trap the old song: one hand shortens the loop, the other closes the filter, until the drop.
   after 11 bars
     somebody.loop 1 beat
     somebody.filter to -75% over 4 bars
@@ -57,7 +49,6 @@ at somebody.second_drop
     somebody.loop 1/8 beat
   after 15 bars
     somebody.fader to off over 1 bar
-  # The bass is all the new song's as it drops.
   after 16 bars
     somebody.stop
     sugar.low to flat over 1 beat
@@ -71,7 +62,6 @@ prepare "Future Avenue" as future on deck a
   cue at 4:05.8
   mark 5:07.2 as outro
 
-# Let the song play, then go to its last chorus.
 at sugar.verse
   sugar.jump to last_chorus
 
@@ -83,7 +73,6 @@ at sugar.outro
     sugar.fader to 70% over 3 bars
   after 11 bars
     future.fader to full over 1 beat
-  # A hand on each bass, and then one to clear the old song out before the drop.
   after 12 bars
     sugar.low to off over 2 beats
     future.low to flat over 2 beats
@@ -103,14 +92,12 @@ prepare "Musica" as musica on deck b
   mark 4:24.8 as short_of_drop
   mark 4:40 as drop
 
-# One bar of the next song: its own note, then five semitones higher, from a pad.
 at future.outro
   musica.play
   musica.fader to 35% over 16 bars
   every 2 bars for 16 bars
     on beat 5
       musica.key to +5 semitones for 1 bar
-  # Take it away, then bring it back to stay as the loop lets go.
   after 16 bars
     musica.fader to off
   after 22 bars
@@ -132,13 +119,11 @@ prepare "Dance To The Music" as steppa on deck a
   cue at 1:01
   mark 1:46.7 as groove
 
-# Empty out the break, and let it fill up again.
 at musica.break
   musica.filter to +40% over 2 bars
   after 2 bars
     musica.filter to center over 3 bars
 
-# Skip ahead eight bars as the next song starts: a pad with one hand, and play with the other.
 at musica.short_of_drop
   musica.jump to drop
   steppa.play
@@ -146,10 +131,8 @@ at musica.short_of_drop
     steppa.fader to full over 7 bars
   after 7 bars
     musica.fader to 70% over 1 bar
-  # Its bass is still to come, so the old one can stay until then.
   after 8 bars
     steppa.low to flat over 1 beat
-  # Catch the old song in one beat, until the drop.
   after 12 bars
     musica.loop 1 beat
     musica.filter to +50% over 2 bars
@@ -160,12 +143,10 @@ at musica.short_of_drop
     musica.echo to 60%
   after 15 bars
     musica.loop 1/4 beat
-  # The fader cuts it, and what is heard of it now is only the echo.
   after 16 bars
     musica.fader to off
   after 18 bars
     musica.stop
-  # All the way over, the next song can start without being heard.
   after 20 bars
     crossfader to a
 
@@ -182,23 +163,19 @@ prepare "Show Me Love" as show on deck b
 
 at steppa.groove
   show.play
-  # Half a beat of every bar: over the old song, then instead of it. One hand never leaves the crossfader.
   every 2 bars for 22 bars
     on beat 3
       crossfader to center for 1/2 beat
     on beat 7
       crossfader to b for 1/2 beat
-  # The other makes the old song brighter, so that each cut is a bigger change.
   after 14 bars
     steppa.high to +5db over 1 bar
-  # Let the voice go on, and stay.
   after 22 bars
     show.loop off
     on beat 3
       crossfader to center
   after 23 bars
     show.fader to full over 1 bar
-  # Drop the old song on its last beat. Without its bass, there is room to go a little faster.
   after 24 bars
     steppa.fader to off
   after 25 bars
@@ -220,7 +197,6 @@ prepare "Stay High" as stay on deck a
 at show.verse
   show.roll 1/2 beat for 1 bar
 
-# Close the filter, and open it again on the last beat before the next song comes.
 at show.chorus
   show.filter to -50% over 1 bar
   after 1 bar
@@ -229,12 +205,10 @@ at show.chorus
   after 2 bars
     stay.play
     stay.fader to 70% over 16 bars
-  # Roll over a beat now and then, while the other hand goes on with the fader.
   after 13 bars
     show.roll 1/2 beat for 1 bar
   after 15 bars
     show.roll 1/4 beat for 1 bar
-  # Make room for a bass, then go straight to the first verse, which has one.
   after 17 bars
     show.low to -6db over 1 bar
   after 18 bars
@@ -246,7 +220,6 @@ at show.chorus
     show.fader to 50% over 2 bars
   after 34 bars
     show.low to off over 2 bars
-  # Shorten the old song to nothing.
   after 36 bars
     show.loop 2 beats
     show.filter to +60% over 4 bars
@@ -259,13 +232,11 @@ at show.chorus
     show.echo to 50%
   after 41 bars
     show.fader to off
-  # Off it comes while the echo is still dying away, as the next song goes there soon.
   after 42 bars
     show.stop
 
 section "Build the last song up"
 
-# It starts with only its hats, on a loop of two bars.
 prepare "Children Of 95" as tal on deck b
   trim to -3db
   low to off
@@ -281,10 +252,8 @@ at stay.blend
     tal.mid to flat over 4 bars
   after 25 bars
     tal.high to flat over 1 bar
-  # There is little bass in it yet, so the old one can stay.
   after 28 bars
     tal.low to flat over 1 beat
-  # Go round the voice of the old one, and take away everything under it.
   after 31 bars
     stay.loop 4 bars
   after 38 bars
@@ -303,7 +272,6 @@ at stay.blend
 
 section "Let it play out"
 
-# The bass goes first, then the rest.
 at tal.ending
   tal.filter to +40% over 5 bars
   tal.mid to +5db over 5 bars

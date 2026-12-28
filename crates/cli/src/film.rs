@@ -1,4 +1,4 @@
-//! What a script did, as a video with its sound, for somebody to watch.
+//! Films a script, with its sound.
 
 use anyhow::{Context as _, ensure};
 use image::{DynamicImage, ImageFormat, RgbaImage};
@@ -8,14 +8,14 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-/// Of the frames that the screen shows, how many go by for each that is kept.
+/// Keeps one of this many frames.
 const EVERY: u32 = 2;
-/// A window of another shape is shown whole, in the middle of this.
+/// Fits any window, centred.
 const FIT: &str = "scale=1728:1080:force_original_aspect_ratio=decrease,pad=1728:1080:-1:-1";
 
 pub struct Film {
     encoder: Child,
-    /// Without its sound, which is only whole at the end.
+    /// The video, before its sound is added.
     silent: PathBuf,
     frames: u32,
 }
@@ -38,7 +38,7 @@ impl Film {
         })
     }
 
-    /// To be called for every frame. Only those that are kept are drawn.
+    /// Call for every frame. Only draws those that are kept.
     pub fn show(&mut self, draw: impl FnOnce() -> anyhow::Result<RgbaImage>) -> anyhow::Result<()> {
         self.frames += 1;
         if !self.frames.is_multiple_of(EVERY) {
@@ -52,7 +52,7 @@ impl Film {
         Ok(film.write_all(frame.get_ref())?)
     }
 
-    /// Adds the sound, and returns where the film is.
+    /// Adds the sound, and returns the film's path.
     pub fn end(mut self, sound: &Path) -> anyhow::Result<PathBuf> {
         drop(self.encoder.stdin.take());
         ensure!(self.encoder.wait()?.success(), "ffmpeg made no film");

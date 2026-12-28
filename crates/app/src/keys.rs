@@ -3,24 +3,24 @@ use engine::{Band, DeckId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyAction {
-    /// Acts as the key goes down, for what must be in time.
+    /// Acts on key down, for what must be in time.
     Press(Control),
-    /// Puts a slider under the trackpad for as long as the key is down.
+    /// Puts a slider under the trackpad while held.
     Ride(Control),
     /// Tapped, presses the first. Held, rides the second.
     PressOrRide(Control, Control),
     /// Tapped, jumps by beats. Held, moves the track under the trackpad.
     Track(DeckId),
-    /// Moves through the library with the trackpad for as long as the key is down.
+    /// Moves through the library with the trackpad while held.
     Browse,
     Crossfade(f32),
     MoveSelection(isize),
-    /// Makes the loops that are held so many times as long.
+    /// Multiplies the length of held loops.
     ResizeLoops(f64),
 }
 
 impl KeyAction {
-    /// What it is while a loop is held: up is longer, as it is more everywhere else.
+    /// What it does while a loop is held. Up is longer, as up is more everywhere else.
     pub fn with_loop_held(self) -> Self {
         match self {
             Self::MoveSelection(rows) => Self::ResizeLoops(if rows < 0 { 2.0 } else { 0.5 }),
@@ -28,7 +28,7 @@ impl KeyAction {
         }
     }
 
-    /// Whether option, which otherwise is not for the app, says how to do it.
+    /// Whether it can be used with option. Other keys are ignored while option is held.
     pub fn heeds_option(self) -> bool {
         matches!(
             self,
@@ -49,8 +49,8 @@ const fn press_or_ride(deck: DeckId, press: DeckControl, ride: DeckControl) -> K
     KeyAction::PressOrRide(Control::Deck(deck, press), Control::Deck(deck, ride))
 }
 
-/// All under the left hand, as the right is on the trackpad. Deck A has the top two rows and deck B
-/// the bottom two, with the sliders in the middle so that each is next to its twin.
+/// All under the left hand, since the right is on the trackpad. Deck A has the top two rows and
+/// deck B the bottom two, with the sliders in the middle so that each is next to its twin.
 pub const KEYMAP: [(&str, KeyAction); 33] = {
     use DeckControl::*;
     use DeckId::*;
@@ -135,7 +135,6 @@ pub fn action_for(key: &str, chord: Option<&str>) -> Option<KeyAction> {
     chorded.or_else(|| alone().map(|(_, action)| *action))
 }
 
-/// The key that works `control` just now.
 pub fn key_for(control: Control, chord: Option<&str>) -> Option<&'static str> {
     key_that(chord, |action| match action {
         KeyAction::Press(pressed) => pressed == control,
@@ -146,7 +145,7 @@ pub fn key_for(control: Control, chord: Option<&str>) -> Option<&'static str> {
     })
 }
 
-/// The key whose action `is` the one wanted, alone or while `chord` is held.
+/// The key whose action matches `is`, alone or while `chord` is held.
 pub fn key_that(chord: Option<&str>, is: impl Fn(KeyAction) -> bool) -> Option<&'static str> {
     let alone = KEYMAP.iter().map(|(key, action)| (*key, *action));
     let chorded = CHORDS
@@ -159,7 +158,6 @@ pub fn key_that(chord: Option<&str>, is: impl Fn(KeyAction) -> bool) -> Option<&
         .map(|(key, _)| key)
 }
 
-/// How to work `control` from the keyboard, in words.
 pub fn how_to(control: Control) -> Option<String> {
     let key = key_for(control, None)?;
     let is_loop = matches!(control, Control::Deck(_, DeckControl::Loop));

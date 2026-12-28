@@ -1,6 +1,5 @@
-//! Draws GPUI scenes on the CPU, so screenshots need no GPU. Only the letters come from macOS, and a
-//! new version of it may change them slightly. Anything this cannot draw is an error, never a silently
-//! wrong picture.
+//! Draws GPUI scenes on the CPU, so that screenshots need no GPU. Only the letters come from macOS,
+//! so an update may change them slightly. Anything unsupported is an error, never a wrong picture.
 
 use anyhow::{Result, ensure};
 use gpui::{
@@ -76,7 +75,7 @@ fn blend(image: &mut RgbaImage, x: u32, y: u32, color: Rgba, coverage: f32) {
     }
 }
 
-/// Pixels whose centres are inside both `bounds` and `mask`, as a graphics card would choose.
+/// Pixels whose centres are inside both `bounds` and `mask`, as on a GPU.
 fn covered(
     image: &RgbaImage,
     bounds: Bounds<ScaledPixels>,

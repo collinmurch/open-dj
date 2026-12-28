@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 const RATE: f64 = 48_000.0;
 
-/// A bit of everything a mix can do. Both songs are at their own speed, so that only what matters
-/// here can make a difference to the sound.
+/// A bit of everything a mix can do. Both songs play at their own speed, so nothing else affects
+/// the sound.
 fn mix() -> Vec<Step> {
     let song = |beats| track(RATE, 60.0, steady(120.0, beats, 60.0), tone);
     vec![
@@ -38,7 +38,7 @@ fn mix() -> Vec<Step> {
     ]
 }
 
-/// Performs from the top, until `count` steps are done.
+/// Performs from the top until `count` steps are done.
 fn played(steps: &[Step], count: usize) -> Rig {
     let mut rig = Rig::new(RATE);
     let later = steps.iter().cloned().map(Command::Later);
@@ -60,7 +60,7 @@ fn a_rehearsed_mix_goes_on_as_if_it_had_been_played() {
     let steps = mix();
     for count in 1..=steps.len() {
         let (mut played, mut rehearsed) = (played(&steps, count), rehearsed(&steps, count));
-        // One has gone on for a chunk from where the other is.
+        // One is a chunk ahead of the other.
         let chunk = 64.0 / RATE;
         rehearsed.run(chunk);
         assert_eq!(place(&rehearsed), place(&played), "after {count} steps");
@@ -129,7 +129,7 @@ fn one_engine_takes_over_from_another_without_a_click() {
     assert!(rig.engine.take_left().is_none());
     let (main, _) = rig.run(0.1);
     let steepest = main.windows(2).map(|pair| (pair[1][0] - pair[0][0]).abs());
-    // A tone of 220 Hz, as loud as this one is on both decks, climbs by 0.03.
+    // A 220 Hz tone at this level on both decks climbs by 0.03.
     assert!(steepest.fold(0.0, f32::max) < 0.04);
     assert!(peak(&main) > 0.1);
     let now = rig.engine.snapshot();
@@ -187,7 +187,7 @@ fn an_echo_from_long_before_is_still_there() {
         Step::Wait(Seconds(3.0)),
         Step::Deck(A, Echo(1.0, Pace::AT_ONCE)),
         Step::Wait(Seconds(0.5)),
-        // Its beat is not the one the echo keeps.
+        // Its beat is not the one the echo uses.
         Step::Deck(A, Play(false)),
         Step::Deck(B, Fader(0.0, Pace::AT_ONCE)),
         Step::Deck(B, Play(true)),

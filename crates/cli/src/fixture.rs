@@ -7,8 +7,8 @@ use std::{
 
 const RATE: u32 = 44_100;
 
-/// `Low Tide, 120 bpm, 60 seconds` is a synthetic track whose tempo is known exactly. Only a title is a
-/// damaged file.
+/// `Low Tide, 120 bpm, 60 seconds` is a synthetic track with an exactly known tempo. A title alone
+/// is a damaged file.
 #[derive(Debug)]
 pub struct Fixture<'a> {
     name: &'a str,
@@ -36,8 +36,8 @@ impl<'a> Fixture<'a> {
         Ok(Self { name, bpm, seconds })
     }
 
-    /// Kicks on the beat, hats off it and panned, and a bass note chosen by the name. Tracks of
-    /// two minutes or more have an intro, a break and an outro without kicks.
+    /// Kicks on the beat, panned hats off it, and a bass note chosen by the name. Tracks of two
+    /// minutes or more have an intro, a break and an outro without kicks.
     pub fn write(&self, folder: &Path) -> anyhow::Result<PathBuf> {
         let spec = hound::WavSpec {
             channels: 2,
@@ -56,7 +56,7 @@ impl<'a> Fixture<'a> {
         let mut writer = hound::WavWriter::create(&path, spec)?;
         let beat = 60.0 / bpm;
         let first = 0.25;
-        // A space counts as `_`, as when the approved screenshots were made.
+        // Spaces count as `_`, to match the approved screenshots.
         let letters = self.name.replace(' ', "_");
         let letters = letters.bytes().map(u32::from).sum::<u32>();
         let note = 55.0 * f64::from(letters % 12 / 2 + 6) / 6.0;
@@ -92,7 +92,7 @@ impl<'a> Fixture<'a> {
     }
 }
 
-/// Falls from 1 towards silence. Once inaudible it is exactly zero, which is far quicker to find.
+/// Decays from 1, and is exactly zero once inaudible, which is much faster to compute.
 fn fade(age: f64) -> f64 {
     if age < 16.0 { (-age).exp() } else { 0.0 }
 }

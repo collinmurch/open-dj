@@ -1,4 +1,4 @@
-//! What a user does to files, outside of the app.
+//! What a user does to files outside the app.
 
 use super::{MUSIC, SETTINGS, Session, WINDOW};
 use crate::fixture::Fixture;
@@ -14,7 +14,7 @@ const MIXES: &str = "mixes";
 const ELSEWHERE: &str = "elsewhere";
 
 impl Session {
-    /// Replaces the library with synthetic tracks, through real files and a real scan.
+    /// Replaces the library with synthetic tracks, using real files and a real scan.
     pub fn make_library(&mut self, fixtures: &[Fixture<'_>]) -> anyhow::Result<()> {
         let folder = self.output.join(MUSIC);
         if folder.exists() {
@@ -41,7 +41,7 @@ impl Session {
         fixture.write(&folder)
     }
 
-    /// Saves other settings from another app, then comes back to this one.
+    /// Saves new settings from another app, then returns to this one.
     pub fn change_settings(&mut self, text: &str) -> anyhow::Result<()> {
         fs::write(self.output.join(SETTINGS), text)?;
         let elsewhere = self.cx.open_window(WINDOW, |_, cx| cx.new(|_| Empty))?;
@@ -54,19 +54,19 @@ impl Session {
         self.settle()
     }
 
-    /// Copies a mix, so that it can be edited, and returns where it is.
+    /// Copies a mix into the output, so that it can be edited.
     pub fn copy_mix(&self, path: &Path) -> anyhow::Result<PathBuf> {
         let folder = self.output.join(MIXES);
         fs::create_dir_all(&folder)?;
         let copy = folder.join(path.file_name().context("a mix has a name")?);
-        // One that is missing is for the app to find out.
+        // The app reports a missing mix.
         if path.exists() {
             fs::copy(path, &copy)?;
         }
         Ok(copy)
     }
 
-    /// Puts other words in the file last opened in the text editor, and saves it there.
+    /// Replaces words in the file last opened in the text editor.
     pub fn edit(&mut self, words: &str, others: &str) -> anyhow::Result<()> {
         let file = self.desk.edited();
         let file = file.context("nothing is open in the text editor")?;
@@ -83,7 +83,7 @@ impl Session {
         self.settle()
     }
 
-    /// Deletes the tracks that were made up for it, which take far more room than all else that it leaves.
+    /// Deletes the synthetic tracks, which are most of the output's size.
     pub fn delete_tracks(&self) -> anyhow::Result<()> {
         for folder in [MUSIC, ELSEWHERE].map(|name| self.output.join(name)) {
             if folder.exists() {

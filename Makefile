@@ -10,15 +10,15 @@ BUNDLE := crates/app/assets/bundle
 
 help:
 	@echo "make run [MUSIC=folder] [MIX=file]  open the app, and load a mix"
-	@echo "make release [MUSIC=] [MIX=]  the same, fully optimised: slow to build, best for real use"
-	@echo "make app                  build Open DJ.app in target, to put in Applications"
-	@echo "make check                everything that must pass: format, lints, tests, e2e"
-	@echo "make e2e [E2E=script]     only the end-to-end scripts; what they saw and heard is in target/dj"
-	@echo "make film [E2E=script]    the same, and a video of each with its sound; needs ffmpeg"
-	@echo "make bless [E2E=script]   approve how they look now"
+	@echo "make release [MUSIC=] [MIX=]  the same, fully optimised, for real use"
+	@echo "make app                  build target/Open DJ.app"
+	@echo "make check                format, lints, tests and e2e"
+	@echo "make e2e [E2E=script]     only the end-to-end scripts; output is in target/dj"
+	@echo "make film [E2E=script]    the same, with a video of each; needs ffmpeg"
+	@echo "make bless [E2E=script]   approve their current screenshots"
 	@echo "make screenshot           retake the picture in the README"
 	@echo "make mix MIX=file MUSIC=folder [RECORDING=file START=seconds]"
-	@echo "                          hear a mix in target/dj/mix, and compare it with a recording"
+	@echo "                          render a mix to target/dj/mix, and compare it with a recording"
 	@echo "make fuzz [SEED= STEPS=]  use the app at random"
 	@echo "make bench                time loading, mixing and drawing"
 	@echo
@@ -26,7 +26,7 @@ help:
 
 run: BUILT := target/debug
 run: APP := target/debug/Open DJ.app
-# With `--workspace`, it shares all that the tests are built from.
+# `--workspace` shares its build with the tests.
 run: target/icon.icns
 	cargo build --workspace --bin open-dj
 	$(bundle)
@@ -39,8 +39,8 @@ app: target/icon.icns
 	cargo build --release -p app
 	$(bundle)
 
-# macOS calls an app by the name of its bundle, and one without by that of its file. The program is
-# replaced whole, as the old one may still be running.
+# macOS names an app after its bundle. `install` replaces the program whole, as the old one may still be
+# running.
 define bundle
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	install -S $(BUILT)/open-dj "$(APP)/Contents/MacOS/"
@@ -49,11 +49,11 @@ define bundle
 	codesign --force --sign - "$(APP)"
 endef
 
-# A worktree, whose .git is a file, keeps what the app remembers to itself.
+# A worktree, where .git is a file, keeps its own app state.
 open = $(if $(wildcard .git/HEAD),,OPEN_DJ_DATA="$(CURDIR)/target/data") \
 	"$(APP)/Contents/MacOS/open-dj" $(if $(MUSIC),"$(MUSIC)") $(if $(MIX),"$(MIX)")
 
-# Drawn at every size that the system asks for.
+# Every size that macOS asks for.
 target/icon.icns: $(BUNDLE)/icon.svg
 	mkdir -p target/icon.iconset
 	for size in 16 32 128 256 512; do \
@@ -64,11 +64,11 @@ target/icon.icns: $(BUNDLE)/icon.svg
 	done > /dev/null
 	iconutil -c icns target/icon.iconset -o $@
 
-# Cargo never deletes what it has no more use for, and that grows to ten times what it has. Building all of
-# it again takes less than a minute. In megabytes.
+# Cargo never deletes old builds, which grow to ten times the current one. Above this many megabytes, start
+# again: a full build takes less than a minute.
 MOST := 5000
 
-# Only `tests` folders hold tests. macOS inspects every new program, so empty ones are not free.
+# Only `tests` folders hold tests. Skip the rest, since macOS inspects every new program, even empty ones.
 check:
 	@size=$$(du -sm target/debug 2> /dev/null | cut -f 1); \
 		if [ "$${size:-0}" -gt $(MOST) ]; then cargo clean --profile dev; fi

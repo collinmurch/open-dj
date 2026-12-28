@@ -1,41 +1,40 @@
-//! How the window is shared out between its panes. `panes.rs` draws them.
+//! Divides the window between its panes. `panes.rs` draws them.
 
 use crate::{tabs, theme::HAIRLINE};
 use gpui::{Pixels, Point, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The height of the title bar.
 pub const BAR: f32 = 40.0;
 
 const LEAST_DECK_HEIGHT: f32 = 180.0;
-/// Any narrower, and the words on its buttons meet their keys.
+/// Any narrower, and button labels meet their keys.
 const LEAST_DECK_WIDTH: f32 = 326.0;
 const LEAST_LIBRARY: f32 = tabs::LEAST_HEIGHT;
-/// Of the list beside the tabs.
+/// For the list beside the tabs.
 const LEAST_LIST: f32 = 480.0;
-/// How near an edge must come to its original place to jump to it.
+/// How close an edge must come to its original place to snap to it.
 const SNAP: f32 = 10.0;
 
-/// A part of the window that can be resized and closed. The decks have whatever is left.
+/// A part of the window that can be resized and closed. The decks get the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Pane {
     /// Both moving waveforms. Its size is the height of each.
     Waveforms,
     Mixer,
-    /// The tabs and their lists. Its size is the height of the decks over it, so that it is the library
-    /// that grows with the window.
+    /// The tabs and their lists. Its size is the height of the decks above it, so that the library
+    /// grows with the window.
     Library,
     /// The tabs, within the library.
     Sidebar,
 }
 
-/// All that is different about resizing one pane rather than another, but for the most it can be.
+/// Everything that differs between panes, except their largest size.
 struct Rule {
     usual: f32,
     least: f32,
-    /// How much its size changes for each pixel that an edge is pulled away from its middle.
+    /// Change of size per pixel that an edge is pulled outwards.
     growth: f32,
 }
 
@@ -45,7 +44,7 @@ impl Pane {
     fn rule(self) -> Rule {
         let (usual, least, growth) = match self {
             Self::Waveforms => (110.0, 32.0, 0.5),
-            // Both sides move together, so the decks stay as wide as each other.
+            // Both sides move together, so the decks stay equally wide.
             Self::Mixer => (536.0, 498.0, 2.0),
             Self::Library => (270.0, LEAST_DECK_HEIGHT, -1.0),
             Self::Sidebar => (168.0, 110.0, 1.0),
@@ -63,7 +62,7 @@ impl Pane {
             .filter(move |edge| edge.pane() == self)
     }
 
-    /// The room it takes when it is this big, with the lines at its edges.
+    /// The space it takes at this size, including the lines at its edges.
     fn extent(self, size: f32) -> f32 {
         match self {
             // The decks have a line between them even without it.
@@ -74,7 +73,7 @@ impl Pane {
         }
     }
 
-    /// The least room for what is in it. Any less, as it opens or closes, and some is out of sight.
+    /// The least space its content needs. Smaller while opening or closing, it is clipped.
     pub fn least_inside(self) -> f32 {
         match self {
             Self::Waveforms => self.extent(self.rule().least) - HAIRLINE,
@@ -93,12 +92,12 @@ pub enum Side {
 }
 
 impl Side {
-    /// Whether what is on it moves sideways.
+    /// Whether an edge on this side is vertical.
     pub fn is_upright(self) -> bool {
         matches!(self, Self::Left | Self::Right)
     }
 
-    /// How much of a movement is away from the middle.
+    /// How much of a movement is outwards.
     fn outward(self, by: Point<Pixels>) -> f32 {
         f32::from(match self {
             Self::Top => -by.y,
@@ -109,7 +108,6 @@ impl Side {
     }
 }
 
-/// A side of a pane, by which it can be dragged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Edge {
     Waveforms,
@@ -158,15 +156,15 @@ impl Edge {
     }
 }
 
-/// What the user has asked of a pane. Closed, it keeps its size for when it is opened.
+/// What the user has asked of a pane. A closed one keeps its size for reopening.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 struct Asked {
     size: f32,
     is_open: bool,
 }
 
-/// The panes that the user has changed. A small window may not have room for what they asked, but does
-/// not change it, so it comes back when the window grows.
+/// The panes that the user has changed. Sizes that do not fit a small window are kept, and come
+/// back when it grows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Layout(BTreeMap<Pane, Asked>);
 
@@ -175,7 +173,6 @@ fn within(size: f32, least: f32, most: f32) -> f32 {
     size.min(most).max(least).round()
 }
 
-/// What the panes have to share.
 fn height(window: Size<Pixels>) -> f32 {
     f32::from(window.height) - BAR
 }
@@ -189,7 +186,7 @@ impl Layout {
         self.0.get(&pane).copied().unwrap_or_else(usual)
     }
 
-    /// The most it can be and leave enough for the rest.
+    /// The largest size that leaves enough for the rest.
     fn most(&self, pane: Pane, window: Size<Pixels>) -> f32 {
         let library = match self.asked(Pane::Library).is_open {
             true => Pane::Library.extent(LEAST_LIBRARY),
@@ -219,7 +216,7 @@ impl Layout {
     pub fn fit(&self, window: Size<Pixels>) -> Panes {
         let mut panes = Panes {
             sizes: Pane::ALL.map(|pane| match pane {
-                // It has whatever the others and the decks leave.
+                // It gets what the others leave.
                 Pane::Library => 0.0,
                 _ => self.fit_one(pane, window),
             }),
@@ -233,8 +230,8 @@ impl Layout {
         panes
     }
 
-    /// Resizes a pane that was of size `from` when its edge was taken hold of and pulled `by` this much.
-    /// It jumps to its original size when near it, and closes when well below the least it can be.
+    /// Resizes a pane that was `from` when its edge was grabbed, now pulled `by`. Snaps to its
+    /// original size, and closes well below its smallest.
     pub fn pull(&mut self, edge: Edge, from: f32, by: Point<Pixels>, window: Size<Pixels>) {
         let pane = edge.pane();
         let rule = pane.rule();
@@ -270,13 +267,12 @@ impl Layout {
         );
     }
 
-    /// Puts it back as it was to begin with.
     pub fn reset(&mut self, pane: Pane) {
         self.0.remove(&pane);
     }
 }
 
-/// The size of each pane in the window, or 0 if it is closed.
+/// Each pane's size in the window, or 0 if closed.
 #[derive(Clone, Copy, Debug)]
 pub struct Panes {
     sizes: [f32; Pane::ALL.len()],
@@ -289,12 +285,12 @@ impl Panes {
         self.size(pane) > 0.0
     }
 
-    /// The room inside it, or for the waveforms, inside each.
+    /// The space inside it, or for the waveforms, inside each.
     pub fn size(&self, pane: Pane) -> f32 {
         self.sizes[pane as usize]
     }
 
-    /// The room it takes, down or across the window.
+    /// The space it takes, down or across the window.
     pub fn extent(&self, pane: Pane) -> f32 {
         pane.extent(self.size(pane))
     }
@@ -303,7 +299,7 @@ impl Panes {
         self.height - self.extent(Pane::Waveforms) - self.extent(Pane::Library)
     }
 
-    /// What dragging an edge changes.
+    /// The size that dragging an edge changes.
     pub fn size_at(&self, edge: Edge) -> f32 {
         match edge.pane() {
             Pane::Library => self.decks(),

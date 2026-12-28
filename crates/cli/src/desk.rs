@@ -5,18 +5,17 @@ use std::{
     sync::{Arc, Mutex, PoisonError, Weak},
 };
 
-/// A pretend system, with a text editor and media keys, that remembers what it is told.
+/// A fake system that records what it is told.
 #[derive(Default)]
 pub struct Desk {
     edited: Mutex<Option<PathBuf>>,
     heard: Mutex<Option<Heard>>,
     playing: Mutex<Option<NowPlaying>>,
-    /// The files that something is to be told of, for as long as it wants to know.
+    /// Watched files, and who to tell. Dropping a watch ends it.
     watched: Mutex<Vec<(PathBuf, Weak<Changed>)>>,
 }
 
 impl Desk {
-    /// The file last opened in a text editor.
     pub fn edited(&self) -> Option<PathBuf> {
         get(&self.edited)
     }
@@ -25,7 +24,7 @@ impl Desk {
         get(&self.playing)
     }
 
-    /// Tells whoever watches a file that it has changed.
+    /// Tells the watchers of a file that it has changed.
     pub fn tell_of(&self, file: &Path) {
         let mut watched = self.watched.lock().unwrap_or_else(PoisonError::into_inner);
         watched.retain(|(_, changed)| changed.strong_count() > 0);

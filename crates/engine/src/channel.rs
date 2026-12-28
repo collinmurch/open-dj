@@ -4,7 +4,6 @@ use crate::{
     range,
 };
 
-/// What the sound of a deck goes through on its way out, and how loud it is by then.
 #[derive(Clone, Debug)]
 pub struct Channel {
     pub trim_db: Dial,
@@ -50,12 +49,11 @@ impl Channel {
         self.monitor.target > 0.5
     }
 
-    /// Is heard in the headphones as `other` was, which is up to whoever wears them, not the mix.
+    /// Copies `other`'s headphone state, which belongs to the listener, not the mix.
     pub fn keep_monitor(&mut self, other: &Self) {
         self.monitor = other.monitor;
     }
 
-    /// Whether every slider is where it is on `other`.
     pub fn is_set_like(&self, other: &Self) -> bool {
         self.trim_db.is_like(&other.trim_db)
             && self.fader.is_like(&other.fader)
@@ -64,7 +62,7 @@ impl Channel {
             && self.eq.is_like(&other.eq)
     }
 
-    /// Goes to where the sliders of `other` are, and on with them.
+    /// Copies `other`'s sliders, including moves in progress.
     pub fn put_like(&mut self, other: &Self) {
         self.trim_db = other.trim_db.clone();
         self.fader = other.fader.clone();
@@ -73,7 +71,7 @@ impl Channel {
         self.eq.put_like(&other.eq);
     }
 
-    /// All but those of the EQ, which has its own.
+    /// All but the EQ, which has its own.
     fn dials(&mut self) -> [&mut Dial; 4] {
         [
             &mut self.trim_db,
@@ -83,7 +81,6 @@ impl Channel {
         ]
     }
 
-    /// Stops everything that is on its way somewhere.
     pub fn settle(&mut self) {
         self.dials().into_iter().for_each(Dial::settle);
         self.eq.settle();
@@ -104,7 +101,6 @@ impl Channel {
             || self.echo.dial.is_easing()
     }
 
-    /// Moves every slider that is on its way somewhere.
     pub fn advance(&mut self, seconds: f64, beat: f64) {
         self.eq.advance(seconds);
         for dial in self.dials() {
@@ -113,7 +109,7 @@ impl Channel {
         self.echo.glide(beat);
     }
 
-    /// Heads for where the sliders are over the next so many frames.
+    /// Smooths towards the slider values over the next `frames`.
     pub fn glide(&mut self, frames: usize, crossfade: f32) {
         self.eq.glide(frames);
         self.filter.glide(frames);
@@ -121,7 +117,7 @@ impl Channel {
         self.level.target = self.fader.value * crossfade;
     }
 
-    /// What the room hears of a frame, and what the headphones do.
+    /// Returns what the room and the headphones hear.
     #[inline]
     pub fn run(&mut self, frame: Frame, gate: f32, per_frame: f32) -> (Frame, Frame) {
         let trim = self.trim.step(per_frame);
@@ -134,7 +130,6 @@ impl Channel {
         (heard, channel.map(|sample| sample * monitor))
     }
 
-    /// Shows the loudest of the last so many frames, or else falls from what was louder.
     pub fn meter(&mut self, peak: f32, frames: usize) {
         let release = libm::expf(-(frames as f32) / (0.3 * self.sample_rate as f32));
         self.peak = peak.max(self.peak * release);

@@ -6,7 +6,7 @@ prepare "house" as house on deck a
 prepare "techno" as techno on deck b
 
 e2e.test "An echo carries a song out after its fader closes"
-  # A roll and another key leave it in its place.
+  # Rolls and key changes do not move the song.
   key "2"
   wait 2 seconds
 

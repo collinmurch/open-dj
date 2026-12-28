@@ -5,7 +5,7 @@ use engine::{DeckId, Frame, Snapshot};
 use language::{Holds, Level, Scale};
 use std::collections::BTreeMap;
 
-/// What each thing that can be seen shows. What has nothing to show is there without.
+/// What everything on screen shows. `None` if it has no value to show.
 pub type Facts = BTreeMap<String, Option<Level>>;
 
 const fn plain(decimals: usize) -> Scale {
@@ -31,7 +31,6 @@ static MILLISECONDS: Scale = Scale {
     ..plain(1)
 };
 
-/// What a control shows.
 pub fn holds(control: Control) -> Holds {
     match control {
         Control::Deck(_, control) => match control {
@@ -88,7 +87,7 @@ fn on_deck(name: &str, id: DeckId) -> String {
     format!("{name} on {}", Control::Deck(id, DeckControl::Panel))
 }
 
-/// What can be observed besides the controls.
+/// What can be observed besides controls.
 pub fn others() -> impl Iterator<Item = (String, Holds)> {
     let on_decks = DeckId::ALL
         .into_iter()
@@ -96,7 +95,6 @@ pub fn others() -> impl Iterator<Item = (String, Holds)> {
     on_decks.chain(OF_ALL.map(|(name, holds)| (name.into(), holds)))
 }
 
-/// What came out of the speakers and headphones.
 pub struct Heard<'a> {
     pub main: &'a [Frame],
     pub headphones: &'a [Frame],
@@ -107,7 +105,6 @@ pub fn text(text: &str) -> Option<Level> {
     Some(Level::Text(text.to_owned()))
 }
 
-/// What a control on screen shows.
 fn shown(view: &DjView, control: Control, state: &Snapshot) -> Option<Level> {
     match control {
         Control::Deck(id, DeckControl::Loop) => {
@@ -137,7 +134,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
     for control in view.controls() {
         facts.insert(control.to_string(), shown(view, control, state));
     }
-    // What is not there has nothing to show either.
+    // Leaves out what is not there.
     let mut add = |name: String, level: Option<Level>| {
         if level.is_some() {
             facts.insert(name, level);
@@ -204,7 +201,7 @@ fn gap(heard: &Heard<'_>) -> f64 {
     f64::from(longest) * 1_000.0 / heard.sample_rate
 }
 
-/// How much later the headphones sound than the speakers, by matching their loudness over time.
+/// How much later the headphones sound than the speakers, from their loudness over time.
 fn offset(heard: &Heard<'_>) -> Option<f64> {
     const REACH: i64 = 200;
     let loudness = |sound: &[Frame]| {

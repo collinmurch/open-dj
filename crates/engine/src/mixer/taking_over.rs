@@ -1,16 +1,16 @@
-//! Goes over from one engine to another, without a click, and without ever being the one to free it.
+//! Switches from one engine to another without a click, and without freeing the old one.
 
 use super::{CHUNK, Engine};
 use crate::{Command, deck::Deck};
 use alloc::boxed::Box;
 use core::mem;
 
-/// How long going over to another engine takes: too short to notice, and too long to click.
+/// Crossfade when switching engines: too short to notice, long enough not to click.
 const CHANGE_SECONDS: f64 = 0.02;
 
 impl Engine {
-    /// What is left of an engine this one took over from. Take it after rendering, and free it where
-    /// that may take time.
+    /// Engines that this one replaced. Take them after rendering, and free them off the audio
+    /// thread.
     pub fn take_left(&mut self) -> Option<Box<Engine>> {
         self.left.take()
     }
@@ -21,7 +21,7 @@ impl Engine {
         }
         (other.frames, other.commands) = (self.frames, self.commands);
         mem::swap(self, &mut *other);
-        // What has been mixed is heard to its end.
+        // Finish what is already mixed.
         mem::swap(&mut self.main, &mut other.main);
         mem::swap(&mut self.cue, &mut other.cue);
         self.unread = other.unread;
@@ -29,7 +29,7 @@ impl Engine {
             deck.channel.keep_monitor(&before.channel);
         }
         self.headphones = other.headphones.clone();
-        // One that was still fading out goes with the one it made way for.
+        // An engine still fading out goes with the one that replaced it.
         let is_held = other.score.is_held;
         self.leaving = Some((other, 1.0));
         if is_held {
@@ -38,7 +38,7 @@ impl Engine {
         }
     }
 
-    /// Puts an engine that is done with where it can be taken from, with any that is there already.
+    /// Queues a finished engine for `take_left`, with any already waiting.
     pub(super) fn leave(&mut self, mut engine: Box<Self>) {
         let mut last = &mut engine;
         while last.left.is_some() {
@@ -48,7 +48,7 @@ impl Engine {
         self.left = Some(engine);
     }
 
-    /// Mixes what is left of the engine before into the chunk that has just been mixed.
+    /// Fades out the replaced engine under the chunk just mixed.
     pub(super) fn fade_from_other(&mut self) {
         let Some((mut before, mut level)) = self.leaving.take() else {
             return;

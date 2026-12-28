@@ -93,7 +93,7 @@ fn crates_depend_only_on_what_the_design_allows() {
     }
 }
 
-/// `make check` would never run them.
+/// `make check` would never run others.
 #[test]
 fn tests_live_in_tests_folders() {
     for (path, source) in sources(&["src"]) {
@@ -101,8 +101,8 @@ fn tests_live_in_tests_folders() {
     }
 }
 
-/// The modules of each crate, from what stands by itself to what brings it all together. Each may name only
-/// what is in those before it. What it asks of the window, as a method of `DjView`, is not seen here.
+/// The modules of each crate, from the lowest up. Each may use only those before it. Calls to
+/// methods of `DjView` are not checked.
 const LAYERS: [(&str, &[&str]); 9] = [
     (
         "engine",
@@ -152,11 +152,11 @@ const LAYERS: [(&str, &[&str]); 9] = [
     ),
 ];
 
-/// What a module may use though it comes later, and, if it `goes_on`, those after that module too.
+/// What a module may use though it comes later, and whether those after that module may too.
 const EXCEPTIONS: [(&str, &str, bool); 2] = [
-    // One that has rehearsed takes over from the one that plays.
+    // A rehearsed engine replaces the one that plays.
     ("command", "Engine", false),
-    // Every part of the window adds to it what it does there. Those before know of no window.
+    // Each part of the window adds its own methods to it. Modules before that know of no window.
     ("state", "DjView", true),
 ];
 
@@ -180,7 +180,7 @@ fn modules_use_only_those_before_them() {
         }
         let root = files.iter().find(|(module, ..)| *module == "lib");
         let root = root.map_or("", |(.., source)| source.as_str());
-        // Which module has what the crate offers under its own name.
+        // Which module each of the crate's exports is from.
         let mut homes = HashMap::new();
         for line in root.split("use ").skip(1) {
             let item = line.split(';').next().unwrap();
@@ -238,11 +238,11 @@ fn first_names(path: &str) -> Vec<&str> {
     names.filter(|name| !name.is_empty()).collect()
 }
 
-/// Clippy cannot tell these from what is asked of `theme.rs`.
+/// Clippy cannot tell these from uses of `theme.rs`.
 #[test]
 fn only_the_theme_makes_colours_and_text_sizes() {
     for (path, source) in sources(&["src"]) {
-        // It may return one.
+        // Returning one is fine.
         let source = source.replace("-> Hsla {", "");
         let is_told = path.starts_with("app/") && path != "app/src/theme.rs";
         for made in ["Hsla {", "Rgba {", "text_size(px("] {
@@ -254,7 +254,6 @@ fn only_the_theme_makes_colours_and_text_sizes() {
     }
 }
 
-/// A part that does one thing is read in one go.
 #[test]
 fn files_and_structs_are_small() {
     const MOST_LINES: usize = 500;
@@ -272,7 +271,7 @@ fn files_and_structs_are_small() {
                 continue;
             }
             let body = lines.by_ref().take_while(|line| line.trim() != "}");
-            // Not the rest of a type that goes over several lines, which is further in.
+            // Deeper lines belong to a type that spans several.
             let indent = line.len() - line.trim_start().len() + 4;
             let is_field = |line: &&str| {
                 let name = line.get(indent..).unwrap_or_default();

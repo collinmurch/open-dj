@@ -1,4 +1,4 @@
-//! Opens the file of a mix, and hears of every change to it for as long as the mix is performed.
+//! Opens the file of a mix, and follows its changes while the mix is performed.
 
 use super::revising::Revision;
 use crate::{DjView, Mix, page::Page};
@@ -13,25 +13,25 @@ use std::{
 
 const TOLD: Duration = Duration::from_secs(3);
 
-/// Where the mix being performed is written.
+/// The file of the mix being performed.
 pub(crate) struct File {
     path: PathBuf,
-    /// What it says now, if the mix does not go so yet.
+    /// Its latest version, until that is applied.
     pub(super) revision: Option<Revision>,
-    /// The mix was past its end when the rest of it was taken away, which may only be for now.
+    /// An edit removed the rest of the mix. The next edit may put it back.
     pub(super) is_cut_short: bool,
-    /// Lasts for as long as it is worth saying that the mix goes as the file now says.
+    /// Set while the notice that changes were loaded is shown.
     told: Option<Task<()>>,
     _following: Task<()>,
 }
 
 impl File {
-    /// Nor is it worth saying any more that one was taken in.
+    /// Also hides the notice that changes were loaded.
     pub(super) fn forget_revision(&mut self) {
         (self.revision, self.told) = (None, None);
     }
 
-    /// Says for a while that the mix goes as its file says.
+    /// Shows the notice that changes were loaded.
     pub(super) fn tell_taken_in(&mut self, cx: &mut Context<DjView>) {
         self.told = Some(cx.spawn(async move |view, cx| {
             cx.background_executor().timer(TOLD).await;
@@ -66,7 +66,7 @@ fn name(path: &Path) -> String {
 }
 
 impl DjView {
-    /// Gets the mix in a file ready on the decks, to be played from its start.
+    /// Loads a mix, ready to be played from its start.
     pub fn load_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.open_mix(path, true, cx);
     }
@@ -104,7 +104,7 @@ impl DjView {
         .detach();
     }
 
-    /// `text` is what it said when it was last read.
+    /// `text` is what was last read from it.
     fn follow_file(&self, path: PathBuf, mut text: String, cx: &mut Context<Self>) -> Task<()> {
         let (sender, mut news) = mpsc::unbounded();
         let desktop = self.system.desktop.clone();
@@ -123,11 +123,11 @@ impl DjView {
                     return;
                 }
             };
-            // Read at once, as it may have changed before it was watched.
+            // Read at once, since it may have changed before it was watched.
             loop {
                 let path = path.clone();
                 let reading = cx.background_spawn(async move {
-                    // One that is gone may be about to be replaced.
+                    // If it is missing, an editor may be about to replace it.
                     let new = read(&path).ok().filter(|new| *new != text);
                     let mix = new.as_ref().map(|new| parse(&path, new));
                     (new.unwrap_or(text), mix)
@@ -150,7 +150,7 @@ impl DjView {
         self.performance.as_mut()?.file.as_mut()
     }
 
-    /// Opens the mix being performed in a text editor.
+    /// Opens the mix being performed in the text editor.
     pub(crate) fn edit_mix(&mut self, cx: &mut Context<Self>) {
         if let Some(file) = self.file_mut() {
             let path = file.path.clone();

@@ -1,4 +1,4 @@
-//! A package that could be read in two ways, or not at all, is refused before any line is.
+//! Packages that could be read in two ways, or not at all, are refused.
 
 use crate::rig::{form, lab, mixing, thing};
 use language::{
@@ -22,7 +22,7 @@ fn refused(forms: Vec<Form>, names: &[&str]) -> String {
 fn two_ways_to_go_on_are_told_apart_by_their_next_word() {
     let of = |pattern, example| form(&[Moment], pattern, example);
     let mistakes = [
-        // The same line, or a line that could be either.
+        // Identical or ambiguous lines.
         (
             vec![of("say TEXT", "say \"a\""), of("say TEXT", "say \"b\"")],
             "there twice",
@@ -46,7 +46,7 @@ fn two_ways_to_go_on_are_told_apart_by_their_next_word() {
             vec![of("on DECK", "on a"), of("on a", "on a")],
             "taken for another",
         ),
-        // What cannot be read at all.
+        // Unreadable lines.
         (vec![of("say VALUE", "say on")], "no CONTROL has that VALUE"),
         (vec![of("say LOUDLY", "say x")], "neither a word nor a kind"),
         (vec![of("say TEXT, ... now", "say \"a\" now")], "comes last"),
@@ -56,7 +56,7 @@ fn two_ways_to_go_on_are_told_apart_by_their_next_word() {
         ),
         (vec![of("say TEXT", "say it")], "not an example"),
         (vec![of("wait LENGTH", "wait 4 beats")], "not an example"),
-        // Names are the language's to introduce, and to look up.
+        // Only the language may introduce and look up names.
         (vec![of("call NAME", "call it")], "only the language itself"),
     ];
     for (forms, expected) in mistakes {
@@ -76,7 +76,7 @@ fn a_word_that_nothing_leads_to_is_refused() {
     let cases = [
         // Only mixing is about a song.
         (mixing(), one("odd", &[Song], "shine", "shine")),
-        // It has no name to go after at the left, and the language has its own words under a moment.
+        // Unindented, it has no name to follow, and under a moment the language has its own words.
         (one("mixing", &[Left], "shine", "shine"), lab()),
         (
             one("mixing", &[Moment], "every LENGTH", "every 1 bar"),

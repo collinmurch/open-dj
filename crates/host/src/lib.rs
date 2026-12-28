@@ -1,4 +1,4 @@
-//! Everything between the engine and the world: the link to an interface, and sound devices.
+//! Connects the engine to an interface and to sound devices.
 
 mod bridge;
 mod link;

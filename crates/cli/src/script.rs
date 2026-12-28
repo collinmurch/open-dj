@@ -13,15 +13,15 @@ use std::{
 /// Runs scripts: mixes that `import e2e`. `dj help` describes the language.
 pub struct Script {
     session: Session,
-    /// Approved screenshots to compare against, and whether to replace them.
+    /// Approved screenshots, and whether to replace them.
     golden: Option<(PathBuf, bool)>,
-    /// Where the mixes it performs are looked for.
+    /// Where to look for the mixes it performs.
     folder: PathBuf,
     grammar: Grammar,
 }
 
 impl Script {
-    /// What a script starts with that is only one test. Each of its lines is under this, indented.
+    /// Goes before a script that is a single test, whose lines are indented under it.
     pub const HEAD: &str = "import e2e\n\ne2e.test \"By hand\"\n";
 
     pub fn new(output: PathBuf, golden: Option<(PathBuf, bool)>) -> anyhow::Result<Self> {
@@ -41,7 +41,7 @@ impl Script {
         &mut self.session
     }
 
-    /// Runs all of a script, then saves the recordings. A failure also saves the final screen, and keeps
+    /// Runs a script, then saves the recordings. A failure also saves the final screen, and keeps
     /// the tracks.
     pub fn run(&mut self, name: &str, source: &str) -> anyhow::Result<()> {
         let result = self.run_all_of(source);
@@ -57,7 +57,7 @@ impl Script {
         self.session.delete_tracks()
     }
 
-    /// Runs one line, as if it were in a test.
+    /// Runs one line, as if in a test.
     pub fn line(&mut self, line: &str) -> anyhow::Result<()> {
         self.run_all_of(&format!("{}  {line}\n", Self::HEAD))
     }
@@ -69,7 +69,7 @@ impl Script {
             format!("line {}: {line}", row + 1)
         };
         let is_block = |line: &Line| matches!(line.act, Act::Block(..));
-        // What is between tests is performed together, as in the app, to keep time.
+        // Everything between tests is performed together, to keep time as in the app.
         for part in mix
             .lines
             .chunk_by(|one, next| !is_block(one) && !is_block(next))
@@ -149,7 +149,7 @@ impl Script {
         }
     }
 
-    /// What is not done to the interface, but around it.
+    /// Acts on what is around the interface.
     fn act_around(&mut self, say: &Say) -> anyhow::Result<()> {
         let session = &mut self.session;
         match (say.pattern, say.values.as_slice()) {
@@ -255,20 +255,19 @@ fn texts(values: &[Value]) -> Vec<&str> {
     texts.collect()
 }
 
-/// What scripts are run for, besides what they expect.
+/// Why scripts are run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aim {
-    /// To see what they do.
     Run,
-    /// The same, with a film of it.
+    /// With a film of each.
     Film,
-    /// Their screenshots must match the approved ones.
+    /// To compare screenshots with the approved ones.
     Check,
-    /// They replace the approved ones.
+    /// To replace the approved screenshots.
     Bless,
 }
 
-/// Runs script files side by side, each in its own folder of `output`.
+/// Runs script files in parallel, each in its own folder of `output`.
 pub fn run_all(scripts: &[impl AsRef<Path> + Sync], output: &Path, aim: Aim) -> anyhow::Result<()> {
     let run = |path: &Path| {
         let name = path.file_stem().unwrap_or_default();

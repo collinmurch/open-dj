@@ -1,5 +1,4 @@
-//! What is said over the text of a mix when it no longer goes as it was written, each with what to do
-//! about it.
+//! Messages over the text of a mix: its file has changed, or the board has.
 
 use crate::{
     Control, DjView,
@@ -13,7 +12,7 @@ use gpui::{Context, Div, Styled, div, prelude::*};
 
 struct Notice {
     words: &'static str,
-    /// What to press, if it is up to the user.
+    /// The button in it, if there is something to decide.
     answer: Option<Answer>,
 }
 
@@ -45,7 +44,7 @@ const BOARD_CHANGED: Notice = Notice {
 };
 
 impl DjView {
-    /// Those that are in sight, over the text.
+    /// The notices to show now.
     fn notices(&self) -> impl Iterator<Item = Notice> + use<> {
         let is_shown = self.arrangement.is_open(Pane::Library) && self.tab() == Tab::Performance;
         let performance = self.performance.as_ref().filter(|_| is_shown);
@@ -58,13 +57,13 @@ impl DjView {
         notices.into_iter().flatten()
     }
 
-    /// Whether there is one with this to press.
+    /// Whether a notice with this button is shown.
     pub(crate) fn is_noticed(&self, answer: Control) -> bool {
         let mut answers = self.notices().filter_map(|notice| notice.answer);
         answers.any(|other| other.control == answer)
     }
 
-    /// The words of all that are shown, or `None` without any.
+    /// The words of all notices shown. `None` without any.
     pub fn noticed(&self) -> Option<String> {
         let words = self.notices().map(|notice| notice.words);
         let words = words.collect::<Vec<_>>();
@@ -90,7 +89,7 @@ impl DjView {
     fn answer_button(&self, answer: Answer, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let Answer { control, icon, act } = answer;
         self.plain_button(control, Face::Both(icon, control.title().into()), cx)
-            // Nearer than what it is on.
+            // Lighter than the pane behind it.
             .bg(self.shade(control, theme::hovered(), theme::handle()))
             .on_click(cx.listener(move |view, _, _, cx| act(view, cx)))
     }

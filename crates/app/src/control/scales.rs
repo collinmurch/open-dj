@@ -1,4 +1,4 @@
-//! How what a slider is set to is written, in mixes and in scripts.
+//! How slider values are written, in mixes and scripts.
 
 use super::{Control, DeckControl};
 use engine::range;
@@ -47,7 +47,7 @@ static KEY: Scale = Scale {
     decimals: 0,
     names: &[],
 };
-/// Against how the track was recorded.
+/// Relative to the recording.
 static TEMPO: Scale = Scale {
     range: -10.0..=10.0,
     is_signed: true,
@@ -63,7 +63,7 @@ static EDGE: Scale = Scale {
 };
 
 impl Control {
-    /// How its place is written. `None` for what does not go to one.
+    /// `None` for controls without a value to go to.
     pub fn scale(self) -> Option<&'static Scale> {
         Some(match self {
             Self::Crossfader => &CROSSFADER,
@@ -84,8 +84,8 @@ impl Control {
         })
     }
 
-    /// Where a double click or double tap returns a slider to, and where one is when a mix starts, as it
-    /// is written.
+    /// Where a double click or double tap returns a slider, and where a mix starts it, in its
+    /// written unit.
     pub fn rest(self) -> Option<f64> {
         match self {
             Self::Crossfader => Some(50.0),

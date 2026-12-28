@@ -1,4 +1,4 @@
-//! A name can be anything, as nothing else is ever where a name goes.
+//! Anything can be a name, since nothing else appears where a name goes.
 
 use crate::rig::{grammar, read, tell, told};
 use std::collections::BTreeSet;
@@ -23,7 +23,7 @@ PACKAGE.test \"It\"
   expect no row 3
 ";
 
-/// Every word that the language or a package has, wherever it is from.
+/// Every word of the language and its packages.
 fn every_word() -> BTreeSet<String> {
     let grammar = grammar();
     let mut words = BTreeSet::new();
@@ -35,7 +35,7 @@ fn every_word() -> BTreeSet<String> {
             words.extend(text.split(' ').map(str::to_owned));
         }
     }
-    // And those that values are written with.
+    // And those in values.
     let others = "a b on off flat bar bars beat beats second seconds semitone semitones db n";
     words.extend(others.split(' ').map(str::to_owned));
     words.retain(|word| word.bytes().all(|byte| byte.is_ascii_lowercase()));
@@ -48,7 +48,7 @@ fn a_name_can_be_any_word_of_the_language() {
         let text = MIX.replace("SONG", song).replace("MARK", mark);
         let text = text.replace("PACKAGE", package);
         let mut mix = read(&text).unwrap_or_else(|error| panic!("{error}"));
-        // What happens is the same, whatever it is all called.
+        // Names do not affect what happens.
         mix.songs[0].name = "it".into();
         tell(&mix)
     };
@@ -72,7 +72,7 @@ fn a_name_can_be_any_word_of_the_language() {
     }
 }
 
-/// Two things in a file never have the same name, however long ago the first was there.
+/// Names in a file are unique, however long ago the first was introduced.
 #[test]
 fn a_name_means_one_thing() {
     let clashes = [
@@ -96,7 +96,7 @@ fn a_name_means_one_thing() {
             "{error}"
         );
     }
-    // Each song has marks of its own, and may be called what one of them is.
+    // Each song has its own marks, and may share a name with one.
     let text = "prepare \"One\" as one on deck a\n  mark 1:00 as two\nprepare \"Two\" as two on \
                 deck b\n  mark 2:00 as two\nat start\n  one.jump to two\n  two.jump to two\n";
     assert_eq!(told(text)[3..], ["0 one.jump 1:00", "0 two.jump 2:00"]);

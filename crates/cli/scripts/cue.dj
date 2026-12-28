@@ -1,7 +1,7 @@
 import e2e
 
 e2e.test "CUE goes to the place a track starts from"
-  # When it would move that place instead, it says so.
+  # The button says when it would move the cue point instead.
   library "house, 120 bpm, 12 seconds"
   press "tab"
   key "q"
@@ -46,7 +46,7 @@ e2e.test "PLAY takes over, so letting go of CUE does not stop it"
   expect position on deck a == 0:07.5 within 0.2
 
 e2e.test "Playing, it goes back and stops"
-  # Pressing it again never loses the mark.
+  # Pressing it again keeps the cue point.
   key "1"
   expect play on deck a == off
   expect position on deck a == 0:06 within 0.1

@@ -1,19 +1,18 @@
-//! Which lines of a mix do something else than before, and where the others are now.
+//! Compares two versions of a mix, and finds where each line has moved.
 
 use crate::mix::Line;
 
-/// How many lines may have been put in or taken out at once. With more, all after them count as other lines.
+/// The most lines added and removed in one place. Beyond that, all later lines count as changed.
 const FARTHEST: usize = 256;
-/// So many lines have to be the same for them to be the ones that were there, as a mix often repeats one.
+/// How many lines in a row must match, since mixes often repeat single lines.
 const ALIKE: usize = 2;
 
 #[derive(Debug)]
 pub(super) struct Difference {
-    /// The first line that is not as it was. Without one there is no difference but in what is to be read.
+    /// The first line that does something else. `None` if only the text differs.
     pub(super) first: Option<usize>,
-    /// For each line there was, where it is now, or else what is there instead.
+    /// For each old line, its new index. A removed line has the index of what replaced it.
     now: Vec<usize>,
-    /// How many lines there are now.
     count: usize,
 }
 
@@ -34,7 +33,7 @@ impl Difference {
             }
             first.get_or_insert(now.len());
             let (gone, come) = next_alike(old, new);
-            // Those that come instead stand in for those that are gone.
+            // Added lines stand in for removed ones.
             now.extend((0..gone).map(|line| next + line.min(come)));
             next += come;
         }
@@ -45,18 +44,18 @@ impl Difference {
         }
     }
 
-    /// Where a line is now.
+    /// The new index of an old line.
     pub(super) fn follow(&self, line: usize) -> usize {
         self.now.get(line).map_or(self.count, |now| *now)
     }
 
-    /// Which line was where this one is now, or the next that there was.
+    /// The old index of a new line, or of the next line that is old.
     pub(super) fn before(&self, line: usize) -> usize {
         self.now.partition_point(|now| *now < line)
     }
 }
 
-/// How many lines are gone, and how many have come, until both go on alike.
+/// How many lines were removed and added before both versions match again.
 fn next_alike(before: &[Line], after: &[Line]) -> (usize, usize) {
     let is_alike = |gone: usize, come: usize| {
         let (Some(before), Some(after)) = (before.get(gone..), after.get(come..)) else {
