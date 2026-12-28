@@ -52,6 +52,9 @@ pub enum Command {
     HeadphoneVolume(f32, Pace),
     /// Adds to the end of the score, which the engine performs by itself, in time with the music.
     Later(Step),
+    /// Forgets the steps of the score from this one on, counted as `Snapshot::performed` counts, for others
+    /// to come in their place. Those that have been performed by then stay as they are.
+    Rewrite(u64),
     /// Forgets the rest of the score. What it was moving goes on to where it was going.
     DropScore,
     /// Stops every control that is on its way somewhere, where it has got to.

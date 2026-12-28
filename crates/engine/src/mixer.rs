@@ -243,6 +243,7 @@ impl Engine {
                 self.headphones.volume.go(value, pace.seconds(beat));
             }
             Command::Later(step) => self.score.add(step),
+            Command::Rewrite(from) => self.score.rewrite(from),
             Command::Become(other) => self.become_other(other),
             Command::DropScore => {
                 self.score.clear();
