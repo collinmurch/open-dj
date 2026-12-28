@@ -114,6 +114,15 @@ impl Page {
         }
     }
 
+    /// Has the text of `other` from now on, in the place of its own. That `is_timed_alike` if the same things
+    /// happen in it.
+    pub(crate) fn revise(&mut self, other: Self, is_timed_alike: bool) {
+        (self.rows, self.outline) = (other.rows, other.outline);
+        if !is_timed_alike {
+            (self.timeline, self.timing) = (None, None);
+        }
+    }
+
     /// Keeps the row that is happening in sight, unless someone is looking at another. To be called
     /// before drawing. Returns whether the text has moved.
     pub(crate) fn follow(&mut self, row: Option<usize>, height: f32, motion: &Motion) -> bool {

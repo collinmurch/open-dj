@@ -19,13 +19,20 @@ impl Performance {
             if is_paused || self.is_going() {
                 return Some(clock(time).into());
             }
-            let last = self.lines[..self.performed].iter().rposition(Line::waits);
-            let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
-            return Some(format!("-{}", clock(time - last - self.waited)).into());
+            return Some(format!("-{}", clock(self.until_marked()?)).into());
         }
         let moments = &page.outline.parts.get(row)?.moments;
         let next = moments.iter().find(|line| **line >= self.performed);
         Some(clock(timeline.time(*next.or(moments.last())?)?).into())
+    }
+
+    /// How many seconds there are until the marked line, unless it is still being gone to.
+    pub(super) fn until_marked(&self) -> Option<f64> {
+        let timeline = self.page.as_ref()?.timeline.as_ref()?;
+        let time = timeline.time(self.marked()).filter(|_| !self.is_going())?;
+        let last = self.lines[..self.performed].iter().rposition(Line::waits);
+        let last = last.map_or(Some(0.0), |last| timeline.time(last))?;
+        Some(time - last - self.waited)
     }
 
     /// Whether nothing comes of a row, or for one that says when, of anything that happens then.

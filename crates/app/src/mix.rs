@@ -31,7 +31,7 @@ pub struct Line {
     pub(crate) is_moment: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     /// Puts the track with this title on a deck.
     Load(DeckId, String),
@@ -55,6 +55,12 @@ impl Act {
 impl Line {
     pub(crate) fn waits(&self) -> bool {
         matches!(self.act, Act::Step(Step::Wait(_)))
+    }
+
+    /// Whether another does the same, wherever it is written.
+    pub(crate) fn does_as(&self, other: &Self) -> bool {
+        let does = |line: &Self| (line.pace, line.is_moment);
+        self.act == other.act && self.shows == other.shows && does(self) == does(other)
     }
 }
 

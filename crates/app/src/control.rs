@@ -26,6 +26,8 @@ pub enum Control {
     EditMix,
     /// Goes back to where the mix is, after looking elsewhere in its text.
     Follow,
+    /// Goes on as the file of the mix says, once that has changed.
+    LoadChanges,
     /// Undoes what hands have changed since the mix last had a say in it.
     ResetMix,
     /// Beside the library, or the text of a mix.
@@ -139,6 +141,7 @@ impl Control {
                 Self::PlayMix,
                 Self::EditMix,
                 Self::Follow,
+                Self::LoadChanges,
                 Self::ResetMix,
                 Self::Scrollbar,
                 Self::Output(Bus::Main),
@@ -164,6 +167,7 @@ impl Control {
             Self::PlayMix => "Play",
             Self::EditMix => "Edit",
             Self::Follow => "Scroll to Now",
+            Self::LoadChanges => "Load Changes",
             Self::ResetMix => "Reset to Mix",
             Self::Scrollbar => "Scroll",
             Self::Edge(_) => "Drag to resize; double click to put back",

@@ -1,6 +1,8 @@
 use crate::{
     Bus, Control, DeckControl,
-    actions::{OpenFolder, OpenMix, OpenSettings, PlayOrPause, ShowMixes, ShowMusic},
+    actions::{
+        EditMix, EjectMix, OpenFolder, OpenMix, OpenSettings, PlayOrPause, ShowMixes, ShowMusic,
+    },
     deck::{Look, cue_label},
     hands::Hands,
     layout::{Edge, Pane},
@@ -98,7 +100,9 @@ impl DjView {
             }
             Control::Output(bus) => Some(self.outputs.current(bus)),
             Control::MenuItem(index) => self.menu_label(index),
-            Control::Follow | Control::ResetMix => Some(control.title().into()),
+            Control::Follow | Control::LoadChanges | Control::ResetMix => {
+                Some(control.title().into())
+            }
             Control::PlayAll => Some(self.play_or_pause_label()),
             Control::Tab(tab) => Some(self.tab_label(tab)),
             Control::Mix(index) => self.mixes.list.name(index),
@@ -148,9 +152,7 @@ impl DjView {
             // It is at the side of the list.
             Control::Edge(Edge::Sidebar) => is_list_closed,
             Control::Follow => is_list_closed || !self.is_looking_elsewhere(),
-            Control::ResetMix => {
-                is_list_closed || self.tab() != Tab::Performance || !self.has_strayed()
-            }
+            Control::LoadChanges | Control::ResetMix => !self.is_noticed(control),
             Control::Scrollbar => !self.has_scrollbar(),
             Control::Line(_) => is_list_closed || self.tab() != Tab::Performance,
             Control::Mix(_) | Control::PlayMix | Control::EditMix => {
@@ -246,6 +248,8 @@ impl DjView {
         Self::obey(cx, |view, _: &OpenSettings, cx| view.edit_settings(cx));
         Self::obey(cx, |view, _: &OpenFolder, cx| view.choose_folder(cx));
         Self::obey(cx, |view, _: &OpenMix, cx| view.choose_mix(cx));
+        Self::obey(cx, |view, _: &EditMix, cx| view.edit_mix(cx));
+        Self::obey(cx, |view, _: &EjectMix, cx| view.eject_mix(cx));
         Self::obey(cx, Self::play_through);
         Self::obey(cx, |view, _: &PlayOrPause, cx| view.play_or_pause(cx));
         Self::obey(cx, |view, _: &ShowMusic, cx| view.show_tab(Tab::Music, cx));

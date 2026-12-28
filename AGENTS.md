@@ -13,7 +13,7 @@ Each crate does one job:
   beats, and not what any move does.
 - **settings** reads what the user has chosen, from a file that they edit.
 - **host** talks to sound devices.
-- **desktop** talks to the rest of macOS: the user's text editor, and the media keys. Its
+- **desktop** talks to the rest of macOS: the user's text editor, the media keys, and news of files. Its
   `mac.swift` is the only Swift, and is asked through the few functions that `mac.rs` declares.
 - **app** is the interface.
 - **cli** drives the real app without a window, for testing.
@@ -25,8 +25,9 @@ The engine owns everything about the mix. The app sends it commands and draws wh
 (`mixes/*.dj`) is read by the app and performed by the engine, so it keeps time whatever the interface
 is doing. Beside what is heard it keeps the mix as `written`, which hands never touch: moments come when
 they do there, whatever differs from it has strayed, and a reset goes back to it. Its `Timeline` is the
-short way to any line, and must stay small however long a mix is. Slow work, such as reading files, never
-happens while drawing or playing sound.
+short way to any line, and must stay small however long a mix is. When the file of a mix changes,
+`performance/revising.rs` decides how to go on as it says now, and never lets that be heard unless it is
+asked to. Slow work, such as reading files, never happens while drawing or playing sound.
 
 ## Settings and actions
 
@@ -51,6 +52,10 @@ that a new control has nothing to choose:
   that a mix is moving a control, and a ring in a deck's colour that something can be dropped there.
   Around the whole board, a white one means that a mix can. What is selected is always brighter than what
   is pointed at.
+- **`popup.rs`** has the one menu that is open. What is in the menu of a control is decided in `menu_for`,
+  and each item names an action: that is all it takes to give one to anything that can be right clicked.
+- **`notices.rs`** has what is said over the text of a mix when it no longer goes as written, and what to
+  press about it.
 - **`list.rs`** is a `List` of things with one selected, and draws its rows: the music and the mixes are
   one each, and only add what is their own to a row.
 - **`layout.rs`** says how the window is shared out. Every part that can be resized is a `Pane`, and all

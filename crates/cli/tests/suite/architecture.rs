@@ -138,7 +138,7 @@ const LAYERS: [(&str, &[&str]); 9] = [
             "state status pointer hands loops keyboard",
             "widgets sliders popup scroll list panes dragging",
             "outputs deck mixer title_bar sidebar",
-            "rehearsal page performance playback mix_panel",
+            "rehearsal page performance playback notices mix_panel",
             "reading browser mixes",
             "view",
         ],

@@ -55,6 +55,7 @@ impl fmt::Display for Control {
             Self::PlayMix => "play mix",
             Self::EditMix => "edit mix",
             Self::Follow => "scroll to now",
+            Self::LoadChanges => "load changes",
             Self::ResetMix => "reset to mix",
             Self::Scrollbar => "scrollbar",
             Self::Edge(edge) => edge.name(),

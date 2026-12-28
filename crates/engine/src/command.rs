@@ -73,7 +73,7 @@ pub enum Command {
 }
 
 /// Part of a score. Moves happen at once, one after another; only waiting takes time.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Deck(DeckId, DeckCommand),
     Crossfader(f32, Pace),
@@ -127,7 +127,7 @@ impl Pace {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum DeckCommand {
     /// The sender must keep its own `Arc` until the engine has let go, so the engine never frees.
     Load(Arc<Track>),

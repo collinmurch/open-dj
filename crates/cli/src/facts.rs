@@ -42,6 +42,7 @@ pub fn holds(control: Control) -> Holds {
         },
         Control::PlayAll
         | Control::Follow
+        | Control::LoadChanges
         | Control::ResetMix
         | Control::Tab(_)
         | Control::Line(_)
@@ -62,7 +63,7 @@ const ON_A_DECK: [(&str, Holds); 5] = [
     ("loop length", Holds::Length),
 ];
 
-const OF_ALL: [(&str, Holds); 17] = [
+const OF_ALL: [(&str, Holds); 18] = [
     ("phase error", Holds::Amount(&PHASE)),
     ("selected title", Holds::Text),
     ("shown tab", Holds::Text),
@@ -72,6 +73,7 @@ const OF_ALL: [(&str, Holds); 17] = [
     ("current line", Holds::Amount(&COUNT)),
     ("window title", Holds::Text),
     ("message", Holds::Text),
+    ("notice", Holds::Text),
     ("peak on main", Holds::Amount(&PEAK)),
     ("gap on main", Holds::Amount(&MILLISECONDS)),
     ("peak on headphones", Holds::Amount(&PEAK)),
@@ -168,6 +170,7 @@ pub fn gather(view: &DjView, heard: &Heard<'_>, is_redrawing: bool) -> Facts {
         view.line_now().map(count),
         text(&view.title()),
         text(&view.message()),
+        view.noticed().and_then(|words| text(&words)),
         amount(peak(heard.main) * 100.0, &PEAK),
         amount(gap(heard), &MILLISECONDS),
         amount(peak(heard.headphones) * 100.0, &PEAK),

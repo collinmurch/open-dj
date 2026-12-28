@@ -72,28 +72,27 @@ impl DjView {
         let now = self.page().zip(now);
         let is_above = now.is_some_and(|(page, row)| page.scroll.is_above(row));
         let arrow = if is_above { "up" } else { "down" };
-        let mut floating = |control: Control, icon| {
-            let face = Face::Both(icon, control.title().into());
-            self.plain_button(control, face, cx)
+        let follow = self.is_looking_elsewhere().then(|| {
+            let face = Face::Both(arrow, Control::Follow.title().into());
+            self.plain_button(Control::Follow, face, cx)
                 .border_1()
                 .border_color(theme::handle())
-        };
-        let reset = self
-            .has_strayed()
-            .then(|| floating(Control::ResetMix, "back"));
-        let follow = self
-            .is_looking_elsewhere()
-            .then(|| floating(Control::Follow, arrow));
-        let reset = reset
-            .map(|button| button.on_click(cx.listener(|view, _, _, cx| view.reset_to_mix(cx))));
-        let follow =
-            follow.map(|button| button.on_click(cx.listener(|view, _, _, cx| view.look_back(cx))));
+                .on_click(cx.listener(|view, _, _, cx| view.look_back(cx)))
+        });
         let (above, below) = if is_above {
             (follow, None)
         } else {
             (None, follow)
         };
-        let side = || div().absolute().w_full().flex().justify_center().gap_2();
+        let side = || {
+            div()
+                .absolute()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_2()
+        };
         div()
             .relative()
             .size_full()
@@ -102,7 +101,7 @@ impl DjView {
             .child(
                 side()
                     .bottom(px(theme::INSET))
-                    .children(reset)
+                    .children(self.notice_boxes(cx))
                     .children(below),
             )
     }

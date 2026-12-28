@@ -17,6 +17,8 @@ icons!(
     "headphones",
     "speaker",
     "eject",
+    "edit",
+    "reload",
     "chevron",
     "up",
     "back",

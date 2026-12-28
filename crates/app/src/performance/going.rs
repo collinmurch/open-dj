@@ -2,9 +2,16 @@
 
 use super::{Next, Performance};
 use crate::{DjView, rehearsal::Rehearsal};
-use engine::{Command, Engine};
-use gpui::Context;
-use std::mem;
+use engine::{Command, Engine, Timeline};
+use gpui::{Context, Task};
+use std::{mem, sync::Arc};
+
+/// Finding the way to a line.
+pub(super) struct Going {
+    /// The mix will go from there as its file says now.
+    pub(super) is_revised: bool,
+    pub(super) _task: Task<()>,
+}
 
 impl DjView {
     /// Goes to a little before a line of the text, or before the next that does anything, and goes on from
@@ -50,27 +57,40 @@ impl DjView {
         let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
         let page = performance.page.as_ref();
         let timeline = page.and_then(|page| page.timeline.clone());
+        performance.target = target;
+        performance.going = Some(Going {
+            is_revised: false,
+            _task: self.rehearse(rehearsal, target, self.lead(), timeline, cx),
+        });
+        cx.notify();
+    }
+
+    /// How many seconds before a line to go on from, as the user has set it.
+    pub(super) fn lead(&self) -> f64 {
         let settings = self.settings.clone().unwrap_or_default();
-        let lead = f64::from(settings.mixes.lead_time);
-        let going = cx.spawn(async move |view, cx| {
+        f64::from(settings.mixes.lead_time)
+    }
+
+    /// Goes on from `lead` seconds before the line at `target` once the way there is found.
+    pub(super) fn rehearse(
+        &self,
+        rehearsal: Rehearsal,
+        target: usize,
+        lead: f64,
+        timeline: Option<Arc<Timeline>>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |view, cx| {
             let ready = rehearsal.go_to(target, lead, timeline, &view, cx).await;
-            view.update(cx, |view, cx| {
-                if let Some(performance) = &mut view.performance {
-                    performance.going = None;
-                }
-                match ready {
-                    Ok(engine) => view.go_on_from(engine, cx),
-                    Err(error) => {
-                        view.stay_there(cx);
-                        view.report(error, cx);
-                    }
+            view.update(cx, |view, cx| match ready {
+                Ok(engine) => view.go_on_from(engine, cx),
+                Err(error) => {
+                    view.stay_there(cx);
+                    view.report(error, cx);
                 }
             })
             .ok();
-        });
-        performance.target = target;
-        performance.going = Some(going);
-        cx.notify();
+        })
     }
 
     /// There is no way to that line. Without one to the start either, there is no mix.
@@ -78,6 +98,7 @@ impl DjView {
         let Some(performance) = &mut self.performance else {
             return;
         };
+        performance.going = None;
         performance.target = 0;
         performance.plays_there = false;
         if performance.sent == 0 {
@@ -90,13 +111,20 @@ impl DjView {
         let Some(performance) = &mut self.performance else {
             return;
         };
+        if performance
+            .going
+            .take()
+            .is_some_and(|going| going.is_revised)
+        {
+            performance.take_in(cx);
+        }
         let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
         let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.waited = snapshot.waited;
         performance.sent = performance.performed + snapshot.to_perform;
-        performance.is_ready = false;
+        (performance.is_ready, performance.is_rewriting) = (false, false);
         performance.next = Next::Unread;
         performance.shown.clear();
         performance.skipped.clear();

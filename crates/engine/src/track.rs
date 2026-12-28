@@ -14,6 +14,13 @@ pub struct Track {
     length: usize,
 }
 
+/// The same track, whether or not its sound is there.
+impl PartialEq for Track {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
 impl Track {
     pub fn new(
         id: TrackId,

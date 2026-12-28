@@ -108,7 +108,13 @@ ready to be played from its start. Play loads one and plays it. Edit opens it in
 the settings open in. To load one from elsewhere, choose File › Load Mix, drop it on the window, or
 `make release MIX=mixes/tech-house.dj`. Its text has a tab of its own for as long as it lasts, so you
 can go on browsing. The eject button that shows when you point at that tab, or at the top left, stops the
-music and puts the mix away; to go on without it, press play.
+music and puts the mix away; to go on without it, press play. Right click the tab for the same, or to open
+the mix in your text editor.
+
+Save a mix that is open, and it follows. What is still to come changes without a sound, even while it plays.
+If something that has been already is different, the music goes on as it was, and Load Changes, over the
+text, takes the mix to the same place as it is written now. With nothing playing, that happens by itself. A
+mistake is pointed out in the title bar, and changes nothing.
 
 ```
 section "Trade the bass"

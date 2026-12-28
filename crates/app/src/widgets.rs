@@ -54,13 +54,17 @@ impl DjView {
             .child(locate.absolute().top_0().left_0().size_full())
     }
 
-    /// A `place` that also knows when it is pointed at.
+    /// A `place` that also knows when it is pointed at, and opens its menu.
     pub(crate) fn area(&self, control: Control, cx: &mut Context<Self>) -> Stateful<Div> {
         self.place(control)
             .on_hover(cx.listener(move |view, inside, _, cx| {
                 view.pointer.cross(control, *inside);
                 cx.notify();
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |view, event, _, cx| view.right_click(control, event, cx)),
+            )
     }
 
     /// An `area` that is worked, which says what it is to those who wait over it or cannot see it.

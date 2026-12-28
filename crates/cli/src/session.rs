@@ -33,6 +33,7 @@ const FRAMES_PER_SECOND: u32 = 60;
 const AUDIO_PER_FRAME: usize = (SAMPLE_RATE / FRAMES_PER_SECOND) as usize;
 const WINDOW: Size<Pixels> = size(px(1280.0), px(800.0));
 const MUSIC: &str = "music";
+const MIXES: &str = "mixes";
 const ELSEWHERE: &str = "elsewhere";
 const SETTINGS: &str = "settings.toml";
 
@@ -141,6 +142,35 @@ impl Session {
         self.window.update(&mut self.cx, |view, _, cx| {
             view.open_folder(folder.to_owned(), cx);
         })?;
+        self.settle()
+    }
+
+    /// Makes one that can be edited, and returns where it is.
+    pub fn copy_mix(&self, path: &Path) -> anyhow::Result<PathBuf> {
+        let folder = self.output.join(MIXES);
+        fs::create_dir_all(&folder)?;
+        let copy = folder.join(path.file_name().context("a mix has a name")?);
+        // One that is missing is for the app to find out.
+        if path.exists() {
+            fs::copy(path, &copy)?;
+        }
+        Ok(copy)
+    }
+
+    /// Puts other words in the file last opened in the text editor, and saves it there.
+    pub fn edit(&mut self, words: &str, others: &str) -> anyhow::Result<()> {
+        let file = self.desk.edited();
+        let file = file.context("nothing is open in the text editor")?;
+        ensure!(
+            file.starts_with(&self.output),
+            "{} is not a copy",
+            file.display()
+        );
+        let text = fs::read_to_string(&file)?;
+        let count = text.matches(words).count();
+        ensure!(count == 1, "{words:?} is there {count} times");
+        fs::write(&file, text.replace(words, others))?;
+        self.desk.tell_of(&file);
         self.settle()
     }
 

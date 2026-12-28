@@ -1,22 +1,24 @@
 //! Performs a mix: hands it to the engine a little ahead of time, and goes to any line of it.
 
 mod beside;
+mod file;
 mod going;
+mod revising;
 
 use crate::{
     Control, DjView,
-    mix::{Act, Line, Mix},
+    mix::{Act, Line},
     page::Page,
     rehearsal::{AHEAD, Load, Rehearsal},
     tabs::Tab,
 };
-use anyhow::Context as _;
 use engine::{Command, DeckCommand, Pace, Step, Track};
-use gpui::{AppContext as _, Context, Task};
+use file::File;
+use going::Going;
+use gpui::{Context, Task};
 use std::{
     collections::HashSet,
-    fs, mem,
-    path::PathBuf,
+    mem,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -29,6 +31,8 @@ const LEAST_SHOWN: Duration = Duration::from_millis(1_200);
 pub(crate) struct Performance {
     /// The mix as written, unless it is only a few lines given to `dj`.
     pub(crate) page: Option<Page>,
+    /// Where that is.
+    file: Option<File>,
     pub(crate) lines: Arc<[Line]>,
     /// The lines that load tracks. `None` until the library has been looked through.
     loads: Option<Arc<[Load]>>,
@@ -40,11 +44,13 @@ pub(crate) struct Performance {
     waited: f64,
     /// What the engine reports is about this score, not the one before.
     pub(crate) is_ready: bool,
+    /// The engine has been told to forget some of what it was sent.
+    is_rewriting: bool,
     next: Next,
     /// The line last asked for, which is a little ahead of where the mix goes on from.
     target: usize,
     /// Finds the way there.
-    going: Option<Task<()>>,
+    going: Option<Going>,
     /// Paused, it is to be played once it is there.
     plays_there: bool,
     /// It is not to play as soon as it is open.
@@ -118,39 +124,6 @@ impl Performance {
 }
 
 impl DjView {
-    /// Gets the mix in a file ready on the decks, to be played from its start.
-    pub fn load_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.open_mix(path, true, cx);
-    }
-
-    pub fn play_mix(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.open_mix(path, false, cx);
-    }
-
-    fn open_mix(&mut self, path: PathBuf, waits: bool, cx: &mut Context<Self>) {
-        cx.add_recent_document(&path);
-        let read = cx.background_spawn(async move {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            #[expect(clippy::disallowed_methods, reason = "it is in the background")]
-            let text = fs::read_to_string(&path).with_context(|| format!("{name}"))?;
-            let mix = Mix::parse(&text).with_context(|| format!("{name}"))?;
-            let title = path.file_stem().unwrap_or_default().to_string_lossy();
-            anyhow::Ok((title.into_owned(), mix))
-        });
-        cx.spawn(async move |view, cx| {
-            let mix = read.await;
-            view.update(cx, |view, cx| match mix {
-                Ok((title, mix)) => {
-                    let page = Page::new(title.into(), &mix);
-                    view.start_performing(Some(page), mix.lines, waits, cx);
-                }
-                Err(error) => view.report(error, cx),
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// Performs lines without showing them, on the decks as they are.
     pub fn perform(&mut self, lines: Vec<Line>, cx: &mut Context<Self>) {
         self.start_performing(None, lines, false, cx);
@@ -159,7 +132,7 @@ impl DjView {
     /// Begins once the library is known, or if it `waits`, is then only ready to.
     fn start_performing(
         &mut self,
-        page: Option<Page>,
+        written: Option<(Page, File)>,
         lines: Vec<Line>,
         waits: bool,
         cx: &mut Context<Self>,
@@ -167,7 +140,7 @@ impl DjView {
         self.put_mix_away(cx);
         self.send(Command::DropScore, cx);
         self.status.clear();
-        if page.is_some() {
+        if written.is_some() {
             self.choose_tab(Tab::Performance, cx);
         }
         let ticking = cx.spawn(async move |view, cx| {
@@ -182,14 +155,17 @@ impl DjView {
                 }
             }
         });
+        let (page, file) = written.unzip();
         self.performance = Some(Performance {
             page,
+            file,
             lines: lines.into(),
             loads: None,
             sent: 0,
             performed: 0,
             waited: 0.0,
             is_ready: false,
+            is_rewriting: false,
             next: Next::Unread,
             target: 0,
             going: None,
@@ -299,6 +275,7 @@ impl DjView {
             }
         }
         if performance.is_opening() {
+            self.see_to_revision(performance, cx);
             return Ok(false);
         }
         // Until then, what the engine reports may be about the score before.
@@ -308,6 +285,9 @@ impl DjView {
         }
         self.snapshot = self.remote.snapshot();
         self.show_performed(performance, cx);
+        if self.see_to_revision(performance, cx) {
+            return Ok(false);
+        }
         // The library reads new tracks by itself, and reading them twice would only take longer.
         if self.music.unread() == 0
             && let (Some(page), Some(loads)) = (&mut performance.page, &performance.loads)
@@ -345,6 +325,10 @@ impl DjView {
             for (_, until) in &mut performance.shown {
                 *until += since;
             }
+        }
+        if mem::take(&mut performance.is_rewriting) {
+            performance.sent = self.snapshot.performed as usize + self.snapshot.to_perform;
+            performance.next = Next::Unread;
         }
         let before = performance.performed;
         performance.performed = (self.snapshot.performed as usize).min(performance.sent);

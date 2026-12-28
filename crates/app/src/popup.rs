@@ -5,13 +5,15 @@
 
 use crate::{
     Bus, Control, DjView,
+    actions::{EditMix, EjectMix},
     motion::Glow,
+    tabs::Tab,
     theme::{self, HAIRLINE},
     widgets::{floating, icon},
 };
 use gpui::{
-    Action, Anchor, Anchored, AnyElement, Context, Deferred, Div, Pixels, Point, Role,
-    SharedString, anchored, deferred, div, prelude::*, px,
+    Action, Anchor, Anchored, AnyElement, Context, Deferred, Div, MouseDownEvent, Pixels, Point,
+    Role, SharedString, anchored, deferred, div, prelude::*, px,
 };
 
 const ICON: f32 = 12.0;
@@ -25,6 +27,16 @@ pub(crate) struct Item {
     pub(crate) icon: Option<&'static str>,
     pub(crate) label: SharedString,
     pub(crate) action: Box<dyn Action>,
+}
+
+impl Item {
+    fn new(icon: &'static str, label: &'static str, action: impl Action) -> Self {
+        Self {
+            icon: Some(icon),
+            label: label.into(),
+            action: Box::new(action),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -81,6 +93,10 @@ impl DjView {
     pub(crate) fn menu_for(&self, control: Control) -> Vec<Item> {
         match control {
             Control::Output(bus) => self.outputs.menu(bus),
+            Control::Tab(Tab::Performance) => vec![
+                Item::new("edit", "Open in Text Editor", EditMix),
+                Item::new("eject", "Eject Mix", EjectMix),
+            ],
             _ => Vec::new(),
         }
     }
@@ -114,6 +130,21 @@ impl DjView {
             false => self.popup.open_under(control),
         }
         cx.notify();
+    }
+
+    /// Opens the menu of a control, if it has one, after a right click on it. Without one, that is for whatever
+    /// the control is on.
+    pub(crate) fn right_click(
+        &mut self,
+        control: Control,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.menu_for(control).is_empty() {
+            self.popup.open(control, Some(event.position));
+            cx.stop_propagation();
+            cx.notify();
+        }
     }
 
     /// For the control to draw at its lower right corner.

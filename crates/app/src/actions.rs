@@ -19,6 +19,10 @@ actions!(
         OpenFolder,
         /// Asks for a mix, and loads it.
         OpenMix,
+        /// Opens the mix being performed in a text editor.
+        EditMix,
+        /// Stops the mix being performed, and puts it away.
+        EjectMix,
         /// Plays or pauses the mix being performed, or else the decks.
         PlayOrPause,
         ShowMusic,
