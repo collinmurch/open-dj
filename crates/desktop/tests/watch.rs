@@ -32,7 +32,8 @@ fn watch(file: &Path) -> (Watch, Receiver<()>) {
 #[test]
 fn a_file_is_heard_of_however_it_is_saved() {
     let folder = folder("saved");
-    let (file, other) = (folder.join("Mix é.dj"), folder.join("other.dj"));
+    let (file, other) = (folder.join("Mix é.dj"), folder.join("deeper/other.dj"));
+    fs::create_dir(folder.join("deeper")).unwrap();
     fs::write(&file, "one").unwrap();
     let (watch, news) = watch(&file);
     fs::write(&other, "nothing to do with it").unwrap();

@@ -42,7 +42,7 @@ public func show(title: UnsafePointer<CChar>?, isPaused: Bool) {
 
 /// Hears of changes in the folder of a file, as a file that is replaced is not the one that was there.
 private final class Watcher {
-    private let name: String
+    private let folder: String
     private let changed: () -> Void
     private let queue = DispatchQueue(label: "open-dj.watcher")
     private var stream: FSEventStreamRef?
@@ -51,20 +51,22 @@ private final class Watcher {
         /// Saving is several changes, which are heard of as one.
         let latency = 0.1
 
-        name = file.lastPathComponent
+        folder = file.deletingLastPathComponent().path
         self.changed = changed
         var context = FSEventStreamContext()
         context.info = Unmanaged.passUnretained(self).toOpaque()
-        let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
         stream = FSEventStreamCreate(
             nil,
-            { _, watcher, _, paths, _, _ in
-                let paths = Unmanaged<NSArray>.fromOpaque(paths).takeUnretainedValue()
-                Unmanaged<Watcher>.fromOpaque(watcher!).takeUnretainedValue().hear(paths as! [String])
+            { _, watcher, _, paths, flags, _ in
+                let paths = Unmanaged<NSArray>.fromOpaque(paths).takeUnretainedValue() as! [String]
+                let watcher = Unmanaged<Watcher>.fromOpaque(watcher!).takeUnretainedValue()
+                for (index, path) in paths.enumerated() {
+                    watcher.hear(path, flags[index])
+                }
             },
-            &context, [file.deletingLastPathComponent().path] as CFArray,
+            &context, [folder] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency,
-            FSEventStreamCreateFlags(flags))
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes))
         guard let stream else { return nil }
         FSEventStreamSetDispatchQueue(stream, queue)
         guard FSEventStreamStart(stream) else {
@@ -73,8 +75,10 @@ private final class Watcher {
         }
     }
 
-    private func hear(_ paths: [String]) {
-        if paths.contains(where: { ($0 as NSString).lastPathComponent == name }) {
+    /// There is news of every folder in this one too. After too much of it at once, only of one above.
+    private func hear(_ path: String, _ flags: FSEventStreamEventFlags) {
+        let isMissed = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0
+        if isMissed || URL(fileURLWithPath: path).standardizedFileURL.path == folder {
             changed()
         }
     }
