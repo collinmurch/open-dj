@@ -3,7 +3,7 @@
 use app::Mix;
 use cli::e2e;
 
-const README: &str = include_str!("../../language/README.md");
+const README: &str = include_str!("../../../language/README.md");
 
 /// The blocks of code in one language.
 fn blocks(of: &str) -> Vec<&'static str> {
@@ -23,7 +23,7 @@ fn its_examples_are_mixes() {
 
 #[test]
 fn its_code_is_from_a_package() {
-    let package = include_str!("../src/e2e.rs");
+    let package = include_str!("../../src/e2e.rs");
     for line in blocks("rust\n").iter().flat_map(|code| code.lines()) {
         assert!(package.contains(line), "e2e.rs no longer has: {line}");
     }

@@ -26,8 +26,9 @@ help:
 
 run: BUILT := target/debug
 run: APP := target/debug/Open DJ.app
+# With `--workspace`, it shares all that the tests are built from.
 run: target/icon.icns
-	cargo build -p app
+	cargo build --workspace --bin open-dj
 	$(bundle)
 	$(open)
 
@@ -63,8 +64,14 @@ target/icon.icns: $(BUNDLE)/icon.svg
 	done > /dev/null
 	iconutil -c icns target/icon.iconset -o $@
 
+# Cargo never deletes what it has no more use for, and that grows to ten times what it has. Building all of
+# it again takes less than a minute. In megabytes.
+MOST := 5000
+
 # Only `tests` folders hold tests. macOS inspects every new program, so empty ones are not free.
 check:
+	@size=$$(du -sm target/debug 2> /dev/null | cut -f 1); \
+		if [ "$${size:-0}" -gt $(MOST) ]; then cargo clean --profile dev; fi
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets
 	cargo test --workspace --test '*'

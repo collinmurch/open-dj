@@ -12,6 +12,10 @@ workspace = true
 name = "dj"
 path = "src/main.rs"
 
+[[test]]
+name = "suite"
+path = "tests/suite/main.rs"
+
 [dependencies]
 analysis.workspace = true
 anyhow.workspace = true

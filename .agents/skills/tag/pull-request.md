@@ -24,4 +24,4 @@ One or two sentences: what is different, and why.
 - Show the few pictures that tell the story, and link to the rest. Approved screenshots are in the
   repository, so a link to one at a commit works: `https://github.com/OWNER/REPO/raw/COMMIT/PATH`.
 - A film stays on this machine. Say where it is, and which command makes it again.
-- Push with `git push -u origin BRANCH`, then `gh pr create --draft`.
+- Push with `git push -u origin BRANCH`, then `gh pr create`.

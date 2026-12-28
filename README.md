@@ -214,7 +214,7 @@ its words go after its name. In a mix, `e2e.expect` checks a moment once all els
 `make film` makes a video of a script, with its sound.
 
 Work can be handed to a coding agent with the [`tag` skill](.agents/skills/tag/SKILL.md), which comes
-back with a draft pull request that has been tested and looked at. It is inspired by Claude Tag.
+back with a pull request that has been tested and looked at. It is inspired by Claude Tag.
 
 ## License
 

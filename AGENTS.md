@@ -75,7 +75,7 @@ that a new control has nothing to choose:
   screenshot before approving it. A refactor changes no screenshot, and no sound.
 - Give new behaviour a module that owns its state, and other modules a few words to ask it with. `DjView`
   only holds the parts together: do not add to it what one of them could own.
-- `crates/cli/tests/architecture.rs` and the `clippy.toml` files say what may use what, where things
+- `crates/cli/tests/suite/architecture.rs` and the `clippy.toml` files say what may use what, where things
   belong and how big they get. When one stops you, do what its message says rather than widen it. When a
   mistake could happen again, make it impossible, or else a lint. Write it here only if neither will do.
 - Mixes, scripts, random use and `dj repl` speak one language. Read
@@ -88,4 +88,4 @@ that a new control has nothing to choose:
 - Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
 
-The `tag` skill in `.agents/skills` takes a piece of work all the way to a draft pull request.
+The `tag` skill in `.agents/skills` takes a piece of work all the way to a pull request.
