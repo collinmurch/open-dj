@@ -1,12 +1,12 @@
 ---
 name: tag
-description: Take a piece of work from a request to a draft pull request that has been built, tested and looked at, without supervision. Use when somebody tags a task, or hands one over to come back to when it is done.
+description: Take a piece of work from a request to a pull request that has been built, tested and looked at, without supervision. Use when somebody tags a task, or hands one over to come back to when it is done.
 ---
 
 # Tag
 
-Somebody hands over work, leaves, and comes back to a draft pull request. They read what it says and look
-at its pictures before they read any code. The work is done when that is enough for them to trust it.
+Somebody hands over work, leaves, and comes back to a pull request that is ready. They read what it says and
+look at its pictures before they read any code. The work is done when that is enough for them to trust it.
 
 [AGENTS.md](../../../AGENTS.md) says how the code is organised, and holds here too.
 
@@ -25,11 +25,11 @@ at its pictures before they read any code. The work is done when that is enough 
 6. **Have it reviewed.** Give a fresh agent the list from step 1, the diff and the pictures, but not your
    reasons. Without one, read the diff yourself from the top, as a stranger. Ask what is missing, what
    can go, and what a next change would trip over. Fix that, and verify again.
-7. **Open a draft pull request**, as [pull-request.md](pull-request.md) says. Replies to it continue the
-   same work, on the same branch.
+7. **Open a pull request**, as [pull-request.md](pull-request.md) says. Replies to it continue the same
+   work, on the same branch.
 
-If you are blocked, open the draft anyway: first what is in the way and what you tried, then what works.
-A check is never weakened to get past it.
+Only if you are blocked is it a draft: first what is in the way and what you tried, then what works. A
+check is never weakened to get past it.
 
 If you make the same mistake twice, or have to be told something, change what let it happen, in this
 order: the code, so that it cannot be written; a lint, whose message says what to do; and only then a

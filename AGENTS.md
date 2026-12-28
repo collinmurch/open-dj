@@ -88,4 +88,4 @@ that a new control has nothing to choose:
 - Give each piece of work a worktree of its own.
 - Finish with `make check`. If you changed drawing, mixing or loading, compare `make bench` too.
 
-The `tag` skill in `.agents/skills` takes a piece of work all the way to a draft pull request.
+The `tag` skill in `.agents/skills` takes a piece of work all the way to a pull request.
