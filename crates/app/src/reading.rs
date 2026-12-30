@@ -1,6 +1,11 @@
 //! Finds tracks, and reads them.
 
-use crate::{DjView, list::List, settings_store::SettingsStore, tabs::Tab, waveform::Drawn};
+mod reads;
+mod waveforms;
+
+use crate::{
+    DjView, Line, list::List, plan::Plan, settings_store::SettingsStore, tabs::Tab, waveform::Drawn,
+};
 use analysis::Waveform;
 use anyhow::Context as _;
 use desktop::Desktop;
@@ -9,7 +14,6 @@ use gpui::{Context, PathPromptOptions, SharedString, Task, prelude::*};
 use library::{Entry, Library, Summary};
 use settings::Settings;
 use std::{
-    collections::HashMap,
     mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -17,16 +21,15 @@ use std::{
 
 pub(crate) struct Music {
     /// Used only on background threads.
-    library: Arc<Mutex<Library>>,
+    reads: Arc<reads::Reads>,
     /// Where `~` is.
     home: PathBuf,
     /// The folder that `list` came from, before files were added.
     folder: Option<PathBuf>,
     pub(crate) list: List<Entry>,
+    index: library::Index,
     unread: usize,
-    /// Waveforms of every track read for a deck. The sound, which is most of a track's size, is
-    /// only kept for the engine.
-    drawn: HashMap<TrackId, Drawn>,
+    drawn: waveforms::Waveforms,
     loading: [Option<Task<()>>; 2],
     /// Replacing this cancels the library's remaining work.
     job: Task<()>,
@@ -38,17 +41,27 @@ pub(crate) struct Music {
 impl Music {
     pub(crate) fn new(library: Library, home: PathBuf) -> Self {
         Self {
-            library: Arc::new(Mutex::new(library)),
+            reads: Arc::new(reads::Reads::new(library)),
             home,
             folder: None,
             list: List::new(),
+            index: library::Index::default(),
             unread: 0,
-            drawn: HashMap::new(),
+            drawn: waveforms::Waveforms::default(),
             loading: [None, None],
             job: Task::ready(()),
             adding: Task::ready(()),
             is_scanning: false,
         }
+    }
+
+    pub(crate) fn replace(&mut self, catalog: Catalog) {
+        self.index = catalog.index;
+        self.list.replace(catalog.entries);
+    }
+
+    pub(crate) fn plan(&self, lines: Arc<[Line]>) -> anyhow::Result<Plan> {
+        Plan::resolve(lines, &self.list.items, &self.index)
     }
 
     pub(crate) fn unread(&self) -> usize {
@@ -164,7 +177,7 @@ impl DjView {
         self.music.unread = 0;
         self.music.is_scanning = true;
         self.music.adding = Task::ready(());
-        let library = self.music.library.clone();
+        let reads = self.music.reads.clone();
         let find = cx.background_spawn({
             let folder = folder.clone();
             async move { library::find(&folder) }
@@ -173,9 +186,11 @@ impl DjView {
             let found = find.await;
             // Separate from the search, since opening another folder meanwhile cancels this.
             let entries = cx.background_spawn(async move {
-                let mut library = lock(&library);
+                let mut library = lock(&reads.library);
                 library.replace(&found?)?;
-                library.entries()
+                let entries = library.entries()?;
+                drop(library);
+                anyhow::Ok(Catalog::new(entries))
             });
             let entries = entries.await;
             view.update(cx, |view, cx| {
@@ -199,7 +214,7 @@ impl DjView {
         if let Some(mix) = paths.iter().find(|path| library::is_mix(path)) {
             return self.load_mix(mix.clone(), cx);
         }
-        let (library, paths) = (self.music.library.clone(), paths.to_vec());
+        let (reads, paths) = (self.music.reads.clone(), paths.to_vec());
         // A scan replaces the whole list, so wait for it.
         let scan = match self.music.is_scanning {
             true => mem::replace(&mut self.music.job, Task::ready(())),
@@ -207,7 +222,7 @@ impl DjView {
         };
         self.music.adding = cx.spawn(async move |view, cx| {
             scan.await;
-            let added = cx.background_spawn(async move { add(&library, &paths) });
+            let added = cx.background_spawn(async move { add(&reads.library, &paths) });
             let added = added.await;
             view.update(cx, |view, cx| match added {
                 Ok(Added::Folder(folder)) => view.open_folder(folder, cx),
@@ -227,19 +242,24 @@ impl DjView {
         });
     }
 
-    fn show_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
-        let mut unread = entries.clone();
-        unread.retain(|entry| entry.summary.is_none());
+    fn show_entries(&mut self, catalog: Catalog, cx: &mut Context<Self>) {
+        let unread: Vec<_> = catalog
+            .entries
+            .iter()
+            .filter(|entry| entry.summary.is_none())
+            .cloned()
+            .collect();
         self.music.unread = unread.len();
-        self.music.list.replace(entries);
+        self.music.replace(catalog);
 
-        let library = self.music.library.clone();
+        let reads = self.music.reads.clone();
         // One at a time, since each is decoded in memory.
         self.music.job = cx.spawn(async move |view, cx| {
             for entry in unread {
-                let (library, id) = (library.clone(), entry.id);
+                let reads = reads.clone();
+                let id = entry.id;
                 let read = cx.background_spawn(async move {
-                    let track = read(&library, &entry)?;
+                    let track = reads.outline(&entry).await?;
                     anyhow::Ok(Summary::of(&track))
                 });
                 let read = read.await;
@@ -259,14 +279,8 @@ impl DjView {
     }
 
     fn show_summary(&mut self, track: TrackId, summary: Summary, cx: &mut Context<Self>) {
-        if let Some(entry) = self
-            .music
-            .list
-            .items
-            .iter_mut()
-            .find(|entry| entry.id == track)
-        {
-            entry.summary = Some(summary);
+        if let Some(row) = self.music.index.row(track) {
+            self.music.list.items[row].summary = Some(summary);
         }
         cx.notify();
     }
@@ -317,28 +331,28 @@ impl DjView {
 
     /// Reads a track, unless the engine still has it, and prepares its waveform.
     pub(crate) fn track(
-        &self,
+        &mut self,
         entry: Entry,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Arc<Track>>> {
         if let Some(track) = self.remote.track(entry.id) {
             return Task::ready(Ok(track));
         }
-        let library = self.music.library.clone();
-        let read = cx.background_spawn(async move { read(&library, &entry) });
+        let reads = self.music.reads.clone();
+        let read = cx.background_spawn(async move { reads.track(&entry).await });
         cx.spawn(async move |view, cx| {
-            let track = Arc::new(read.await?);
+            let track = read.await?;
             view.update(cx, |view, cx| {
                 view.show_summary(track.id, Summary::of(&track), cx);
-                view.learn_to_draw(track.clone(), cx);
+                view.prepare_waveform(track.clone(), cx);
             })?;
             Ok(track)
         })
     }
 
     /// The track can play while this runs.
-    fn learn_to_draw(&self, track: Arc<Track>, cx: &mut Context<Self>) {
-        if self.music.drawn.contains_key(&track.id) {
+    fn prepare_waveform(&mut self, track: Arc<Track>, cx: &mut Context<Self>) {
+        if !self.music.drawn.begin(&track) {
             return;
         }
         let drawn = cx.background_spawn(async move {
@@ -349,7 +363,7 @@ impl DjView {
         cx.spawn(async move |view, cx| {
             let drawn = drawn.await;
             view.update(cx, |view, cx| {
-                view.music.drawn.insert(drawn.track.id, drawn);
+                view.music.drawn.finish(drawn);
                 cx.notify();
             })
             .ok();
@@ -359,30 +373,41 @@ impl DjView {
 
     /// A track without its sound, from what is already known if possible.
     pub(crate) fn outline(
-        &self,
+        &mut self,
         entry: Entry,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Arc<Track>>> {
-        let library = self.music.library.clone();
-        cx.background_spawn(async move {
-            let known = lock(&library).outline(entry.id)?;
-            let outline = match known {
-                Some(outline) => outline,
-                None => read(&library, &entry)?.outline(),
-            };
-            Ok(Arc::new(outline))
-        })
+        let reads = self.music.reads.clone();
+        cx.background_spawn(async move { reads.outline(&entry).await.map(Arc::new) })
     }
 
     /// The waveform of a deck's track.
     pub(crate) fn drawn(&self, id: DeckId) -> Option<Drawn> {
         let track = self.snapshot.deck(id).track?;
-        self.music.drawn.get(&track).cloned()
+        self.music.drawn.get(track)
     }
 
     pub(crate) fn title_of(&self, track: TrackId) -> SharedString {
-        let entry = self.music.list.items.iter().find(|entry| entry.id == track);
+        let entry = self
+            .music
+            .index
+            .row(track)
+            .map(|row| &self.music.list.items[row]);
         entry.map_or_else(SharedString::default, |entry| entry.title.clone().into())
+    }
+}
+
+pub(crate) struct Catalog {
+    entries: Vec<Entry>,
+    index: library::Index,
+}
+
+impl Catalog {
+    pub(crate) fn new(entries: Vec<Entry>) -> Self {
+        Self {
+            index: library::Index::new(&entries),
+            entries,
+        }
     }
 }
 
@@ -390,7 +415,7 @@ enum Added {
     /// To be opened instead of the current folder.
     Folder(PathBuf),
     Tracks {
-        entries: Vec<Entry>,
+        entries: Catalog,
         first: usize,
     },
 }
@@ -411,24 +436,14 @@ fn add(library: &Mutex<Library>, paths: &[PathBuf]) -> anyhow::Result<Added> {
     let mut library = lock(library);
     library.add(&files)?;
     let entries = library.entries()?;
+    drop(library);
     let first = entries.iter().position(|entry| entry.path == first.path());
     Ok(Added::Tracks {
-        entries,
+        entries: Catalog::new(entries),
         first: first.context("It is not in the library")?,
     })
 }
 
-/// Reads a file, and stores what that teaches for next time.
-fn read(library: &Mutex<Library>, entry: &Entry) -> anyhow::Result<Track> {
-    let known = lock(library).outline(entry.id)?;
-    let is_known = known.is_some();
-    let track = analysis::read(entry.id, &entry.path, known)?;
-    if !is_known {
-        lock(library).record(&track)?;
-    }
-    Ok(track)
-}
-
-fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
+fn lock<T>(library: &Mutex<T>) -> MutexGuard<'_, T> {
     library.lock().unwrap_or_else(PoisonError::into_inner)
 }

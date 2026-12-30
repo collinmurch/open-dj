@@ -1,5 +1,5 @@
 use engine::{BeatGrid, Track, TrackId};
-use library::{Entry, Library, Summary, find, find_mixes, titled};
+use library::{Entry, Index, Library, Summary, find, find_mixes};
 use std::{env, fs, os::unix::fs::PermissionsExt as _};
 
 #[test]
@@ -66,7 +66,8 @@ fn part_of_a_title_is_enough_if_only_one_has_it() {
         summary: None,
     };
     let entries = [entry(1, "Tide"), entry(2, "Low Tide"), entry(3, "Low Sun")];
-    let id = |title| titled(&entries, title).map(|entry| entry.id.0);
+    let index = Index::new(&entries);
+    let id = |title| index.titled(&entries, title).map(|entry| entry.id.0);
     assert_eq!(id("tide").unwrap(), 1);
     assert_eq!(id("SUN").unwrap(), 3);
     assert!(id("low").unwrap_err().to_string().contains("Low Sun"));
@@ -104,4 +105,19 @@ fn folders_are_looked_through_to_the_bottom() {
     assert!(find(&missing).is_err());
     assert!(find_mixes(&missing).is_err());
     fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn duplicate_titles_keep_library_order() {
+    let entries = [9, 3].map(|id| Entry {
+        id: TrackId(id),
+        title: "Été".into(),
+        path: id.to_string().into(),
+        summary: None,
+    });
+    let index = Index::new(&entries);
+    assert_eq!(index.titled(&entries, "ÉTÉ").unwrap().id, TrackId(9));
+    assert!(index.titled(&entries, "té").is_err());
+    assert_eq!(index.row(TrackId(3)), Some(1));
+    assert_eq!(index.row(TrackId(8)), None);
 }

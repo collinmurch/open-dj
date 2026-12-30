@@ -133,7 +133,7 @@ const LAYERS: [(&str, &[&str]); 9] = [
         "app",
         &[
             "theme actions menus assets settings_store",
-            "tabs layout control mixing keys mix",
+            "tabs layout control mixing keys mix plan",
             "waveform motion",
             "state status pointer hands loops keyboard",
             "widgets sliders popup notifications scroll list panes dragging",

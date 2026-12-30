@@ -17,7 +17,7 @@ use crate::{
     playback::System,
     pointer::{Grip, Pointer},
     popup::Popup,
-    reading::Music,
+    reading::{Catalog, Music},
     settings_store::SettingsStore,
     state::{Memory, State},
     status::Status,
@@ -197,7 +197,7 @@ impl DjView {
         } = parts;
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        let entries = library.entries();
+        let entries = library.entries().map(Catalog::new);
         let state = State::load(&state_path);
         let motion = Motion::new(cx);
         let mut view = Self {
@@ -237,7 +237,7 @@ impl DjView {
             ],
         };
         match entries {
-            Ok(entries) => view.music.list.replace(entries),
+            Ok(entries) => view.music.replace(entries),
             Err(error) => view.report(error, cx),
         }
         view.slide(Control::HeadphoneVolume, state.headphone_volume, cx);

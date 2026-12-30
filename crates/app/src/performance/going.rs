@@ -23,7 +23,7 @@ impl DjView {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
-        let rows = performance.lines.iter().map(|line| line.row);
+        let rows = performance.plan.lines.iter().map(|line| line.row);
         let row = rows.clone().filter(|row| row + 1 >= number).min();
         // For a repeated line, its first time.
         if let Some(target) = rows.clone().position(|other| Some(other) == row) {
@@ -54,10 +54,10 @@ impl DjView {
         lead: f64,
         cx: &mut Context<Self>,
     ) {
-        let Some(loads) = &performance.loads else {
+        if performance.score == super::Score::Scanning {
             return;
         };
-        let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
+        let rehearsal = Rehearsal::new(performance.plan.clone());
         let page = performance.page.as_ref();
         let timeline = page.and_then(|page| page.timeline.clone());
         performance.target = target;
@@ -115,14 +115,21 @@ impl DjView {
         let Some(performance) = &mut self.performance else {
             return;
         };
+        let opening = performance.sent == 0;
+        let pause = opening && performance.opens_paused;
+        let count = 1 + usize::from(opening) + usize::from(pause || performance.plays_there);
+        if let Err(error) = self.remote.check_room(count) {
+            self.stay_there(cx);
+            self.report(error, cx);
+            return;
+        }
         let revision = performance.going.take().and_then(|going| going.revision);
-        let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
         let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.waited = snapshot.waited;
         performance.sent = performance.performed + snapshot.to_perform;
-        (performance.is_ready, performance.is_rewriting) = (false, false);
+        performance.score = super::Score::Starting;
         performance.next = Next::Unread;
         performance.shown.clear();
         performance.skipped.clear();
@@ -131,12 +138,12 @@ impl DjView {
             performance.take_in(revision);
             self.notify(changes_loaded(), cx);
         }
-        if is_opening {
+        if opening {
             // The pause was of what was there before, not of the mix.
             self.send(Command::DropScore, cx);
         }
         self.send(Command::Become(Box::new(engine)), cx);
-        if is_opening && opens_paused {
+        if pause {
             self.send(Command::Pause, cx);
         } else if plays_there {
             self.send(Command::Resume, cx);

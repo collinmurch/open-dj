@@ -5,16 +5,11 @@ mod difference;
 mod file;
 mod going;
 mod notifications;
+mod progress;
 mod revising;
 
-use crate::{
-    Control, DjView,
-    mix::{Act, Line},
-    page::Page,
-    rehearsal::{AHEAD, Load, Rehearsal},
-    tabs::Tab,
-};
-use engine::{Command, DeckCommand, Pace, Snapshot, Step, Track};
+use crate::{Control, DjView, mix::Line, page::Page, plan::Plan, rehearsal::Rehearsal, tabs::Tab};
+use engine::{Command, Snapshot, Timeline, Track};
 use file::File;
 use going::Going;
 use gpui::{Context, Task};
@@ -22,7 +17,6 @@ use notifications::MIX_FILE;
 use revising::Revision;
 use std::{
     collections::HashSet,
-    mem,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -36,18 +30,13 @@ pub(crate) struct Performance {
     /// The text of the mix. `None` for a few lines given to `dj`.
     pub(crate) page: Option<Page>,
     file: Option<File>,
-    pub(crate) lines: Arc<[Line]>,
-    /// Lines that load tracks. `None` until the library has been scanned.
-    loads: Option<Arc<[Load]>>,
+    plan: Plan,
+    score: Score,
     /// How many of `lines` the engine has.
     sent: usize,
     pub(crate) performed: usize,
     /// Seconds since the last moment that it waited for.
     waited: f64,
-    /// The engine's reports are about this score, not the previous one.
-    pub(crate) is_ready: bool,
-    /// The engine is dropping some of the steps that it was sent.
-    is_rewriting: bool,
     next: Next,
     /// The latest version of the file, until it is applied.
     revision: Option<Revision>,
@@ -71,6 +60,15 @@ pub(crate) struct Performance {
     _ticking: Task<()>,
 }
 
+/// Only a ready score can interpret the latest report as its own.
+#[derive(PartialEq, Eq)]
+enum Score {
+    Scanning,
+    Starting,
+    Rewriting,
+    Ready,
+}
+
 /// The track for the next line that loads one.
 #[derive(Default)]
 enum Next {
@@ -92,7 +90,7 @@ impl Performance {
     }
 
     pub(crate) fn row_now(&self) -> Option<usize> {
-        Some(self.lines.get(self.marked())?.row)
+        Some(self.plan.lines.get(self.marked())?.row)
     }
 
     pub(crate) fn is_going(&self) -> bool {
@@ -120,13 +118,13 @@ impl Performance {
         // Show the last move to its end.
         let is_still = self.page.is_none() || !snapshot.easing;
         let is_waited_for = self.is_cut_short && snapshot.decks.iter().any(|deck| deck.playing);
-        let is_done = self.performed == self.lines.len();
+        let is_done = self.performed == self.plan.lines.len();
         is_done && is_still && !is_waited_for && !snapshot.paused && !self.is_going()
     }
 
     /// The way to the start is still being worked out. Until then the engine is as it was.
     fn is_opening(&self) -> bool {
-        self.page.is_some() && self.sent == 0 && (self.loads.is_none() || self.is_going())
+        self.page.is_some() && self.sent == 0 && (self.score == Score::Scanning || self.is_going())
     }
 
     /// Whether a line does nothing because a hand has replaced its song, until the mix loads the
@@ -135,20 +133,12 @@ impl Performance {
         if line < self.performed {
             return self.skipped.contains(&line);
         }
-        let loads = self.loads.iter().flat_map(|loads| loads.iter());
-        let mut to_come = loads.filter(|load| (self.performed..=line).contains(&load.line));
-        self.lines[line].act.deck().is_some_and(|deck| {
+        let loads = &self.plan.loads;
+        let first = loads.partition_point(|load| load.line < self.performed);
+        let mut to_come = loads[first..].iter().take_while(|load| load.line <= line);
+        self.plan.lines[line].act.deck().is_some_and(|deck| {
             self.replaced[deck as usize] && !to_come.any(|load| load.deck == deck)
         })
-    }
-
-    /// The next load, unless one already sent is still pending. One track ahead is enough, and each
-    /// takes a lot of memory.
-    fn next_load(&self) -> Option<&Load> {
-        let mut loads = self.loads.iter().flat_map(|loads| loads.iter());
-        loads
-            .find(|load| load.line >= self.performed)
-            .filter(|load| load.line == self.sent)
     }
 }
 
@@ -188,13 +178,14 @@ impl DjView {
         self.performance = Some(Performance {
             page,
             file,
-            lines: lines.into(),
-            loads: None,
+            plan: Plan {
+                lines: lines.into(),
+                loads: Arc::default(),
+            },
+            score: Score::Scanning,
             sent: 0,
             performed: 0,
             waited: 0.0,
-            is_ready: false,
-            is_rewriting: false,
             next: Next::Unread,
             revision: None,
             is_cut_short: false,
@@ -296,9 +287,10 @@ impl DjView {
         performance: &mut Performance,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<bool> {
-        if performance.loads.is_none() {
+        if performance.score == Score::Scanning {
             // Find every track first, so that a mix does not fail half way.
-            performance.loads = Some(Load::find_all(&performance.lines, &self.music.list.items)?);
+            performance.plan = self.music.plan(performance.plan.lines.clone())?;
+            performance.score = Score::Starting;
             // Go to the start, however the decks were left.
             if performance.page.is_some() {
                 self.go_to(performance, 0, self.lead(), cx);
@@ -309,115 +301,51 @@ impl DjView {
             return Ok(false);
         }
         // Until then, the engine's reports may be about the previous score.
-        performance.is_ready |= self.remote.is_settled();
-        if !performance.is_ready {
+        if performance.score != Score::Ready && !self.remote.is_settled() {
             return Ok(false);
         }
         self.snapshot = self.remote.snapshot();
-        self.show_performed(performance, cx);
+        if performance.observe(&self.snapshot, cx.background_executor().now()) {
+            cx.notify();
+        }
         if self.see_to_revision(performance, cx) {
             return Ok(false);
         }
-        // The library is reading new tracks anyway, and reading them twice would take longer.
-        if self.music.unread() == 0
-            && let (Some(page), Some(loads)) = (&mut performance.page, &performance.loads)
+        if let Some(page) = &mut performance.page
             && page.timing.is_none()
         {
-            let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
-            page.timing = Some(self.find_timeline(rehearsal, cx));
+            let rehearsal = Rehearsal::new(performance.plan.clone());
+            page.timing = Some(self.find_timeline(rehearsal, page.previous.take(), cx));
         }
-        let lines = performance.lines.clone();
-        while performance.sent - performance.performed < AHEAD
-            && let Some(line) = lines.get(performance.sent)
-        {
-            let step = match &line.act {
-                Act::Step(step) => step.clone(),
-                Act::Say(_) | Act::Block(..) => Step::Event,
-                Act::Load(deck, _) => match self.next_track(performance, cx) {
-                    Some(track) => Step::Deck(*deck, DeckCommand::Load(track)),
-                    None => break,
-                },
-            };
-            self.send(Command::Later(step), cx);
-            performance.sent += 1;
+        if performance.queue(&mut self.remote)? {
+            cx.notify();
         }
+        self.read_next(performance, cx);
         Ok(performance.is_over(&self.snapshot))
     }
 
-    fn show_performed(&mut self, performance: &mut Performance, cx: &mut Context<Self>) {
-        let now = cx.background_executor().now();
-        let since = now - mem::replace(&mut performance.seen, now);
-        if self.snapshot.paused {
-            // Moves have as far to go as before.
-            for (_, until) in &mut performance.shown {
-                *until += since;
-            }
-        }
-        if mem::take(&mut performance.is_rewriting) {
-            performance.sent = self.snapshot.performed as usize + self.snapshot.to_perform;
-            performance.next = Next::Unread;
-        }
-        let before = performance.performed;
-        performance.performed = (self.snapshot.performed as usize).min(performance.sent);
-        performance.waited = self.snapshot.waited;
-        for index in before..performance.performed {
-            let line = &performance.lines[index];
-            if let Some(deck) = line.act.deck() {
-                let is_replaced = &mut performance.replaced[deck as usize];
-                *is_replaced &= !matches!(line.act, Act::Load(..));
-                if *is_replaced {
-                    performance.skipped.insert(index);
+    /// Start loading as soon as the previous load has been performed.
+    fn read_next(&mut self, performance: &mut Performance, cx: &mut Context<Self>) {
+        let Some(load) = performance.next_load() else {
+            return;
+        };
+        let read = self.track(load.entry.clone(), cx);
+        let _task = cx.spawn(async move |view, cx| {
+            let read = read.await;
+            view.update(cx, |view, cx| match (read, &mut view.performance) {
+                (Ok(track), Some(performance)) => {
+                    performance.next = Next::Read(track);
+                    view.advance_performance(cx);
                 }
-            }
-            for control in line.shows.iter().copied() {
-                let lasts = match line.pace {
-                    Pace::Gentle => 0.0,
-                    Pace::Seconds(seconds) => seconds,
-                    Pace::Beats(beats) => beats * self.snapshot.beat,
-                };
-                let lasts = Duration::from_secs_f64(lasts.min(3_600.0)).max(LEAST_SHOWN);
-                performance.shown.retain(|(shown, _)| *shown != control);
-                performance.shown.push((control, now + lasts));
-            }
-        }
-        performance.shown.retain(|(_, until)| *until > now);
-        performance.replaced = self.snapshot.decks.map(|deck| deck.replaced);
-        if performance.performed > before {
-            cx.notify();
-        }
-    }
-
-    /// The track for the next line, once it is due and has been read.
-    fn next_track(
-        &self,
-        performance: &mut Performance,
-        cx: &mut Context<Self>,
-    ) -> Option<Arc<Track>> {
-        let entry = performance.next_load()?.entry.clone();
-        match mem::take(&mut performance.next) {
-            Next::Read(track) => return Some(track),
-            Next::Unread => {
-                let read = self.track(entry, cx);
-                let _task = cx.spawn(async move |view, cx| {
-                    let read = read.await;
-                    view.update(cx, |view, cx| match (read, &mut view.performance) {
-                        (Ok(track), Some(performance)) => {
-                            performance.next = Next::Read(track);
-                            view.advance_performance(cx);
-                        }
-                        (Err(error), _) => {
-                            view.put_mix_away(cx);
-                            view.report(error, cx);
-                        }
-                        (Ok(_), None) => {}
-                    })
-                    .ok();
-                });
-                performance.next = Next::Reading { _task };
-            }
-            reading => performance.next = reading,
-        }
-        None
+                (Err(error), _) => {
+                    view.put_mix_away(cx);
+                    view.report(error, cx);
+                }
+                (Ok(_), None) => {}
+            })
+            .ok();
+        });
+        performance.next = Next::Reading { _task };
     }
 
     /// Until the mix is open, the engine does not know about it.
@@ -451,10 +379,15 @@ impl DjView {
         self.performance.as_ref().is_some_and(is_moving)
     }
 
-    fn find_timeline(&self, mut rehearsal: Rehearsal, cx: &mut Context<Self>) -> Task<()> {
+    fn find_timeline(
+        &self,
+        mut rehearsal: Rehearsal,
+        previous: Option<(Arc<Timeline>, usize)>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         cx.spawn(async move |view, cx| {
             // A track that cannot be read is reported when it is needed.
-            let timeline = rehearsal.timeline(&view, cx).await.ok();
+            let timeline = rehearsal.timeline(previous, &view, cx).await.ok();
             view.update(cx, |view, cx| {
                 if let Some(page) = view.page_mut() {
                     page.timeline = timeline.map(Arc::new);
