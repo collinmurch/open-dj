@@ -78,8 +78,6 @@ pub(crate) struct Page {
     pub(crate) outline: Outline,
     /// When each line is performed, once known.
     pub(crate) timeline: Option<Arc<Timeline>>,
-    /// The last timeline and how many steps still agree with it.
-    pub(crate) previous: Option<(Arc<Timeline>, usize)>,
     /// Works out `timeline`.
     pub(crate) timing: Option<Task<()>>,
     pub(crate) scroll: Scroll,
@@ -107,7 +105,6 @@ impl Page {
             outline,
             rows,
             timeline: None,
-            previous: None,
             timing: None,
             scroll: Scroll::new(ROW),
             row_drawn: None,
@@ -116,12 +113,12 @@ impl Page {
         }
     }
 
-    /// Replaces the text with that of `other`, but stays scrolled where it is. Keep the timing of unchanged lines.
-    pub(crate) fn revise(&mut self, other: Self, first: Option<usize>) {
+    /// Replaces the text with that of `other`, but stays scrolled where it is. The timeline is kept if the text
+    /// `is_timed_alike`.
+    pub(crate) fn revise(&mut self, other: Self, is_timed_alike: bool) {
         (self.rows, self.outline) = (other.rows, other.outline);
-        if let Some(first) = first {
-            self.previous = self.timeline.take().map(|timeline| (timeline, first));
-            self.timing = None;
+        if !is_timed_alike {
+            (self.timeline, self.timing) = (None, None);
         }
     }
 

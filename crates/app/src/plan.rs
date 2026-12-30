@@ -17,6 +17,10 @@ pub(crate) struct Load {
 }
 
 impl Plan {
+    pub(crate) fn recordings(&self) -> impl Iterator<Item = engine::TrackId> + '_ {
+        self.loads.iter().map(|load| load.entry.id)
+    }
+
     pub(crate) fn resolve(
         lines: Arc<[Line]>,
         entries: &[Entry],

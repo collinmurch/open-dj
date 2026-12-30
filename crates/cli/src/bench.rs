@@ -40,16 +40,6 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     timeline.go(&way, &steps);
     report("  then to its end", start.elapsed());
 
-    let mut edited = steps.clone();
-    let first = edited.len() - 1;
-    edited[first] = Step::Wait(Moment::Seconds(3.0));
-    let start = Instant::now();
-    std::hint::black_box(Timeline::new(48_000.0, &edited));
-    report("rebuild after editing the last wait", start.elapsed());
-    let start = Instant::now();
-    std::hint::black_box(timeline.revised(48_000.0, &edited, first));
-    report("revise the last wait", start.elapsed());
-
     for line in [
         "click track 0",
         "click load on deck a",

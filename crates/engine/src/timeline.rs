@@ -45,60 +45,23 @@ pub struct Way {
 
 impl Timeline {
     pub fn new(sample_rate: f64, steps: &[Step]) -> Self {
-        let timeline = Self {
+        let mut timeline = Self {
             sample_rate,
             performed: Vec::with_capacity(steps.len()),
             echoes: Vec::new(),
             marks: Vec::new(),
             spacing: sample_rate as usize / CHUNK,
         };
-        timeline.finish(Engine::new(sample_rate).outline(), steps, 0)
-    }
-
-    /// Reuse the prefix before an edit. The first `unchanged` steps, including the
-    /// tracks they load, must be the same as in the original mix.
-    pub fn revised(&self, sample_rate: f64, steps: &[Step], unchanged: usize) -> Self {
-        let last = unchanged.min(steps.len()).min(self.performed.len());
-        if sample_rate != self.sample_rate || last == 0 {
-            return Self::new(sample_rate, steps);
-        }
-        // Resume inside an unchanged wait, with no echo history to reconstruct.
-        let end = self.performed[last - 1] as usize;
-        let mark = (1..self.marks.len()).rev().find(|&index| {
-            let chunk = index * self.spacing;
-            let engine = &self.marks[index];
-            chunk < end
-                && engine.echo_fades().is_none()
-                && self.performed.binary_search(&(chunk as u32)).is_err()
-        });
-        let Some(mark) = mark else {
-            return Self::new(sample_rate, steps);
-        };
-        let start = mark * self.spacing;
-        let count = self.marks[mark].score.performed as usize;
-        let engine = self.marks[mark].resume(&steps[..count]);
-        let changes = self.echoes.partition_point(|(chunk, _)| *chunk < start);
-        let prefix = Self {
-            sample_rate,
-            performed: self.performed[..count].to_vec(),
-            echoes: self.echoes[..changes].to_vec(),
-            marks: self.marks[..mark].to_vec(),
-            spacing: self.spacing,
-        };
-        prefix.finish(engine, steps, start)
-    }
-
-    fn finish(mut self, mut engine: Engine, steps: &[Step], start: usize) -> Self {
-        let longest = self.chunks(LONGEST_WAIT_SECONDS);
-
-        let mut later = steps[engine.score.performed as usize..].iter().cloned();
+        let longest = timeline.chunks(LONGEST_WAIT_SECONDS);
+        let mut engine = Engine::new(sample_rate).outline();
+        let mut later = steps.iter().cloned();
         // When each recent stage began, and the decay within the current one.
-        let (mut stages, mut faded) = ([start; STAGES + 1], 0.0);
-        for chunk in start.. {
+        let (mut stages, mut faded) = ([0; STAGES + 1], 0.0);
+        for chunk in 0.. {
             engine.score.fill(&mut later);
             engine.perform();
-            if chunk % self.spacing == 0 {
-                self.mark(&engine);
+            if chunk % timeline.spacing == 0 {
+                timeline.mark(&engine);
             }
             let echo = engine.echo_fades().map(|fades| {
                 faded += fades;
@@ -111,19 +74,19 @@ impl Timeline {
             if echo.is_none() {
                 (stages, faded) = ([chunk; STAGES + 1], 0.0);
             }
-            if self.echoes.last().and_then(|(_, echo)| *echo) != echo {
-                self.echoes.push((chunk, echo));
+            if timeline.echoes.last().and_then(|(_, echo)| *echo) != echo {
+                timeline.echoes.push((chunk, echo));
             }
             let performed = engine.score.performed as usize;
-            self.performed.resize(performed, chunk as u32);
-            let last = self.performed.last().map_or(0, |last| *last as usize);
+            timeline.performed.resize(performed, chunk as u32);
+            let last = timeline.performed.last().map_or(0, |last| *last as usize);
             if performed == steps.len() || chunk - last > longest {
                 break;
             }
             engine.advance(false);
         }
-        self.marks.shrink_to_fit();
-        self
+        timeline.marks.shrink_to_fit();
+        timeline
     }
 
     fn mark(&mut self, engine: &Engine) {

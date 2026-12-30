@@ -29,7 +29,7 @@ impl Performance {
     pub(super) fn until(&self, line: usize) -> Option<f64> {
         let timeline = self.page.as_ref()?.timeline.as_ref()?;
         let time = timeline.time(line)?;
-        let last = self.plan.lines[..self.performed]
+        let last = self.score.lines()[..self.performed]
             .iter()
             .rposition(Line::waits);
         let last = last.map_or(Some(0.0), |last| timeline.time(last))?;

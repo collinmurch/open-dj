@@ -54,12 +54,12 @@ pub struct Remote {
 
 /// Why a command did not reach the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unresponsive {
+pub enum SendError {
     Full,
     Disconnected,
 }
 
-impl fmt::Display for Unresponsive {
+impl fmt::Display for SendError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Full => "the audio command queue is full",
@@ -68,21 +68,21 @@ impl fmt::Display for Unresponsive {
     }
 }
 
-impl std::error::Error for Unresponsive {}
+impl std::error::Error for SendError {}
 
 impl Remote {
     /// Only this producer can use the available slots.
-    pub fn check_room(&self, count: usize) -> Result<(), Unresponsive> {
+    pub fn check_room(&self, count: usize) -> Result<(), SendError> {
         if self.commands.is_abandoned() {
-            return Err(Unresponsive::Disconnected);
+            return Err(SendError::Disconnected);
         }
         if self.commands.slots() < count {
-            return Err(Unresponsive::Full);
+            return Err(SendError::Full);
         }
         Ok(())
     }
 
-    pub fn send(&mut self, command: Command) -> Result<(), Unresponsive> {
+    pub fn send(&mut self, command: Command) -> Result<(), SendError> {
         self.check_room(1)?;
         match &command {
             Command::Deck(_, DeckCommand::Load(track))
@@ -92,9 +92,7 @@ impl Remote {
             Command::Become(engine) => engine.tracks().for_each(|track| self.keep(track)),
             _ => {}
         }
-        self.commands
-            .push(command)
-            .map_err(|_| Unresponsive::Full)?;
+        self.commands.push(command).map_err(|_| SendError::Full)?;
         self.sent += 1;
         Ok(())
     }

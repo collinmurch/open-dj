@@ -18,7 +18,7 @@ const JUST_BEFORE_SECONDS: f64 = 0.01;
 /// A track needed sooner than this may not be read in time if left until the mix continues.
 pub(crate) const SOON_SECONDS: f64 = 2.0;
 
-type Read = fn(&mut DjView, Entry, &mut Context<DjView>) -> Task<anyhow::Result<Arc<Track>>>;
+type Read = fn(&DjView, Entry, &mut Context<DjView>) -> Task<anyhow::Result<Arc<Track>>>;
 
 /// Reads only as much music as it takes to reach a place in a mix.
 pub(crate) struct Rehearsal {
@@ -52,7 +52,7 @@ impl Rehearsal {
         self.end = end.min(target + AHEAD);
         let timeline = match timeline {
             Some(timeline) => timeline,
-            None => Arc::new(self.timeline(None, view, cx).await?),
+            None => Arc::new(self.timeline(view, cx).await?),
         };
         // A moment is reached once the wait for it is over.
         let waits = self.plan.lines.get(target).is_some_and(Line::waits);
@@ -75,19 +75,13 @@ impl Rehearsal {
 
     pub(crate) async fn timeline(
         &mut self,
-        previous: Option<(Arc<Timeline>, usize)>,
         view: &WeakEntity<DjView>,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Timeline> {
         self.read(0, DjView::outline, view, cx).await?;
         let steps = self.steps();
         let sample_rate = view.update(cx, |view, _| view.remote.sample_rate())?;
-        let timeline = cx.background_spawn(async move {
-            match previous {
-                Some((timeline, first)) => timeline.revised(sample_rate, &steps, first),
-                None => Timeline::new(sample_rate, &steps),
-            }
-        });
+        let timeline = cx.background_spawn(async move { Timeline::new(sample_rate, &steps) });
         Ok(timeline.await)
     }
 

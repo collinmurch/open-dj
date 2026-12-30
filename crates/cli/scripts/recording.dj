@@ -1,0 +1,13 @@
+import e2e
+
+e2e.test "The same title can refer to a new recording after a rescan"
+  library "Glass Harbour, 120 bpm, 40 seconds", "Night Bus, 120 bpm, 40 seconds"
+  perform "mixes/rounds.dj"
+  wait 0.5 seconds
+  expect line 14 == "0:10"
+  library "Glass Harbour Live, 92 bpm, 40 seconds", "Night Bus Live, 92 bpm, 40 seconds"
+  right click performance tab
+  click menu item 0
+  edit "Tease the next song" to "Tease the live recording"
+  wait 0.5 seconds
+  expect line 14 == "0:12"

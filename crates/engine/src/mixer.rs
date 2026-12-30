@@ -128,24 +128,19 @@ impl Engine {
 
     /// The engine this outlines, after the steps `before` and with none left.
     pub(crate) fn filled_in(&self, before: &[Step]) -> Self {
-        let mut engine = self.resume(before);
-        engine.main = [Frame::default(); CHUNK].into();
-        engine.cue = [Frame::default(); CHUNK].into();
-        for deck in &mut engine.decks {
-            deck.channel.echo.empty(true);
-        }
-        engine
-    }
-
-    /// Resume silent simulation without allocating the audio or echo buffers.
-    pub(crate) fn resume(&self, before: &[Step]) -> Self {
-        let mut engine = self.clone();
+        let Self { main, cue, .. } = Self::new(self.sample_rate);
+        let mut engine = Self {
+            main,
+            cue,
+            ..self.clone()
+        };
         engine.score.empty(true);
         for (id, deck) in DeckId::ALL.into_iter().zip(&mut engine.decks) {
             deck.track = before.iter().rev().find_map(|step| match step {
                 Step::Deck(on, DeckCommand::Load(track)) if *on == id => Some(track.clone()),
                 _ => None,
             });
+            deck.channel.echo.empty(true);
         }
         engine
     }

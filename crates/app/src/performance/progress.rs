@@ -1,6 +1,6 @@
 //! Keeps the next few lines in the engine and follows what has been heard.
 
-use super::{LEAST_SHOWN, Next, Performance, Score};
+use super::{LEAST_SHOWN, Next, Performance, Phase, Score};
 use crate::{mix::Act, plan::Load, rehearsal::AHEAD};
 use engine::{Command, DeckCommand, Pace, Snapshot, Step};
 use std::{
@@ -15,7 +15,10 @@ impl Performance {
         if !matches!(self.next, Next::Unread) || self.sent - self.performed >= AHEAD {
             return None;
         }
-        let loads = &self.plan.loads;
+        let Score::Resolved(plan, _) = &self.score else {
+            return None;
+        };
+        let loads = &plan.loads;
         loads
             .get(loads.partition_point(|load| load.line < self.performed))
             .filter(|load| load.line == self.sent)
@@ -24,7 +27,7 @@ impl Performance {
     pub(super) fn queue(&mut self, remote: &mut host::Remote) -> anyhow::Result<bool> {
         let before = self.sent;
         while self.sent - self.performed < AHEAD {
-            let Some(line) = self.plan.lines.get(self.sent) else {
+            let Some(line) = self.score.lines().get(self.sent) else {
                 break;
             };
             let step = match &line.act {
@@ -37,7 +40,7 @@ impl Performance {
             };
             match remote.send(Command::Later(step)) {
                 Ok(()) => self.sent += 1,
-                Err(host::Unresponsive::Full) => break,
+                Err(host::SendError::Full) => break,
                 Err(error) => return Err(error.into()),
             }
             if matches!(line.act, Act::Load(..)) {
@@ -55,7 +58,10 @@ impl Performance {
                 *until += since;
             }
         }
-        if mem::replace(&mut self.score, Score::Ready) == Score::Rewriting {
+        let Score::Resolved(_, phase) = &mut self.score else {
+            return false;
+        };
+        if mem::replace(phase, Phase::Ready) == Phase::Rewriting {
             self.sent = snapshot.performed as usize + snapshot.to_perform;
             self.next = Next::Unread;
         }
@@ -63,7 +69,7 @@ impl Performance {
         self.performed = (snapshot.performed as usize).min(self.sent);
         self.waited = snapshot.waited;
         for index in before..self.performed {
-            let line = &self.plan.lines[index];
+            let line = &self.score.lines()[index];
             if let Some(deck) = line.act.deck() {
                 let is_replaced = &mut self.replaced[deck as usize];
                 *is_replaced &= !matches!(line.act, Act::Load(..));
