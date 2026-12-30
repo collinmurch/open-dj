@@ -1,8 +1,7 @@
 # Open DJ
 
-A DJ application built from scratch in Rust, with a [GPUI](https://www.gpui.rs) interface. Two
-decks, beat sync, a mixer, private listening in headphones and a music library. The goal is to mix
-with nothing but a keyboard.
+Open DJ is a DJ controller built from scratch, with a scripting language that lets you study a mix
+one move at a time and practice it on your keyboard.
 
 ![Two synced decks, one in the headphones](crates/cli/scripts/readme.golden/open-dj.png)
 
