@@ -46,13 +46,6 @@ impl Waveform {
         Self { levels }
     }
 
-    pub fn bytes(&self) -> usize {
-        self.levels
-            .iter()
-            .map(|level| level.capacity() * size_of::<[u8; 3]>())
-            .sum()
-    }
-
     /// The loudest level of each band between two times, from 0 to 1. Silent outside the track.
     /// Long spans use coarser levels, which is fast but may include a little of what surrounds
     /// them.

@@ -1,7 +1,7 @@
 //! Finds tracks, and reads them.
 
 mod reads;
-mod waveforms;
+mod shared;
 
 use crate::{
     DjView, Line, list::List, plan::Plan, settings_store::SettingsStore, tabs::Tab, waveform::Drawn,
@@ -14,6 +14,7 @@ use gpui::{Context, PathPromptOptions, SharedString, Task, prelude::*};
 use library::{Entry, Library, Summary};
 use settings::Settings;
 use std::{
+    collections::HashMap,
     mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -29,7 +30,7 @@ pub(crate) struct Music {
     pub(crate) list: List<Entry>,
     index: library::Index,
     unread: usize,
-    drawn: waveforms::Waveforms,
+    drawn: HashMap<TrackId, Drawn>,
     loading: [Option<Task<()>>; 2],
     /// Replacing this cancels the library's remaining work.
     job: Task<()>,
@@ -47,7 +48,7 @@ impl Music {
             list: List::new(),
             index: library::Index::default(),
             unread: 0,
-            drawn: waveforms::Waveforms::default(),
+            drawn: HashMap::new(),
             loading: [None, None],
             job: Task::ready(()),
             adding: Task::ready(()),
@@ -331,7 +332,7 @@ impl DjView {
 
     /// Reads a track, unless the engine still has it, and prepares its waveform.
     pub(crate) fn track(
-        &mut self,
+        &self,
         entry: Entry,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Arc<Track>>> {
@@ -351,8 +352,8 @@ impl DjView {
     }
 
     /// The track can play while this runs.
-    fn prepare_waveform(&mut self, track: Arc<Track>, cx: &mut Context<Self>) {
-        if !self.music.drawn.begin(&track) {
+    fn prepare_waveform(&self, track: Arc<Track>, cx: &mut Context<Self>) {
+        if self.music.drawn.contains_key(&track.id) {
             return;
         }
         let drawn = cx.background_spawn(async move {
@@ -363,7 +364,7 @@ impl DjView {
         cx.spawn(async move |view, cx| {
             let drawn = drawn.await;
             view.update(cx, |view, cx| {
-                view.music.drawn.finish(drawn);
+                view.music.drawn.insert(drawn.track.id, drawn);
                 cx.notify();
             })
             .ok();
@@ -373,7 +374,7 @@ impl DjView {
 
     /// A track without its sound, from what is already known if possible.
     pub(crate) fn outline(
-        &mut self,
+        &self,
         entry: Entry,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Arc<Track>>> {
@@ -384,7 +385,7 @@ impl DjView {
     /// The waveform of a deck's track.
     pub(crate) fn drawn(&self, id: DeckId) -> Option<Drawn> {
         let track = self.snapshot.deck(id).track?;
-        self.music.drawn.get(track)
+        self.music.drawn.get(&track).cloned()
     }
 
     pub(crate) fn title_of(&self, track: TrackId) -> SharedString {
@@ -444,6 +445,6 @@ fn add(library: &Mutex<Library>, paths: &[PathBuf]) -> anyhow::Result<Added> {
     })
 }
 
-fn lock<T>(library: &Mutex<T>) -> MutexGuard<'_, T> {
+fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
     library.lock().unwrap_or_else(PoisonError::into_inner)
 }

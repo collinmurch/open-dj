@@ -1,24 +1,18 @@
-use super::lock;
-use engine::{Track, TrackId};
-use futures_channel::oneshot;
+use super::{lock, shared::Shared};
+use engine::Track;
 use library::{Entry, Library};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
-
-type Answer = Result<Arc<Track>, String>;
+use std::sync::{Arc, Mutex};
 
 pub(super) struct Reads {
     pub(super) library: Mutex<Library>,
-    waiting: Mutex<HashMap<TrackId, Vec<oneshot::Sender<Answer>>>>,
+    shared: Shared,
 }
 
 impl Reads {
     pub(super) fn new(library: Library) -> Self {
         Self {
             library: Mutex::new(library),
-            waiting: Mutex::default(),
+            shared: Shared::default(),
         }
     }
 
@@ -29,29 +23,10 @@ impl Reads {
         Ok(self.track(entry).await?.outline())
     }
 
-    /// The first worker decodes. Other requests for the same file yield their workers.
     pub(super) async fn track(&self, entry: &Entry) -> anyhow::Result<Arc<Track>> {
-        let waiting = {
-            let mut pending = lock(&self.waiting);
-            if let Some(others) = pending.get_mut(&entry.id) {
-                let (sender, receiver) = oneshot::channel();
-                others.push(sender);
-                Some(receiver)
-            } else {
-                pending.insert(entry.id, Vec::new());
-                None
-            }
-        };
-        if let Some(answer) = waiting {
-            return answer.await?.map_err(anyhow::Error::msg);
-        }
-        let result = read(&self.library, entry).map(Arc::new);
-        let others = lock(&self.waiting).remove(&entry.id).unwrap_or_default();
-        for sender in others {
-            let answer = result.as_ref().cloned().map_err(ToString::to_string);
-            let _ = sender.send(answer);
-        }
-        result
+        self.shared
+            .track(entry.id, || read(&self.library, entry))
+            .await
     }
 }
 
