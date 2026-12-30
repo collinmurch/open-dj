@@ -3,6 +3,7 @@
 use crate::{
     DjView,
     mix::{Act, Line},
+    plan::{Load, Plan},
 };
 use anyhow::Context as _;
 use engine::{DeckCommand, DeckId, Engine, Step, Timeline, Track, TrackId};
@@ -17,46 +18,21 @@ const JUST_BEFORE_SECONDS: f64 = 0.01;
 /// A track needed sooner than this may not be read in time if left until the mix continues.
 pub(crate) const SOON_SECONDS: f64 = 2.0;
 
-#[derive(Clone, Debug)]
-pub(crate) struct Load {
-    /// Its index in the mix's lines.
-    pub(crate) line: usize,
-    pub(crate) deck: DeckId,
-    pub(crate) entry: Entry,
-}
-
-impl Load {
-    pub(crate) fn find_all(lines: &[Line], entries: &[Entry]) -> anyhow::Result<Arc<[Self]>> {
-        let lines = lines.iter().enumerate();
-        let loads = lines.filter_map(|(line, Line { act, .. })| match act {
-            Act::Load(deck, title) => Some((line, *deck, title)),
-            _ => None,
-        });
-        let found = loads.map(|(line, deck, title)| {
-            let entry = library::titled(entries, title)?.clone();
-            Ok(Self { line, deck, entry })
-        });
-        found.collect()
-    }
-}
-
 type Read = fn(&DjView, Entry, &mut Context<DjView>) -> Task<anyhow::Result<Arc<Track>>>;
 
 /// Reads only as much music as it takes to reach a place in a mix.
 pub(crate) struct Rehearsal {
-    lines: Arc<[Line]>,
-    loads: Arc<[Load]>,
+    plan: Plan,
     end: usize,
     /// The tracks that matter, with sound only where it is heard.
     tracks: HashMap<TrackId, Arc<Track>>,
 }
 
 impl Rehearsal {
-    pub(crate) fn new(lines: Arc<[Line]>, loads: Arc<[Load]>) -> Self {
+    pub(crate) fn new(plan: Plan) -> Self {
         Self {
-            end: lines.len(),
-            lines,
-            loads,
+            end: plan.lines.len(),
+            plan,
             tracks: HashMap::new(),
         }
     }
@@ -79,7 +55,7 @@ impl Rehearsal {
             None => Arc::new(self.timeline(view, cx).await?),
         };
         // A moment is reached once the wait for it is over.
-        let waits = self.lines.get(target).is_some_and(Line::waits);
+        let waits = self.plan.lines.get(target).is_some_and(Line::waits);
         let way = timeline.way(target + usize::from(waits), lead.max(JUST_BEFORE_SECONDS));
         let way = way.context("The mix never gets to that line")?;
         // The engine gets the rest as usual, once it continues.
@@ -110,7 +86,7 @@ impl Rehearsal {
     }
 
     fn loads(&self) -> impl DoubleEndedIterator<Item = &Load> {
-        self.loads.iter().filter(|load| load.line < self.end)
+        self.plan.loads.iter().filter(|load| load.line < self.end)
     }
 
     /// Reads the tracks on the decks after this many lines, and any loaded later.
@@ -129,12 +105,9 @@ impl Rehearsal {
         let wanted = on_decks.chain(later);
         let wanted = wanted.map(|load| (load.entry.id, load.entry.clone()));
         let wanted = wanted.collect::<HashMap<_, _>>().into_values();
-        let reading = view.update(cx, |view, cx| {
-            wanted
-                .map(|entry| read(view, entry, cx))
-                .collect::<Vec<_>>()
-        })?;
-        for reading in reading {
+        // An unknown outline needs a full decode. Keep only one in flight per rehearsal.
+        for entry in wanted {
+            let reading = view.update(cx, |view, cx| read(view, entry, cx))?;
             let track = reading.await?;
             self.tracks.insert(track.id, track);
         }
@@ -143,7 +116,7 @@ impl Rehearsal {
 
     fn steps(&self) -> Vec<Step> {
         let mut loads = self.loads();
-        let steps = self.lines[..self.end]
+        let steps = self.plan.lines[..self.end]
             .iter()
             .filter_map(|line| match &line.act {
                 Act::Step(step) => Some(step.clone()),

@@ -1,6 +1,6 @@
 //! Goes to any line of a mix, using an engine that has rehearsed that far.
 
-use super::{Next, Performance, notifications::changes_loaded, revising::Revision};
+use super::{Next, Performance, Phase, Score, notifications::changes_loaded, revising::Revision};
 use crate::{DjView, rehearsal::Rehearsal};
 use engine::{Command, Engine, Timeline};
 use gpui::{Context, Task};
@@ -13,6 +13,8 @@ pub(super) struct Going {
     pub(super) lead: Option<f64>,
     /// The version of the mix to continue with, if not the current one.
     pub(super) revision: Option<Revision>,
+    /// Kept with the edit until all its commands fit in the audio queue.
+    pub(super) ready: Option<Box<Engine>>,
     pub(super) _task: Task<()>,
 }
 
@@ -23,7 +25,7 @@ impl DjView {
         let Some(mut performance) = self.performance.take() else {
             return;
         };
-        let rows = performance.lines.iter().map(|line| line.row);
+        let rows = performance.score.lines().iter().map(|line| line.row);
         let row = rows.clone().filter(|row| row + 1 >= number).min();
         // For a repeated line, its first time.
         if let Some(target) = rows.clone().position(|other| Some(other) == row) {
@@ -54,16 +56,17 @@ impl DjView {
         lead: f64,
         cx: &mut Context<Self>,
     ) {
-        let Some(loads) = &performance.loads else {
+        let Score::Resolved(plan, _) = &performance.score else {
             return;
         };
-        let rehearsal = Rehearsal::new(performance.lines.clone(), loads.clone());
+        let rehearsal = Rehearsal::new(plan.clone());
         let page = performance.page.as_ref();
         let timeline = page.and_then(|page| page.timeline.clone());
         performance.target = target;
         performance.going = Some(Going {
             lead: Some(lead),
             revision: None,
+            ready: None,
             _task: self.rehearse(rehearsal, target, lead, timeline, cx),
         });
         cx.notify();
@@ -87,7 +90,12 @@ impl DjView {
         cx.spawn(async move |view, cx| {
             let ready = rehearsal.go_to(target, lead, timeline, &view, cx).await;
             view.update(cx, |view, cx| match ready {
-                Ok(engine) => view.go_on_from(engine, cx),
+                Ok(engine) => {
+                    if let Some(going) = view.performance.as_mut().and_then(|p| p.going.as_mut()) {
+                        going.ready = Some(Box::new(engine));
+                        view.try_rehearsal(cx);
+                    }
+                }
                 Err(error) => {
                     view.stay_there(cx);
                     view.report(error, cx);
@@ -111,18 +119,37 @@ impl DjView {
     }
 
     /// Switches to an engine that has rehearsed.
-    fn go_on_from(&mut self, engine: Engine, cx: &mut Context<Self>) {
+    pub(super) fn try_rehearsal(&mut self, cx: &mut Context<Self>) {
         let Some(performance) = &mut self.performance else {
             return;
         };
+        let Some(going) = &mut performance.going else {
+            return;
+        };
+        let Some(engine) = going.ready.take() else {
+            return;
+        };
+        let opening = performance.sent == 0;
+        let pause = opening && performance.opens_paused;
+        let count = 1 + usize::from(opening) + usize::from(pause || performance.plays_there);
+        if let Err(error) = self.remote.check_room(count) {
+            if error == host::SendError::Full {
+                going.ready = Some(engine);
+                return;
+            }
+            self.stay_there(cx);
+            self.report(error, cx);
+            return;
+        }
         let revision = performance.going.take().and_then(|going| going.revision);
-        let (is_opening, opens_paused) = (performance.sent == 0, performance.opens_paused);
         let plays_there = mem::take(&mut performance.plays_there);
         let snapshot = engine.snapshot();
         performance.performed = snapshot.performed as usize;
         performance.waited = snapshot.waited;
         performance.sent = performance.performed + snapshot.to_perform;
-        (performance.is_ready, performance.is_rewriting) = (false, false);
+        if let Score::Resolved(_, phase) = &mut performance.score {
+            *phase = Phase::Starting;
+        }
         performance.next = Next::Unread;
         performance.shown.clear();
         performance.skipped.clear();
@@ -131,12 +158,12 @@ impl DjView {
             performance.take_in(revision);
             self.notify(changes_loaded(), cx);
         }
-        if is_opening {
+        if opening {
             // The pause was of what was there before, not of the mix.
             self.send(Command::DropScore, cx);
         }
-        self.send(Command::Become(Box::new(engine)), cx);
-        if is_opening && opens_paused {
+        self.send(Command::Become(engine), cx);
+        if pause {
             self.send(Command::Pause, cx);
         } else if plays_there {
             self.send(Command::Resume, cx);

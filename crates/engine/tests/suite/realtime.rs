@@ -47,19 +47,7 @@ fn rendering_never_touches_the_heap() {
         rig.engine.snapshot()
     };
 
-    let steps = [
-        Step::Deck(A, Load(tracks[0].clone())),
-        Step::Deck(B, Load(tracks[1].clone())),
-        Step::Deck(A, Play(true)),
-        Step::Deck(B, Play(true)),
-        Step::Wait(Moment::Seconds(0.02)),
-        Step::Deck(A, Play(true)),
-        Step::Deck(B, Load(tracks[2].clone())),
-        Step::Wait(Moment::Seconds(9.0)),
-    ];
-    let next = rehearse(48_000.0, &steps, 0, 0.0).unwrap();
-    let next = Command::Become(Box::new(next));
-
+    let next = replacement(&tracks);
     let before = HEAP_CALLS.get();
     rig.send(A, [Load(first), TogglePlay, ToggleMonitor]);
     rig.send(B, [Load(second), ToggleSync, TogglePlay]);
@@ -101,6 +89,8 @@ fn rendering_never_touches_the_heap() {
         render(&mut rig, &mut [].into_iter());
     });
     assert_eq!(rig.engine.snapshot().to_perform, 1);
+    let rewrite = [Command::Rewrite(5), Command::Later(Step::Event)];
+    render(&mut rig, &mut rewrite.into_iter());
     let paused = [Command::Pause, Command::Resume, Command::DropScore];
     render(&mut rig, &mut paused.into_iter());
     // A mix that hands stray from, then ejected while the last engine is still fading.
@@ -111,6 +101,7 @@ fn rendering_never_touches_the_heap() {
     ];
     render(&mut rig, &mut [next].into_iter());
     assert!(render(&mut rig, &mut strayed.into_iter()).strays);
+    assert!(!render(&mut rig, &mut [Command::Restore].into_iter()).strays);
     render(&mut rig, &mut [Command::DropScore].into_iter());
     (0..4).for_each(|_| {
         render(&mut rig, &mut [].into_iter());
@@ -141,4 +132,19 @@ fn the_timeline_of_the_longest_mix_is_small() {
     let bytes = HEAP_BYTES.get() - before;
     assert!(timeline.time(steps.len() - 1).unwrap() > 43_000.0);
     assert!(bytes < 300_000, "{bytes}");
+}
+
+fn replacement(tracks: &[std::sync::Arc<engine::Track>; 4]) -> Command {
+    let steps = [
+        Step::Deck(A, Load(tracks[0].clone())),
+        Step::Deck(B, Load(tracks[1].clone())),
+        Step::Deck(A, Play(true)),
+        Step::Deck(B, Play(true)),
+        Step::Wait(Moment::Seconds(0.02)),
+        Step::Deck(A, Play(true)),
+        Step::Deck(B, Load(tracks[2].clone())),
+        Step::Wait(Moment::Seconds(9.0)),
+    ];
+    let next = rehearse(48_000.0, &steps, 0, 0.0).unwrap();
+    Command::Become(Box::new(next))
 }

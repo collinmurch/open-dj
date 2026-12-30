@@ -52,23 +52,38 @@ pub struct Remote {
     left: Consumer<Box<Engine>>,
 }
 
-/// The engine has stopped taking commands.
+/// Why a command did not reach the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unresponsive;
+pub enum SendError {
+    Full,
+    Disconnected,
+}
 
-impl fmt::Display for Unresponsive {
+impl fmt::Display for SendError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("the audio engine is not responding")
+        formatter.write_str(match self {
+            Self::Full => "the audio command queue is full",
+            Self::Disconnected => "the audio engine is not responding",
+        })
     }
 }
 
-impl std::error::Error for Unresponsive {}
+impl std::error::Error for SendError {}
 
 impl Remote {
-    pub fn send(&mut self, command: Command) -> Result<(), Unresponsive> {
+    /// Only this producer can use the available slots.
+    pub fn check_room(&self, count: usize) -> Result<(), SendError> {
         if self.commands.is_abandoned() {
-            return Err(Unresponsive);
+            return Err(SendError::Disconnected);
         }
+        if self.commands.slots() < count {
+            return Err(SendError::Full);
+        }
+        Ok(())
+    }
+
+    pub fn send(&mut self, command: Command) -> Result<(), SendError> {
+        self.check_room(1)?;
         match &command {
             Command::Deck(_, DeckCommand::Load(track))
             | Command::Later(Step::Deck(_, DeckCommand::Load(track))) => {
@@ -77,7 +92,7 @@ impl Remote {
             Command::Become(engine) => engine.tracks().for_each(|track| self.keep(track)),
             _ => {}
         }
-        self.commands.push(command).map_err(|_| Unresponsive)?;
+        self.commands.push(command).map_err(|_| SendError::Full)?;
         self.sent += 1;
         Ok(())
     }

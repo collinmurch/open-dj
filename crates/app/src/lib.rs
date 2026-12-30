@@ -22,6 +22,7 @@ mod outputs;
 mod page;
 mod panes;
 mod performance;
+mod plan;
 mod playback;
 mod pointer;
 mod popup;

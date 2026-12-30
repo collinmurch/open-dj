@@ -1,0 +1,16 @@
+import e2e
+
+e2e.test "Two decks can play the same file at different positions"
+  library "Tide, 120 bpm, 30 seconds", "Low Tide, 126 bpm, 30 seconds"
+  click track 0
+  click load on deck a
+  click load on deck b
+  click play on deck a
+  wait 2 seconds
+  click play on deck b
+  wait 1 second
+  expect deck a == "Low Tide"
+  expect deck b == "Low Tide"
+  expect position on deck a == 0:03 within 0.1
+  expect position on deck b == 0:01 within 0.1
+  expect peak on main > 10%

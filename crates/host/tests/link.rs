@@ -2,7 +2,7 @@ use engine::{
     Command, DeckCommand, DeckId, Engine, Frame, Moment, Output, Pace, Step, Timeline, Track,
     TrackId,
 };
-use host::{Renderer, Unresponsive, link};
+use host::{Renderer, SendError, link};
 use std::sync::Arc;
 
 fn track(id: u64) -> Arc<Track> {
@@ -142,7 +142,7 @@ fn a_dropped_engine_is_reported_at_once() {
     let (mut remote, _) = link(48_000.0);
     assert_eq!(
         remote.send(Command::Crossfader(0.0, Pace::AT_ONCE)),
-        Err(Unresponsive)
+        Err(SendError::Disconnected)
     );
     assert!(remote.is_settled());
 }
@@ -152,5 +152,22 @@ fn a_stalled_engine_is_reported() {
     let (mut remote, _renderer) = link(48_000.0);
     let failure =
         (0..10_000).find_map(|_| remote.send(Command::Crossfader(0.0, Pace::AT_ONCE)).err());
-    assert_eq!(failure, Some(Unresponsive));
+    assert_eq!(failure, Some(SendError::Full));
+    assert_eq!(remote.check_room(3), Err(SendError::Full));
+}
+
+#[test]
+fn a_rejected_step_can_be_retried_without_skipping_a_line() {
+    let (mut remote, mut renderer) = link(48_000.0);
+    while remote.send(Command::Crossfader(0.0, Pace::AT_ONCE)).is_ok() {}
+    assert_eq!(
+        remote.send(Command::Later(Step::Event)),
+        Err(SendError::Full)
+    );
+    render(&mut renderer);
+    assert!(remote.is_settled());
+    assert_eq!(remote.snapshot().performed, 0);
+    remote.send(Command::Later(Step::Event)).unwrap();
+    render(&mut renderer);
+    assert_eq!(remote.snapshot().performed, 1);
 }

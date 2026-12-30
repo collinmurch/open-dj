@@ -27,32 +27,9 @@ pub fn bench(output: PathBuf) -> anyhow::Result<()> {
     find_beats(&audio);
     report("  of which finding beats", start.elapsed());
 
-    let mut engine = Engine::new(48_000.0);
-    let commands = DeckId::ALL.into_iter().flat_map(|id| {
-        let load = DeckCommand::Load(track.clone());
-        [load, DeckCommand::TogglePlay].map(|command| Command::Deck(id, command))
-    });
-    let sync = Command::Deck(DeckId::B, DeckCommand::ToggleSync);
-    engine.render(
-        commands.chain([sync]),
-        Output {
-            main: &mut [],
-            cue: &mut [],
-        },
-    );
-    let (mut main, mut cue) = ([Frame::default(); 512], [Frame::default(); 512]);
-    let blocks = 5_000;
-    let start = Instant::now();
-    for _ in 0..blocks {
-        engine.render(
-            [],
-            Output {
-                main: &mut main,
-                cue: &mut cue,
-            },
-        );
-    }
-    report("mix 10.7 ms of two synced decks", start.elapsed() / blocks);
+    drop(audio);
+    mixing(&track);
+    catalog()?;
 
     let steps = long_mix(&track);
     let start = Instant::now();
@@ -122,4 +99,74 @@ fn time(session: &mut Session, what: &str) -> anyhow::Result<()> {
 
 fn report(what: &str, time: Duration) {
     println!("{what:36} {:9.3} ms", time.as_secs_f64() * 1_000.0);
+}
+
+fn mixing(track: &Arc<Track>) {
+    let mut engine = Engine::new(48_000.0);
+    let commands = DeckId::ALL.into_iter().flat_map(|id| {
+        let load = DeckCommand::Load(Arc::clone(track));
+        [load, DeckCommand::TogglePlay].map(|command| Command::Deck(id, command))
+    });
+    let sync = Command::Deck(DeckId::B, DeckCommand::ToggleSync);
+    engine.render(
+        commands.chain([sync]),
+        Output {
+            main: &mut [],
+            cue: &mut [],
+        },
+    );
+    let (mut main, mut cue) = ([Frame::default(); 512], [Frame::default(); 512]);
+    let blocks = 5_000;
+    let mut times = Vec::with_capacity(blocks);
+    for _ in 0..blocks {
+        let start = Instant::now();
+        engine.render(
+            [],
+            Output {
+                main: &mut main,
+                cue: &mut cue,
+            },
+        );
+        times.push(start.elapsed());
+    }
+    report(
+        "mix 10.7 ms of two synced decks",
+        times.iter().sum::<Duration>() / blocks as u32,
+    );
+    times.sort_unstable();
+    for (label, rank) in [
+        ("  p50", 500),
+        ("  p95", 950),
+        ("  p99", 990),
+        ("  p99.9", 999),
+        ("  maximum", 1000),
+    ] {
+        report(label, times[blocks * rank / 1000 - 1]);
+    }
+}
+
+fn catalog() -> anyhow::Result<()> {
+    let entries = (0..10_000)
+        .map(|id| library::Entry {
+            id: TrackId(id),
+            title: format!("Artist - Song {id:05}"),
+            path: PathBuf::new(),
+            summary: None,
+        })
+        .collect::<Vec<_>>();
+    let queries = entries.iter().step_by(100).collect::<Vec<_>>();
+    let start = Instant::now();
+    let index = library::Index::new(&entries);
+    report("index 10,000 tracks", start.elapsed());
+    let start = Instant::now();
+    for entry in queries {
+        std::hint::black_box(index.titled(&entries, &entry.title)?);
+    }
+    report("resolve 100 exact titles", start.elapsed());
+    let start = Instant::now();
+    for entry in &entries {
+        std::hint::black_box(index.row(entry.id));
+    }
+    report("find 10,000 rows by track", start.elapsed());
+    Ok(())
 }

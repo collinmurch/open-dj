@@ -5,20 +5,20 @@
 //! nothing is playing, or when the user asks.
 
 use super::{
-    Next, Performance,
+    Next, Performance, Phase, Score,
     difference::Difference,
     going::Going,
     notifications::{MIX_FILE, changes_loaded},
 };
 use crate::{
     DjView, Mix,
-    mix::{Act, Line},
+    mix::Act,
     page::Page,
-    rehearsal::{Load, Rehearsal, SOON_SECONDS},
+    plan::Plan,
+    rehearsal::{Rehearsal, SOON_SECONDS},
 };
 use engine::{Command, Moment, Snapshot, Step};
 use gpui::Context;
-use std::sync::Arc;
 
 /// Until the engine has the new lines, it may still perform old ones. So this much time must be left.
 const REWRITING_SECONDS: f64 = 0.25;
@@ -26,8 +26,7 @@ const REWRITING_SECONDS: f64 = 0.25;
 /// An edited version of the mix being performed.
 pub(crate) struct Revision {
     page: Page,
-    lines: Arc<[Line]>,
-    loads: Arc<[Load]>,
+    plan: Plan,
     difference: Difference,
 }
 
@@ -72,10 +71,10 @@ impl Performance {
         let is_far = |line, least| self.until(line).is_some_and(|seconds| seconds > least);
         if is_sent {
             // Rewriting drops tracks that were already read, so they need time to be read again.
-            let mut loads = revision.loads.iter().filter(|load| load.line >= first);
+            let mut loads = revision.plan.loads.iter().filter(|load| load.line >= first);
             let mut are_read = loads.all(|load| {
                 let before = revision.difference.before(load.line);
-                before >= self.lines.len() || is_far(before, SOON_SECONDS)
+                before >= self.score.lines().len() || is_far(before, SOON_SECONDS)
             });
             are_read &= is_far(first, REWRITING_SECONDS);
             if !are_read || first > self.performed && !is_far(first - 1, REWRITING_SECONDS) {
@@ -86,7 +85,7 @@ impl Performance {
             return first > self.performed;
         }
         let least = if is_sent { REWRITING_SECONDS } else { 0.0 };
-        match revision.lines.get(first).map(|line| &line.act) {
+        match revision.plan.lines.get(first).map(|line| &line.act) {
             None => true,
             Some(Act::Step(Step::Wait(Moment::Beats(beats)))) => {
                 beats * snapshot.beat > snapshot.waited + least
@@ -101,19 +100,23 @@ impl Performance {
 
     /// Replaces the lines and the text. By now the engine must have performed the same lines in both versions.
     pub(super) fn take_in(&mut self, revision: Revision) {
+        let Score::Resolved(plan, _) = &mut self.score else {
+            return;
+        };
         self.target = revision.difference.follow(self.target);
         self.next = Next::Unread;
-        self.lines = revision.lines;
-        self.loads = Some(revision.loads);
         if let Some(page) = &mut self.page {
-            page.revise(revision.page, revision.difference.first.is_none());
+            let same_timing = revision.difference.first.is_none()
+                && plan.recordings().eq(revision.plan.recordings());
+            page.revise(revision.page, same_timing);
         }
-        self.is_cut_short = self.performed >= self.lines.len();
+        *plan = revision.plan;
+        self.is_cut_short = self.performed >= plan.lines.len();
     }
 
     /// Whether an edit is waiting for the user to load it.
     pub(crate) fn has_offer(&self) -> bool {
-        self.revision.is_some() && self.is_ready && !self.is_rewriting
+        self.revision.is_some() && matches!(self.score, Score::Resolved(_, Phase::Ready))
     }
 }
 
@@ -147,17 +150,16 @@ impl DjView {
             return Ok(());
         };
         let new = Page::new(page.name.clone(), &mix);
-        if performance.loads.is_none() {
+        if let Score::Scanning(lines) = &mut performance.score {
             // The mix has not begun, so begin with the new version.
             page.revise(new, false);
-            performance.lines = mix.lines.into();
+            *lines = mix.lines.into();
             return Ok(());
         }
         performance.revision = Some(Revision {
             page: new,
-            loads: Load::find_all(&mix.lines, &self.music.list.items)?,
-            difference: Difference::between(&performance.lines, &mix.lines),
-            lines: mix.lines.into(),
+            difference: Difference::between(performance.score.lines(), &mix.lines),
+            plan: self.music.plan(mix.lines.into())?,
         });
         Ok(())
     }
@@ -182,7 +184,7 @@ impl DjView {
     pub(crate) fn load_changes(&mut self, cx: &mut Context<Self>) {
         if let Some(mut performance) = self.performance.take() {
             // Without a timeline the exact place is unknown, so go to just before the next line.
-            let last = performance.lines.len().saturating_sub(1);
+            let last = performance.score.lines().len().saturating_sub(1);
             let place = (performance.marked().min(last), self.lead());
             let (target, lead) = performance.place().unwrap_or(place);
             self.rehearse_revision(&mut performance, target, lead, cx);
@@ -200,11 +202,12 @@ impl DjView {
         let Some(revision) = performance.revision.take() else {
             return;
         };
-        let rehearsal = Rehearsal::new(revision.lines.clone(), revision.loads.clone());
+        let rehearsal = Rehearsal::new(revision.plan.clone());
         let target = revision.difference.follow(target);
         performance.going = Some(Going {
             lead: performance.going.take().and_then(|going| going.lead),
             revision: Some(revision),
+            ready: None,
             _task: self.rehearse(rehearsal, target, lead, None, cx),
         });
         cx.notify();
@@ -228,8 +231,16 @@ impl DjView {
                 }
             }
             Way::Rewriting(first) => {
-                self.send(Command::Rewrite(first as u64), cx);
-                (performance.is_rewriting, performance.is_ready) = (true, false);
+                match self.remote.send(Command::Rewrite(first as u64)) {
+                    Ok(()) => {
+                        if let Score::Resolved(_, phase) = &mut performance.score {
+                            *phase = Phase::Rewriting;
+                        }
+                        cx.notify();
+                    }
+                    Err(host::SendError::Full) => {}
+                    Err(error) => self.report(error, cx),
+                }
                 return true;
             }
             Way::Rehearsing { target, lead } => {

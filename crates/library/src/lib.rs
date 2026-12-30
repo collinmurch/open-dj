@@ -5,10 +5,12 @@ use anyhow::{Context as _, bail};
 use engine::{BeatGrid, Track, TrackId};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use std::{
+    collections::HashMap,
     fs::{self, Metadata},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     iter,
     path::{Path, PathBuf},
+    sync::Arc,
     time::UNIX_EPOCH,
 };
 
@@ -165,19 +167,47 @@ impl Library {
     }
 }
 
-/// The track with this title, or the only one whose title contains it.
-pub fn titled<'a>(entries: &'a [Entry], title: &str) -> anyhow::Result<&'a Entry> {
-    let wanted = title.to_lowercase();
-    let titled = |entry: &&Entry| entry.title.to_lowercase() == wanted;
-    if let Some(entry) = entries.iter().find(titled) {
-        return Ok(entry);
+/// Positions in a library, valid until its entries are replaced.
+#[derive(Default)]
+pub struct Index {
+    ids: HashMap<TrackId, usize>,
+    exact: HashMap<Arc<str>, usize>,
+    titles: Vec<Arc<str>>,
+}
+
+impl Index {
+    pub fn new(entries: &[Entry]) -> Self {
+        let mut index = Self::default();
+        for (row, entry) in entries.iter().enumerate() {
+            let title: Arc<str> = entry.title.to_lowercase().into();
+            index.ids.entry(entry.id).or_insert(row);
+            index.exact.entry(title.clone()).or_insert(row);
+            index.titles.push(title);
+        }
+        index
     }
-    let like = |entry: &&Entry| entry.title.to_lowercase().contains(&wanted);
-    let mut entries = entries.iter().filter(like);
-    match (entries.next(), entries.next()) {
-        (Some(entry), None) => Ok(entry),
-        (None, _) => bail!("No track in the library is called {title}"),
-        (Some(one), Some(two)) => bail!("{title} could be {} or {}", one.title, two.title),
+
+    pub fn row(&self, id: TrackId) -> Option<usize> {
+        self.ids.get(&id).copied()
+    }
+
+    /// Prefer the first exact match, otherwise require a unique substring.
+    pub fn titled<'a>(&self, entries: &'a [Entry], title: &str) -> anyhow::Result<&'a Entry> {
+        let wanted = title.to_lowercase();
+        if let Some(&row) = self.exact.get(wanted.as_str()) {
+            return Ok(&entries[row]);
+        }
+        let mut matches = self
+            .titles
+            .iter()
+            .zip(entries)
+            .filter(|(name, _)| name.contains(&wanted))
+            .map(|(_, entry)| entry);
+        match (matches.next(), matches.next()) {
+            (Some(entry), None) => Ok(entry),
+            (None, _) => bail!("No track in the library is called {title}"),
+            (Some(one), Some(two)) => bail!("{title} could be {} or {}", one.title, two.title),
+        }
     }
 }
 
