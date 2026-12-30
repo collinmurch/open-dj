@@ -1,7 +1,8 @@
 # Open DJ
 
-Open DJ is a DJ controller built from scratch, with a scripting language that lets you study a mix
-one move at a time and practice it on your keyboard.
+Open DJ is a DJ controller built from scratch, with a scripting language for writing a whole set or
+piecing one together from reusable transitions between songs. You can study each transition one move
+at a time and practice it on your keyboard.
 
 ![Two synced decks, one in the headphones](crates/cli/scripts/readme.golden/open-dj.png)
 
